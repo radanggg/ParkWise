@@ -1,0 +1,9 @@
+# Uploaded files are data: never execute them.
+Options -Indexes -ExecCGI
+RemoveHandler .php .phtml .phar .cgi .pl .py
+<FilesMatch "(?i)\.(?!jpe?g$|png$|webp$)[^.]*$">
+  Require all denied
+</FilesMatch>
+<IfModule mod_headers.c>
+  Header set X-Content-Type-Options nosniff
+</IfModule>

@@ -1,0 +1,4 @@
+<?= page_header('Vehicle Records', $lot['name'] ?? '') ?>
+<?php if (!$lot): ?><section class="panel"><?= empty_state('You have no active assignment') ?></section><?php return; endif; ?>
+<section class="panel"><?php if (count($lots) > 1): ?><form class="lot-switch" method="get" action="index.php"><input type="hidden" name="r" value="guard/records"><div class="field"><label for="lotSel">Parking business</label><select id="lotSel" name="lot" data-autosubmit><?php foreach ($lots as $l): ?><option value="<?= $l['id'] ?>" <?= $l['id'] === $lot['id'] ? 'selected' : '' ?>><?= e($l['name']) ?></option><?php endforeach; ?></select></div></form><?php endif; ?>
+<?= partial('session_filters', ['hidden' => ['r' => 'guard/records', 'lot' => $lot['id']]]) ?><?= partial('session_table', ['list' => $list, 'mode' => 'guard']) ?></section>

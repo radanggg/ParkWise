@@ -1,0 +1,5 @@
+/config/config.local.php
+/storage/documents/*
+!/storage/documents/.gitkeep
+/public/uploads/lots/*
+!/public/uploads/lots/.gitkeep

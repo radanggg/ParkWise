@@ -1,33 +1,169 @@
-const $ = s => document.querySelector(s);
-const $$ = s => [...document.querySelectorAll(s)];
+/* ParkWise interface behaviour. Every feature is attached through data attributes. */
+(() => {
+  'use strict';
+  const $ = (s, root = document) => root.querySelector(s);
+  const $$ = (s, root = document) => [...root.querySelectorAll(s)];
 
-document.addEventListener("click", e => {
-  const el = e.target.closest("[data-action]");
-  if (el) {
-    const act = el.dataset.action;
-    if (act === "mobile-menu") $(".public-nav")?.classList.toggle("mobile-show");
-    if (act === "sidebar-toggle") $("#sidebar")?.classList.toggle("open");
-    if (act === "account-menu") $("#accountMenu")?.classList.toggle("hidden");
+  // Navigation drawer, dismissible alerts, dialogs
+  document.addEventListener('click', (e) => {
+    if (e.target.closest('[data-toggle-nav]')) document.body.classList.toggle('nav-open');
+    e.target.closest('.alert-close')?.closest('.alert').remove();
+    const opener = e.target.closest('[data-open]');
+    if (opener) {
+      const dialog = document.getElementById(opener.dataset.open);
+      // Copies data-set-* values of the opener into the dialog's fields, e.g. data-set-session_id.
+      for (const a of opener.attributes) {
+        if (a.name.startsWith('data-set-')) {
+          const name = a.name.slice(9);
+          const input = $(`[name="${name}"]`, dialog);
+          if (input) input.value = a.value;
+          $$(`[data-text="${name}"]`, dialog).forEach((n) => { n.textContent = a.value; });
+        }
+      }
+      dialog?.showModal();
+    }
+    if (e.target.closest('[data-close]')) e.target.closest('dialog')?.close();
+    if (e.target.closest('[data-print]')) window.print();
+    $$('details.menu[open]').forEach((d) => { if (!d.contains(e.target)) d.open = false; });
+  });
+  document.addEventListener('keydown', (e) => {
+    if (e.key === 'Escape') {
+      document.body.classList.remove('nav-open');
+      $$('details.menu[open]').forEach((d) => { d.open = false; });
+    }
+  });
+  $$('dialog[data-autoopen]').forEach((d) => d.showModal());
+  $$('.alert[data-autohide]').forEach((a) => setTimeout(() => a.remove(), 6000));
+
+  // Forms: ask before risky actions, and never submit twice
+  const confirmDialog = $('#confirmDialog');
+  document.addEventListener('submit', (e) => {
+    const form = e.target;
+    if (form.method !== 'post') return;
+    if (form.dataset.confirm && !form.dataset.confirmed) {
+      e.preventDefault();
+      $('#confirmText').textContent = form.dataset.confirm;
+      $('[data-ok]', confirmDialog).onclick = () => {
+        confirmDialog.close();
+        form.dataset.confirmed = '1';
+        form.requestSubmit(e.submitter);
+      };
+      confirmDialog.showModal();
+      return;
+    }
+    if (form.dataset.sent) { e.preventDefault(); return; }
+    form.dataset.sent = '1';
+    setTimeout(() => $$('button', form).forEach((b) => { b.disabled = true; }), 0);
+  });
+  // Returning with the browser's Back button restores the page as it was left.
+  window.addEventListener('pageshow', (e) => {
+    if (!e.persisted) return;
+    $$('form[data-sent]').forEach((f) => { delete f.dataset.sent; $$('button', f).forEach((b) => { b.disabled = false; }); });
+  });
+
+  // Auto-submitting selects (guard business switch)
+  $$('[data-autosubmit]').forEach((el) => el.addEventListener('change', () => el.form.submit()));
+
+  // Show or hide the opening hours
+  $$('[data-toggle-target]').forEach((box) => {
+    const target = document.getElementById(box.dataset.toggleTarget);
+    const apply = () => { target.hidden = box.checked; };
+    box.addEventListener('change', apply);
+    apply();
+  });
+
+  // Instant filter for the parked vehicle list
+  $$('[data-filter]').forEach((input) => {
+    const items = $$(`#${input.dataset.filter} li[data-key]`);
+    const none = $(`#${input.dataset.filter} [data-none]`);
+    const run = () => {
+      const q = input.value.toUpperCase().replace(/[^A-Z0-9]/g, '');
+      let shown = 0;
+      items.forEach((li) => { li.hidden = !li.dataset.key.includes(q); if (!li.hidden) shown++; });
+      if (none) none.hidden = shown > 0;
+      return shown;
+    };
+    input.addEventListener('input', run);
+    // Enter opens the exact match, or the only match
+    input.addEventListener('keydown', (e) => {
+      if (e.key !== 'Enter') return;
+      e.preventDefault();
+      const q = input.value.toUpperCase().replace(/[^A-Z0-9]/g, '');
+      if (!q) return;
+      const visible = items.filter((li) => !li.hidden);
+      const hit = visible.find((li) => li.dataset.key === q) || (visible.length === 1 ? visible[0] : null);
+      hit?.querySelector('a')?.click();
+    });
+  });
+
+  // Running durations
+  const tick = () => $$('[data-since]').forEach((el) => {
+    const s = Math.max(0, Math.floor(Date.now() / 1000 - Number(el.dataset.since)));
+    const d = Math.floor(s / 86400), h = Math.floor(s % 86400 / 3600), m = Math.floor(s % 3600 / 60);
+    el.textContent = `${d ? `${d}d ` : ''}${d || h ? `${h}h ` : ''}${m}m`;
+  });
+  if ($('[data-since]')) setInterval(tick, 30000);
+
+  // Live occupancy: refresh every 20 seconds while the page is visible
+  const liveNodes = $$('[data-live]');
+  if (liveNodes.length) {
+    const ids = [...new Set(liveNodes.map((n) => n.dataset.live.split(':')[0]))];
+    const refresh = async () => {
+      if (document.hidden) return;
+      try {
+        const res = await fetch(`index.php?r=api/occupancy&ids=${ids.join(',')}`, { headers: { Accept: 'application/json' } });
+        if (!res.ok) return;
+        const { lots } = await res.json();
+        liveNodes.forEach((n) => {
+          const [id, field] = n.dataset.live.split(':');
+          const lot = lots[id];
+          if (!lot) return;
+          if (field === 'bar') { n.style.width = `${lot.pct}%`; n.className = `tone-${lot.vacancyTone}`; }
+          else if (field === 'pct') n.textContent = `${lot.pct}%`;
+          else if (field === 'state' || field === 'vacancy') { n.textContent = lot[field]; n.className = `badge badge-${lot[`${field}Tone`]}`; }
+          else n.textContent = lot[field];
+        });
+        document.dispatchEvent(new CustomEvent('parkwise:occupancy', { detail: lots }));
+      } catch { /* offline: keep the last known figures */ }
+    };
+    setInterval(refresh, 20000);
   }
-  if (!e.target.closest(".account-wrap")) {
-    $("#accountMenu")?.classList.add("hidden");
-  }
-});
 
-// Auto-hide PHP flash toast
-const toastEl = $("#toast");
-if (toastEl && toastEl.classList.contains("show")) {
-  setTimeout(() => toastEl.classList.remove("show"), 3200);
-}
-
-// Hero background carousel
-let slide = 0;
-setInterval(() => {
-  const slides = $$(".hero-slide"), dots = $$(".hero-pagination i");
-  if (!slides.length) return;
-  slides[slide].classList.remove("active");
-  dots[slide]?.classList.remove("active");
-  slide = (slide + 1) % slides.length;
-  slides[slide].classList.add("active");
-  dots[slide]?.classList.add("active");
-}, 5500);
+  // Distance from the customer: label each card and optionally sort by it
+  const toRad = (d) => d * Math.PI / 180;
+  const km = (a, b) => {
+    const h = Math.sin(toRad(b.lat - a.lat) / 2) ** 2 + Math.cos(toRad(a.lat)) * Math.cos(toRad(b.lat)) * Math.sin(toRad(b.lng - a.lng) / 2) ** 2;
+    return 12742 * Math.asin(Math.sqrt(h));
+  };
+  document.addEventListener('parkwise:location', ({ detail: me }) => {
+    $$('[data-distance-list]').forEach((list) => {
+      const cards = $$('[data-lat]', list);
+      cards.forEach((c) => {
+        const has = c.dataset.lat !== '';
+        const d = has ? km(me, { lat: Number(c.dataset.lat), lng: Number(c.dataset.lng) }) : Infinity;
+        c.dataset.km = d;
+        const label = $('[data-distance]', c);
+        if (label && has) { label.textContent = d < 1 ? `${Math.round(d * 1000)} m away` : `${d.toFixed(1)} km away`; label.closest('li').hidden = false; }
+      });
+      if (list.dataset.distanceList === 'sort') cards.sort((a, b) => a.dataset.km - b.dataset.km).forEach((c) => list.append(c));
+      const limit = Number(list.dataset.limit || 0);
+      if (limit) $$('[data-lat]', list).forEach((c, i) => { c.hidden = i >= limit; });
+    });
+  });
+  const locate = (button) => {
+    const note = $('[data-locate-note]');
+    const say = (t) => { if (note) { note.textContent = t; note.hidden = !t; } };
+    if (!navigator.geolocation) { say('This browser does not support location.'); return; }
+    say('Finding your location…');
+    if (button) button.disabled = true;
+    navigator.geolocation.getCurrentPosition((p) => {
+      if (button) button.disabled = false;
+      say('Sorted by distance from your location.');
+      document.dispatchEvent(new CustomEvent('parkwise:location', { detail: { lat: p.coords.latitude, lng: p.coords.longitude } }));
+    }, (err) => {
+      if (button) button.disabled = false;
+      say(err.code === 1 ? 'Location permission was denied. You can still search by name or area.' : 'Your location could not be determined. You can still search by name or area.');
+    }, { timeout: 10000, maximumAge: 60000 });
+  };
+  $$('[data-locate]').forEach((b) => b.addEventListener('click', () => locate(b)));
+})();

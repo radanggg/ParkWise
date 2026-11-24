@@ -1,48 +1,85 @@
--- ParkWise MySQL Schema (walk-in parking system, no seed data)
+-- ParkWise schema (walk-in parking only, no seed data). Fresh installs: import this file.
+-- Existing installs of the earlier schema: run database/migrations/001_system_upgrade.sql instead.
+--
+-- Occupancy is never stored. It is derived:
+--   occupied  = COUNT(parking_sessions WHERE status = 'Active')
+--   available = parking_lots.total_spaces - occupied
 CREATE DATABASE IF NOT EXISTS parkwise CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci;
 USE parkwise;
 
 CREATE TABLE users (
   id INT AUTO_INCREMENT PRIMARY KEY,
   full_name VARCHAR(120) NOT NULL,
-  email VARCHAR(160) NOT NULL UNIQUE,
+  email VARCHAR(160) NOT NULL,
   phone VARCHAR(40) DEFAULT NULL,
   password_hash VARCHAR(255) NOT NULL,
   status ENUM('Active','Warned','Suspended','Revoked') NOT NULL DEFAULT 'Active',
-  created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP
-);
+  created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  status_reason TEXT DEFAULT NULL,
+  must_change_password TINYINT(1) NOT NULL DEFAULT 0,
+  session_version INT NOT NULL DEFAULT 1,
+  last_login_at DATETIME DEFAULT NULL,
+  UNIQUE KEY email (email)
+) ENGINE=InnoDB;
 
 CREATE TABLE user_roles (
   user_id INT NOT NULL,
   role ENUM('customer','owner','guard','superadmin') NOT NULL,
   PRIMARY KEY (user_id, role),
   FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE
-);
+) ENGINE=InnoDB;
 
--- Walk-in system: individual spaces are not tracked.
--- total_spaces is set by the owner. available_spaces is a running counter:
---   guard records a vehicle in  -> available_spaces - 1
---   guard records a vehicle out -> available_spaces + 1
+CREATE TABLE login_attempts (
+  id INT AUTO_INCREMENT PRIMARY KEY,
+  email VARCHAR(160) NOT NULL,
+  ip_address VARCHAR(45) NOT NULL,
+  attempted_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  KEY idx_login_email (email, attempted_at),
+  KEY idx_login_ip (ip_address, attempted_at)
+) ENGINE=InnoDB;
+
 CREATE TABLE parking_lots (
   id INT AUTO_INCREMENT PRIMARY KEY,
   owner_id INT NOT NULL,
   name VARCHAR(150) NOT NULL,
-  owner_display VARCHAR(150) NOT NULL,
   area VARCHAR(100) NOT NULL,
   address VARCHAR(255) NOT NULL,
   hourly_rate DECIMAL(10,2) NOT NULL DEFAULT 25.00,
   total_spaces INT NOT NULL DEFAULT 0,
-  available_spaces INT NOT NULL DEFAULT 0,
-  rating DECIMAL(3,2) NOT NULL DEFAULT 0.00,
-  review_count INT NOT NULL DEFAULT 0,
-  distance VARCHAR(30) DEFAULT NULL,
-  hours VARCHAR(80) DEFAULT 'Open 24/7',
   amenities VARCHAR(255) DEFAULT NULL,
-  image_url VARCHAR(500) NOT NULL,
   is_closed TINYINT(1) NOT NULL DEFAULT 0,
-  FOREIGN KEY (owner_id) REFERENCES users(id) ON DELETE CASCADE,
-  CONSTRAINT chk_vacancy CHECK (available_spaces >= 0 AND available_spaces <= total_spaces)
-);
+  description TEXT DEFAULT NULL,
+  contact_phone VARCHAR(40) DEFAULT NULL,
+  latitude DECIMAL(10,7) DEFAULT NULL,
+  longitude DECIMAL(10,7) DEFAULT NULL,
+  initial_hours INT NOT NULL DEFAULT 1,
+  initial_fee DECIMAL(10,2) NOT NULL DEFAULT 25.00,
+  grace_minutes INT NOT NULL DEFAULT 0,
+  daily_max DECIMAL(10,2) DEFAULT NULL,
+  is_24h TINYINT(1) NOT NULL DEFAULT 1,
+  opens_at TIME DEFAULT NULL,
+  closes_at TIME DEFAULT NULL,
+  open_days VARCHAR(27) NOT NULL DEFAULT 'Mon,Tue,Wed,Thu,Fri,Sat,Sun',
+  approval_status ENUM('Pending','Approved','Rejected','Suspended') NOT NULL DEFAULT 'Pending',
+  approval_note TEXT DEFAULT NULL,
+  created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  updated_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+  KEY idx_lots_owner (owner_id),
+  KEY idx_lots_approval (approval_status),
+  CONSTRAINT fk_lots_owner FOREIGN KEY (owner_id) REFERENCES users(id),
+  CONSTRAINT chk_capacity CHECK (total_spaces >= 0),
+  CONSTRAINT chk_rates CHECK (hourly_rate >= 0 AND initial_fee >= 0 AND initial_hours >= 1 AND grace_minutes >= 0)
+) ENGINE=InnoDB;
+
+CREATE TABLE lot_images (
+  id INT AUTO_INCREMENT PRIMARY KEY,
+  lot_id INT NOT NULL,
+  path VARCHAR(500) NOT NULL,
+  is_cover TINYINT(1) NOT NULL DEFAULT 0,
+  created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  KEY idx_images_lot (lot_id),
+  CONSTRAINT fk_images_lot FOREIGN KEY (lot_id) REFERENCES parking_lots(id) ON DELETE CASCADE
+) ENGINE=InnoDB;
 
 CREATE TABLE vehicles (
   id INT AUTO_INCREMENT PRIMARY KEY,
@@ -52,46 +89,76 @@ CREATE TABLE vehicles (
   vehicle_type VARCHAR(40) NOT NULL DEFAULT 'Sedan',
   color VARCHAR(40) DEFAULT 'Silver',
   is_default TINYINT(1) NOT NULL DEFAULT 0,
-  created_at DATE NOT NULL DEFAULT (CURRENT_DATE),
+  created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  plate_key VARCHAR(20) NOT NULL,
+  UNIQUE KEY uq_vehicle_plate (plate_key),
+  KEY user_id (user_id),
   FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE
-);
+) ENGINE=InnoDB;
 
 CREATE TABLE favorites (
   user_id INT NOT NULL,
   lot_id INT NOT NULL,
   PRIMARY KEY (user_id, lot_id),
+  KEY lot_id (lot_id),
   FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE,
   FOREIGN KEY (lot_id) REFERENCES parking_lots(id) ON DELETE CASCADE
-);
+) ENGINE=InnoDB;
 
-CREATE TABLE guards (
+-- Many-to-many: a guard can work for several businesses, including businesses of different owners.
+CREATE TABLE guard_assignments (
   id INT AUTO_INCREMENT PRIMARY KEY,
-  user_id INT DEFAULT NULL,
-  full_name VARCHAR(120) NOT NULL,
+  guard_id INT NOT NULL,
   lot_id INT NOT NULL,
   entrance VARCHAR(100) NOT NULL DEFAULT 'Main entrance',
   shift_hours VARCHAR(80) NOT NULL DEFAULT '8 AM - 4 PM',
-  status ENUM('Active','Warned','Suspended','Revoked') NOT NULL DEFAULT 'Active',
-  FOREIGN KEY (lot_id) REFERENCES parking_lots(id) ON DELETE CASCADE
-);
+  status ENUM('Active','Suspended','Removed') NOT NULL DEFAULT 'Active',
+  assigned_by INT DEFAULT NULL,
+  created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  UNIQUE KEY uq_guard_lot (guard_id, lot_id),
+  KEY idx_assign_lot (lot_id, status),
+  CONSTRAINT fk_assign_guard FOREIGN KEY (guard_id) REFERENCES users(id) ON DELETE CASCADE,
+  CONSTRAINT fk_assign_lot FOREIGN KEY (lot_id) REFERENCES parking_lots(id) ON DELETE CASCADE,
+  CONSTRAINT fk_assign_by FOREIGN KEY (assigned_by) REFERENCES users(id) ON DELETE SET NULL
+) ENGINE=InnoDB;
 
+-- One row per vehicle visit. Rates are copied at entry so later price changes never alter a running visit.
+-- active_plate is NULL unless the visit is Active, so the unique key blocks a second active visit per business.
 CREATE TABLE parking_sessions (
   id INT AUTO_INCREMENT PRIMARY KEY,
   lot_id INT NOT NULL,
   plate_number VARCHAR(30) NOT NULL,
-  session_date VARCHAR(30) NOT NULL,
-  time_in VARCHAR(30) NOT NULL,
-  time_out VARCHAR(30) DEFAULT NULL,
-  started_ts BIGINT NOT NULL,
+  time_in DATETIME NOT NULL,
+  time_out DATETIME DEFAULT NULL,
   hourly_rate DECIMAL(10,2) NOT NULL,
   hours INT DEFAULT NULL,
   total_amount DECIMAL(10,2) DEFAULT NULL,
-  status ENUM('Active','Completed') NOT NULL DEFAULT 'Active',
+  status ENUM('Active','Completed','Voided') NOT NULL DEFAULT 'Active',
   is_paid TINYINT(1) NOT NULL DEFAULT 0,
   receipt_no VARCHAR(40) DEFAULT NULL,
   recorded_by VARCHAR(120) NOT NULL,
-  FOREIGN KEY (lot_id) REFERENCES parking_lots(id) ON DELETE CASCADE
-);
+  plate_key VARCHAR(20) NOT NULL,
+  initial_hours INT NOT NULL DEFAULT 1,
+  initial_fee DECIMAL(10,2) NOT NULL DEFAULT 0.00,
+  grace_minutes INT NOT NULL DEFAULT 0,
+  daily_max DECIMAL(10,2) DEFAULT NULL,
+  paid_at DATETIME DEFAULT NULL,
+  guard_in_id INT DEFAULT NULL,
+  guard_out_id INT DEFAULT NULL,
+  recorded_out_by VARCHAR(120) DEFAULT NULL,
+  void_reason VARCHAR(255) DEFAULT NULL,
+  active_plate VARCHAR(20) GENERATED ALWAYS AS (IF(status = 'Active', plate_key, NULL)) STORED,
+  UNIQUE KEY uq_active_vehicle (lot_id, active_plate),
+  UNIQUE KEY uq_receipt (receipt_no),
+  KEY idx_sessions_status (lot_id, status),
+  KEY idx_sessions_in (lot_id, time_in),
+  KEY idx_sessions_out (lot_id, time_out),
+  KEY idx_sessions_plate (plate_key),
+  CONSTRAINT fk_sessions_lot FOREIGN KEY (lot_id) REFERENCES parking_lots(id),
+  CONSTRAINT fk_sessions_guard_in FOREIGN KEY (guard_in_id) REFERENCES users(id) ON DELETE SET NULL,
+  CONSTRAINT fk_sessions_guard_out FOREIGN KEY (guard_out_id) REFERENCES users(id) ON DELETE SET NULL,
+  CONSTRAINT chk_times CHECK (time_out IS NULL OR time_out >= time_in)
+) ENGINE=InnoDB;
 
 CREATE TABLE reviews (
   id INT AUTO_INCREMENT PRIMARY KEY,
@@ -100,9 +167,12 @@ CREATE TABLE reviews (
   reviewer_name VARCHAR(120) NOT NULL,
   rating INT NOT NULL,
   comment TEXT NOT NULL,
-  review_date VARCHAR(30) NOT NULL,
-  FOREIGN KEY (lot_id) REFERENCES parking_lots(id) ON DELETE CASCADE
-);
+  created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  UNIQUE KEY uq_review (lot_id, user_id),
+  CONSTRAINT fk_reviews_lot FOREIGN KEY (lot_id) REFERENCES parking_lots(id) ON DELETE CASCADE,
+  CONSTRAINT fk_reviews_user FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE SET NULL,
+  CONSTRAINT chk_rating CHECK (rating BETWEEN 1 AND 5)
+) ENGINE=InnoDB;
 
 CREATE TABLE owner_applications (
   id INT AUTO_INCREMENT PRIMARY KEY,
@@ -111,11 +181,13 @@ CREATE TABLE owner_applications (
   email VARCHAR(160) NOT NULL,
   phone VARCHAR(40) DEFAULT NULL,
   business_name VARCHAR(150) DEFAULT NULL,
-  submitted_date VARCHAR(40) NOT NULL,
   status ENUM('Pending','Approved','Rejected') NOT NULL DEFAULT 'Pending',
   rejection_reason TEXT DEFAULT NULL,
-  title_matches TINYINT(1) NOT NULL DEFAULT 0
-);
+  title_matches TINYINT(1) NOT NULL DEFAULT 0,
+  created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  KEY idx_app_status (status),
+  CONSTRAINT fk_app_user FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE SET NULL
+) ENGINE=InnoDB;
 
 CREATE TABLE application_documents (
   id INT AUTO_INCREMENT PRIMARY KEY,
@@ -127,8 +199,43 @@ CREATE TABLE application_documents (
   file_size INT DEFAULT NULL,
   status ENUM('pending','verified','rejected') NOT NULL DEFAULT 'pending',
   reject_reason TEXT DEFAULT NULL,
+  KEY application_id (application_id),
   FOREIGN KEY (application_id) REFERENCES owner_applications(id) ON DELETE CASCADE
-);
+) ENGINE=InnoDB;
+
+CREATE TABLE approval_records (
+  id INT AUTO_INCREMENT PRIMARY KEY,
+  subject_type ENUM('owner_application','business') NOT NULL,
+  subject_id INT NOT NULL,
+  subject_name VARCHAR(160) NOT NULL,
+  decision VARCHAR(30) NOT NULL,
+  reason TEXT DEFAULT NULL,
+  admin_id INT DEFAULT NULL,
+  created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  KEY idx_approval_subject (subject_type, subject_id),
+  CONSTRAINT fk_approval_admin FOREIGN KEY (admin_id) REFERENCES users(id) ON DELETE SET NULL
+) ENGINE=InnoDB;
+
+CREATE TABLE notifications (
+  id INT AUTO_INCREMENT PRIMARY KEY,
+  user_id INT NOT NULL,
+  category ENUM('account','approval','parking','business','review') NOT NULL,
+  title VARCHAR(160) NOT NULL,
+  body VARCHAR(400) DEFAULT NULL,
+  link VARCHAR(255) DEFAULT NULL,
+  is_read TINYINT(1) NOT NULL DEFAULT 0,
+  created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  KEY idx_notif_user (user_id, is_read, created_at),
+  CONSTRAINT fk_notif_user FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE
+) ENGINE=InnoDB;
+
+-- A row means the user switched that category off.
+CREATE TABLE notification_opt_outs (
+  user_id INT NOT NULL,
+  category ENUM('parking','business','review') NOT NULL,
+  PRIMARY KEY (user_id, category),
+  CONSTRAINT fk_optout_user FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE
+) ENGINE=InnoDB;
 
 CREATE TABLE activity_logs (
   id INT AUTO_INCREMENT PRIMARY KEY,
@@ -136,5 +243,12 @@ CREATE TABLE activity_logs (
   action VARCHAR(160) NOT NULL,
   target VARCHAR(160) NOT NULL,
   note TEXT DEFAULT NULL,
-  logged_when VARCHAR(60) NOT NULL
-);
+  category ENUM('account','approval','business','guard','parking','review') NOT NULL DEFAULT 'account',
+  actor_id INT DEFAULT NULL,
+  target_user_id INT DEFAULT NULL,
+  lot_id INT DEFAULT NULL,
+  created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  KEY idx_logs_created (created_at),
+  KEY idx_logs_actor (actor_id),
+  KEY idx_logs_lot (lot_id)
+) ENGINE=InnoDB;

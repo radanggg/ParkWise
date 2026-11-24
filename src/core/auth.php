@@ -1,0 +1,156 @@
+<?php
+declare(strict_types=1);
+
+const ROLE_LABELS = ['customer' => 'Customer', 'owner' => 'Parking Business Owner', 'guard' => 'Parking Guard', 'superadmin' => 'Super Admin'];
+const ROLE_HOME = ['customer' => 'customer/dashboard', 'owner' => 'owner/businesses', 'guard' => 'guard/dashboard', 'superadmin' => 'admin/dashboard'];
+/** When an account has several roles, the first match opens after login. */
+const ROLE_PRIORITY = ['superadmin', 'owner', 'guard', 'customer'];
+const LOGIN_ALLOWED = ['Active', 'Warned'];
+
+/** The signed-in user, re-read from the database on every request so suspensions and role changes apply at once. */
+function current_user(): ?array {
+    static $user = false;
+    if ($user !== false) {
+        return $user;
+    }
+    $user = null;
+    $id = $_SESSION['user_id'] ?? null;
+    if (!$id) {
+        return null;
+    }
+    $row = db_one('SELECT * FROM users WHERE id = ?', [$id]);
+    $now = time();
+    $idle = ($_SESSION['role'] ?? '') === 'guard' ? config('guard_idle_timeout') : config('idle_timeout');
+    $reason = null;
+    if (!$row || (int)$row['session_version'] !== (int)($_SESSION['session_version'] ?? 0)) {
+        $reason = 'You were signed out. Please log in again.';
+    } elseif (!in_array($row['status'], LOGIN_ALLOWED, true)) {
+        $reason = 'Your account is ' . strtolower($row['status']) . '. Contact the ParkWise administrator.';
+    } elseif ($now - ($_SESSION['last_seen'] ?? 0) > $idle || $now - ($_SESSION['login_at'] ?? 0) > config('absolute_timeout')) {
+        $reason = 'Your session expired. Please log in again.';
+    }
+    $roles = $row ? user_roles((int)$row['id']) : [];
+    if (!$reason && !$roles) {
+        $reason = 'This account has no active role.';
+    }
+    if ($reason) {
+        end_session();
+        flash($reason, 'warning');
+        return null;
+    }
+    // Background polling must not keep an unattended session alive.
+    if (!defined('IS_BACKGROUND_REQUEST')) {
+        $_SESSION['last_seen'] = $now;
+    }
+    $row['roles'] = $roles;
+    if (!in_array($_SESSION['role'] ?? '', $roles, true)) {
+        $_SESSION['role'] = default_role($roles);
+    }
+    return $user = $row;
+}
+
+function user_roles(int $userId): array {
+    return array_column(db_all('SELECT role FROM user_roles WHERE user_id = ?', [$userId]), 'role');
+}
+
+function default_role(array $roles): string {
+    foreach (ROLE_PRIORITY as $r) {
+        if (in_array($r, $roles, true)) {
+            return $r;
+        }
+    }
+    return 'customer';
+}
+
+function current_role(): ?string {
+    return current_user() ? $_SESSION['role'] : null;
+}
+
+function uid(): int {
+    return (int)(current_user()['id'] ?? 0);
+}
+
+function end_session(): void {
+    $_SESSION = [];
+    session_regenerate_id(true);
+}
+
+function begin_session(array $user): void {
+    session_regenerate_id(true);
+    $_SESSION = [
+        'user_id' => (int)$user['id'],
+        'session_version' => (int)$user['session_version'],
+        'login_at' => time(),
+        'last_seen' => time(),
+        'role' => default_role(user_roles((int)$user['id'])),
+    ];
+}
+
+const LOGIN_MAX_PER_EMAIL = 5;
+const LOGIN_MAX_PER_IP = 30;
+
+/** @throws UserError with a message that does not reveal whether the email exists */
+function attempt_login(string $email, string $password, string $ip): array {
+    db_run('DELETE FROM login_attempts WHERE attempted_at < NOW() - INTERVAL 1 DAY');
+    $recent = 'attempted_at > NOW() - INTERVAL 15 MINUTE';
+    $byEmail = (int)db_value("SELECT COUNT(*) FROM login_attempts WHERE email = ? AND ip_address = ? AND $recent", [$email, $ip]);
+    $byIp = (int)db_value("SELECT COUNT(*) FROM login_attempts WHERE ip_address = ? AND $recent", [$ip]);
+    if ($byEmail >= LOGIN_MAX_PER_EMAIL || $byIp >= LOGIN_MAX_PER_IP) {
+        throw new UserError('Too many failed attempts. Try again in 15 minutes.');
+    }
+    $user = db_one('SELECT * FROM users WHERE email = ?', [$email]);
+    // Always verify against some hash so response time does not reveal unknown emails.
+    $hash = $user['password_hash'] ?? '$2y$10$abcdefghijklmnopqrstuuJ6ZbqEbkk0vVeYDFpZ6jX6Z1xVw8Yd2';
+    if (!password_verify($password, $hash) || !$user) {
+        db_run('INSERT INTO login_attempts (email, ip_address) VALUES (?, ?)', [mb_substr($email, 0, 160), $ip]);
+        throw new UserError('The email or password is incorrect.');
+    }
+    if (!in_array($user['status'], LOGIN_ALLOWED, true)) {
+        throw new UserError('Your account is ' . strtolower($user['status']) . '. Contact the ParkWise administrator.');
+    }
+    db_run('DELETE FROM login_attempts WHERE email = ? AND ip_address = ?', [$email, $ip]);
+    if (password_needs_rehash($user['password_hash'], PASSWORD_DEFAULT)) {
+        db_run('UPDATE users SET password_hash = ? WHERE id = ?', [password_hash($password, PASSWORD_DEFAULT), $user['id']]);
+    }
+    db_run('UPDATE users SET last_login_at = NOW() WHERE id = ?', [$user['id']]);
+    return $user;
+}
+
+/** Sets a new password and ends every other session of that user. */
+function set_password(int $userId, string $password, bool $mustChange = false): void {
+    db_run('UPDATE users SET password_hash = ?, must_change_password = ?, session_version = session_version + 1 WHERE id = ?',
+        [password_hash($password, PASSWORD_DEFAULT), (int)$mustChange, $userId]);
+    if ($userId === (int)($_SESSION['user_id'] ?? 0)) {
+        $_SESSION['session_version'] = (int)db_value('SELECT session_version FROM users WHERE id = ?', [$userId]);
+        session_regenerate_id(true);
+    }
+}
+
+function create_user(string $name, string $email, string $phone, string $password, array $roles, bool $mustChange = false): int {
+    return db_transaction(function () use ($name, $email, $phone, $password, $roles, $mustChange): int {
+        db_run('INSERT INTO users (full_name, email, phone, password_hash, must_change_password) VALUES (?, ?, ?, ?, ?)',
+            [$name, $email, $phone ?: null, password_hash($password, PASSWORD_DEFAULT), (int)$mustChange]);
+        $id = (int)db()->lastInsertId();
+        foreach ($roles as $role) {
+            db_run('INSERT INTO user_roles (user_id, role) VALUES (?, ?)', [$id, $role]);
+        }
+        return $id;
+    });
+}
+
+/** Shared checks for name, email and phone. @return array field => message */
+function person_errors(string $name, string $email, string $phone, bool $phoneRequired = false, int $exceptUserId = 0): array {
+    $errors = [];
+    if (mb_strlen($name) < 2 || mb_strlen($name) > 120) {
+        $errors['full_name'] = 'Enter a full name (2 to 120 characters).';
+    }
+    if (!filter_var($email, FILTER_VALIDATE_EMAIL) || strlen($email) > 160) {
+        $errors['email'] = 'Enter a valid email address.';
+    } elseif (db_value('SELECT id FROM users WHERE email = ? AND id <> ?', [$email, $exceptUserId])) {
+        $errors['email'] = 'An account with this email already exists.';
+    }
+    if (($phoneRequired || $phone !== '') && !preg_match('/^\+?[0-9 ()-]{7,20}$/', $phone)) {
+        $errors['phone'] = 'Enter a valid contact number.';
+    }
+    return $errors;
+}

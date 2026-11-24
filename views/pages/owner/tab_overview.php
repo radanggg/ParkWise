@@ -1,0 +1,11 @@
+<?= stats([['Entries today', (string)$today['entries']], ['Exits today', (string)$today['exits']], ['Recorded fees today', money($today['fees']), 'Payment confirmed: ' . money($today['paid'])], ['Active guards', (string)count(array_filter($guards, static fn($g) => $g['status'] === 'Active'))]]) ?>
+<div class="columns">
+  <div>
+    <section class="panel"><div class="panel-head"><h2>Parking occupancy</h2></div><div class="panel-body"><?= occupancy($lot, true) ?></div></section>
+    <section class="panel"><div class="panel-head"><h2>Latest vehicles</h2><a href="<?= e(url('owner/business', ['id' => $lot['id'], 'tab' => 'transactions'])) ?>">All transactions</a></div><?php if (!$recent): ?><?= empty_state('No vehicles recorded yet') ?><?php else: ?><ul class="rows"><?php foreach ($recent as $s): ?><li><div class="grow"><span class="plate"><?= e($s['plate_number']) ?></span> <?= session_badge($s) ?><small><?= $s['time_out'] ? 'Out ' . e(when($s['time_out'])) : 'In ' . e(when($s['time_in'])) ?> · <?= e($s['recorded_out_by'] ?? $s['recorded_by']) ?></small></div><div class="num"><?= $s['total_amount'] !== null ? '<b>' . e(money($s['total_amount'])) . '</b>' : '' ?></div></li><?php endforeach; ?></ul><?php endif; ?></section>
+  </div>
+  <div>
+    <section class="panel"><div class="panel-head"><h2>Business information</h2><a href="<?= e(url('owner/business', ['id' => $lot['id'], 'tab' => 'settings'])) ?>">Edit</a></div><div class="panel-body"><dl class="info"><div><dt>Operating hours</dt><dd><?= e(hours_label($lot)) ?></dd></div><div><dt>Contact</dt><dd><?= e($lot['contact_phone'] ?? 'Not set') ?></dd></div><div><dt>Rates</dt><dd><?= implode('<br>', array_map('e', rate_rules($lot))) ?></dd></div><div><dt>Rating</dt><dd><?= rating($lot['rating'], $lot['review_count']) ?></dd></div></dl><?php if ($lot['description']): ?><p><?= nl2br(e($lot['description'])) ?></p><?php endif; ?></div></section>
+    <?php if ($lot['has_location']): ?><?= map_panel($mapData, ['class' => 'map-short']) ?><?php else: ?><section class="panel"><?= empty_state('No map location', 'Customers cannot see this business on the map.', '<a class="btn" href="' . e(url('owner/business', ['id' => $lot['id'], 'tab' => 'settings'])) . '">Set location</a>') ?></section><?php endif; ?>
+  </div>
+</div>

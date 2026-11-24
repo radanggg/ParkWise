@@ -1,0 +1,249 @@
+<?php
+declare(strict_types=1);
+
+/** Reusable HTML pieces. Each returns escaped markup. */
+
+function icon(string $name, int $size = 18): string {
+    static $paths = [
+        'grid' => '<rect x="3" y="3" width="7" height="7" rx="1"/><rect x="14" y="3" width="7" height="7" rx="1"/><rect x="3" y="14" width="7" height="7" rx="1"/><rect x="14" y="14" width="7" height="7" rx="1"/>',
+        'search' => '<circle cx="11" cy="11" r="7"/><path d="m21 21-4.3-4.3"/>',
+        'pin' => '<path d="M20 10c0 6-8 12-8 12s-8-6-8-12a8 8 0 0 1 16 0Z"/><circle cx="12" cy="10" r="3"/>',
+        'map' => '<path d="m3 6 6-3 6 3 6-3v15l-6 3-6-3-6 3Z"/><path d="M9 3v15M15 6v15"/>',
+        'car' => '<path d="M5 17h14M5 17a2 2 0 0 1-2-2v-3l2-5a2 2 0 0 1 2-1h10a2 2 0 0 1 2 1l2 5v3a2 2 0 0 1-2 2M3 12h18"/><circle cx="7.5" cy="17" r="2"/><circle cx="16.5" cy="17" r="2"/>',
+        'heart' => '<path d="M20.8 5.6a5.5 5.5 0 0 0-7.8 0L12 6.7l-1-1.1a5.5 5.5 0 0 0-7.8 7.8l1 1L12 22l7.8-7.6 1-1a5.5 5.5 0 0 0 0-7.8Z"/>',
+        'clock' => '<circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/>',
+        'star' => '<path d="m12 3 2.8 5.7 6.2.9-4.5 4.4 1 6.2-5.5-2.9-5.5 2.9 1-6.2L3 9.6l6.2-.9Z"/>',
+        'user' => '<circle cx="12" cy="8" r="4"/><path d="M4 21a8 8 0 0 1 16 0"/>',
+        'users' => '<circle cx="9" cy="8" r="4"/><path d="M2 21a7 7 0 0 1 14 0M16 4a4 4 0 0 1 0 8M22 21a7 7 0 0 0-4-6.3"/>',
+        'building' => '<path d="M4 21V5a2 2 0 0 1 2-2h8a2 2 0 0 1 2 2v16M16 9h2a2 2 0 0 1 2 2v10M2 21h20M8 7h4M8 11h4M8 15h4"/>',
+        'shield' => '<path d="M12 2 4 5v6c0 5 3.4 9.4 8 11 4.6-1.6 8-6 8-11V5Z"/>',
+        'file' => '<path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8Z"/><path d="M14 2v6h6M8 13h8M8 17h5"/>',
+        'bell' => '<path d="M6 8a6 6 0 0 1 12 0c0 7 3 9 3 9H3s3-2 3-9M10 21a2 2 0 0 0 4 0"/>',
+        'in' => '<path d="M15 3h4a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2h-4M10 17l5-5-5-5M15 12H3"/>',
+        'out' => '<path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4M16 17l5-5-5-5M21 12H9"/>',
+        'list' => '<path d="M8 6h13M8 12h13M8 18h13M3 6h.01M3 12h.01M3 18h.01"/>',
+        'chart' => '<path d="M3 3v18h18M8 17v-5M13 17V8M18 17v-8"/>',
+        'plus' => '<path d="M12 5v14M5 12h14"/>',
+        'menu' => '<path d="M4 6h16M4 12h16M4 18h16"/>',
+        'x' => '<path d="M18 6 6 18M6 6l12 12"/>',
+        'back' => '<path d="m15 18-6-6 6-6"/>',
+        'chevron' => '<path d="m6 9 6 6 6-6"/>',
+        'nav' => '<path d="m3 11 19-9-9 19-2-8Z"/>',
+        'check' => '<path d="m5 12 5 5L20 7"/>',
+        'print' => '<path d="M6 9V3h12v6M6 18H4a2 2 0 0 1-2-2v-5a2 2 0 0 1 2-2h16a2 2 0 0 1 2 2v5a2 2 0 0 1-2 2h-2"/><path d="M6 14h12v7H6z"/>',
+        'download' => '<path d="M12 3v12M7 10l5 5 5-5M4 21h16"/>',
+        'phone' => '<path d="M22 16.9v3a2 2 0 0 1-2.2 2A19.8 19.8 0 0 1 2.1 4.2 2 2 0 0 1 4.1 2h3a2 2 0 0 1 2 1.7c.1 1 .4 1.9.7 2.8a2 2 0 0 1-.5 2.1L8.1 9.9a16 16 0 0 0 6 6l1.3-1.3a2 2 0 0 1 2.1-.4c.9.3 1.8.6 2.8.7a2 2 0 0 1 1.7 2Z"/>',
+    ];
+    return '<svg class="icon" width="' . $size . '" height="' . $size . '" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">' . ($paths[$name] ?? '') . '</svg>';
+}
+
+function badge(string $text, string $tone = 'grey', string $attrs = ''): string {
+    return '<span class="badge badge-' . e($tone) . '" ' . $attrs . '>' . e($text) . '</span>';
+}
+
+function status_badge(string $status): string {
+    return badge(ucfirst($status), ['Active' => 'green', 'Approved' => 'green', 'verified' => 'green', 'Completed' => 'green', 'Reinstated' => 'green',
+        'Pending' => 'amber', 'pending' => 'amber', 'Warned' => 'amber', 'Suspended' => 'red', 'Revoked' => 'red', 'Rejected' => 'red', 'rejected' => 'red',
+        'Voided' => 'grey', 'Removed' => 'grey'][$status] ?? 'grey');
+}
+
+/** Session status in plain words. */
+function session_badge(array $s): string {
+    return $s['status'] === 'Active' ? badge('Parked', 'blue') : status_badge($s['status']);
+}
+
+function payment_badge(array $s): string {
+    if ($s['status'] !== 'Completed') {
+        return '';
+    }
+    return $s['is_paid'] ? badge('Payment confirmed', 'green') : badge('Unpaid', 'amber');
+}
+
+/** Marks an element for the occupancy poller in app.js. */
+function live(array $lot, string $field): string {
+    return 'data-live="' . (int)$lot['id'] . ':' . $field . '"';
+}
+
+function state_badge(array $lot): string {
+    return badge($lot['state'], $lot['state_tone'], live($lot, 'state'));
+}
+
+function vacancy_badge(array $lot): string {
+    return badge($lot['vacancy'], $lot['vacancy_tone'], live($lot, 'vacancy'));
+}
+
+/** Total / occupied / available with a bar. The same block is used for every role. */
+function occupancy(array $lot, bool $large = false): string {
+    return '<div class="occupancy' . ($large ? ' occupancy-lg' : '') . '">'
+        . '<dl><div><dt>Available</dt><dd class="strong" ' . live($lot, 'available') . '>' . $lot['available'] . '</dd></div>'
+        . '<div><dt>Occupied</dt><dd ' . live($lot, 'occupied') . '>' . $lot['occupied'] . '</dd></div>'
+        . '<div><dt>Total capacity</dt><dd ' . live($lot, 'total') . '>' . $lot['total_spaces'] . '</dd></div></dl>'
+        . '<div class="meter" role="img" aria-label="Occupancy rate"><i class="tone-' . e($lot['vacancy_tone']) . '" ' . live($lot, 'bar') . ' style="width:' . $lot['pct'] . '%"></i></div>'
+        . '<p class="meter-label"><span><b ' . live($lot, 'pct') . '>' . $lot['pct'] . '%</b> occupied</span>' . vacancy_badge($lot) . '</p></div>';
+}
+
+/** One row of key figures. @param array<int,array{0:string,1:string,2?:string,3?:string}> $items label, value, note, attributes of the value */
+function stats(array $items): string {
+    $out = '<dl class="stats' . (count($items) % 4 === 0 ? ' stats-4' : '') . '">';
+    foreach ($items as $i) {
+        $out .= '<div><dt>' . e($i[0]) . '</dt><dd ' . ($i[3] ?? '') . '>' . e($i[1]) . '</dd>' . (!empty($i[2]) ? '<small>' . e($i[2]) . '</small>' : '') . '</div>';
+    }
+    return $out . '</dl>';
+}
+
+function page_header(string $title, string $subtitle = '', string $actions = ''): string {
+    return '<header class="page-header"><div><h1>' . e($title) . '</h1>' . ($subtitle !== '' ? '<p>' . e($subtitle) . '</p>' : '') . '</div>'
+        . ($actions !== '' ? '<div class="actions">' . $actions . '</div>' : '') . '</header>';
+}
+
+function empty_state(string $title, string $text = '', string $action = ''): string {
+    return '<div class="empty"><b>' . e($title) . '</b>' . ($text !== '' ? '<p>' . e($text) . '</p>' : '') . $action . '</div>';
+}
+
+function rating(?float $value, int $count): string {
+    return $value === null ? '<span class="muted">No reviews yet</span>'
+        : '<span class="rating" title="' . $value . ' of 5">★ ' . number_format($value, 1) . ' <span class="muted">(' . $count . ')</span></span>';
+}
+
+function stars(int $n): string {
+    return '<span class="stars" role="img" aria-label="' . $n . ' of 5 stars">' . str_repeat('★', $n) . '<i>' . str_repeat('★', 5 - $n) . '</i></span>';
+}
+
+/** Labelled form control with its error. $opts: type, required, hint, attrs, options (select), rows (textarea), class */
+function field(string $name, string $label, mixed $value = '', array $opts = []): string {
+    $error = form_error($name);
+    $type = $opts['type'] ?? 'text';
+    $isPassword = $type === 'password';
+    if (!$isPassword && $type !== 'file') {
+        $value = old($name, $value);
+    }
+    $id = 'f-' . preg_replace('/\W/', '-', $name) . ($opts['id'] ?? '');
+    $req = !empty($opts['required']) ? ' required' : '';
+    $described = $error ? ' aria-invalid="true" aria-describedby="' . $id . '-e"' : '';
+    $common = 'id="' . $id . '" name="' . e($name) . '"' . $req . $described . ' ' . ($opts['attrs'] ?? '');
+    if (isset($opts['options'])) {
+        $control = "<select $common>";
+        foreach ($opts['options'] as $k => $text) {
+            $control .= '<option value="' . e($k) . '"' . ((string)$k === (string)$value ? ' selected' : '') . '>' . e($text) . '</option>';
+        }
+        $control .= '</select>';
+    } elseif ($type === 'textarea') {
+        $control = "<textarea $common rows=\"" . ($opts['rows'] ?? 4) . '">' . e($value) . '</textarea>';
+    } else {
+        $control = '<input type="' . $type . '" ' . $common . ($isPassword || $type === 'file' ? '' : ' value="' . e($value) . '"') . '>';
+    }
+    return '<div class="field ' . e($opts['class'] ?? '') . ($error ? ' has-error' : '') . '"><label for="' . $id . '">' . e($label)
+        . ($req ? '' : (isset($opts['optional']) ? ' <span class="muted">(optional)</span>' : '')) . '</label>' . $control
+        . ($error ? '<p class="field-error" id="' . $id . '-e">' . e($error) . '</p>' : '')
+        . (!empty($opts['hint']) ? '<p class="hint">' . e($opts['hint']) . '</p>' : '') . '</div>';
+}
+
+/** A small POST form with one button, for single-click actions. */
+function action_button(string $route, array $fields, string $label, string $class = 'btn btn-sm', string $confirm = ''): string {
+    $out = '<form method="post" action="' . e(url($route)) . '" class="inline"' . ($confirm !== '' ? ' data-confirm="' . e($confirm) . '"' : '') . '>' . csrf_field();
+    foreach ($fields as $k => $v) {
+        $out .= '<input type="hidden" name="' . e($k) . '" value="' . e($v) . '">';
+    }
+    return $out . '<button class="' . e($class) . '">' . $label . '</button></form>';
+}
+
+/** Keeps the current filters while changing the page number. */
+function pager(array $list): string {
+    if ($list['pages'] <= 1) {
+        return '<p class="pager muted">' . number_format($list['total']) . ' record' . ($list['total'] === 1 ? '' : 's') . '</p>';
+    }
+    $params = array_filter($_GET, 'is_string');
+    unset($params['r'], $params['p']);
+    $link = static fn(int $p, string $text, bool $on): string => $on
+        ? '<a class="btn btn-sm" href="' . e(url(CURRENT_ROUTE, $params + ['p' => $p])) . '">' . $text . '</a>'
+        : '<span class="btn btn-sm is-disabled">' . $text . '</span>';
+    return '<nav class="pager" aria-label="Pages">' . $link($list['page'] - 1, 'Previous', $list['page'] > 1)
+        . '<span>Page ' . $list['page'] . ' of ' . $list['pages'] . ' · ' . number_format($list['total']) . ' records</span>'
+        . $link($list['page'] + 1, 'Next', $list['page'] < $list['pages']) . '</nav>';
+}
+
+/**
+ * Column chart with hover details. The table next to it carries the exact values.
+ * @param array<string,array> $rows label => values
+ * @param array<string,array{0:string,1:string}> $series key => [name, css class]
+ */
+function column_chart(array $rows, array $series, callable $format, string $caption): string {
+    $max = 0.0;
+    foreach ($rows as $r) {
+        foreach ($series as $k => $_) {
+            $max = max($max, (float)$r[$k]);
+        }
+    }
+    if ($max <= 0) {
+        return empty_state('Nothing recorded in this period');
+    }
+    // Round the axis top up to a clean number.
+    $mag = 10 ** floor(log10($max));
+    $top = $max;
+    foreach ([1, 2, 3, 4, 5, 6, 8, 10] as $m) {
+        if ($m * $mag >= $max) {
+            $top = $m * $mag;
+            break;
+        }
+    }
+    if ($top < 10 && (int)$top % 2) {
+        $top = (int)$top + 1; // whole number at the middle gridline
+    }
+    $n = count($rows);
+    $step = max(1, (int)ceil($n / 8));
+    $legend = '';
+    if (count($series) > 1) {
+        foreach ($series as [$name, $cls]) {
+            $legend .= '<span><i class="' . e($cls) . '"></i>' . e($name) . '</span>';
+        }
+        $legend = '<div class="chart-legend">' . $legend . '</div>';
+    }
+    $out = '<figure class="chart">' . $legend . '<div class="chart-plot" role="img" aria-label="' . e($caption) . '">'
+        . '<div class="chart-axis"><span>' . e($format($top)) . '</span><span>' . e($format($top / 2)) . '</span><span>' . e($format(0)) . '</span></div><div class="chart-cols">';
+    $i = 0;
+    foreach ($rows as $label => $r) {
+        $bars = '';
+        $tips = [];
+        foreach ($series as $k => [$name, $cls]) {
+            $bars .= '<i class="' . e($cls) . '" style="height:' . round((float)$r[$k] / $top * 100, 2) . '%"></i>';
+            $tips[] = $name . ': ' . $format((float)$r[$k]);
+        }
+        $d = date('M j', strtotime((string)$label));
+        $edge = $i < $n / 4 ? ' tip-left' : ($i > $n * 3 / 4 ? ' tip-right' : '');
+        $out .= '<div class="chart-col' . $edge . '" tabindex="0" data-tip="' . e("$d\n" . implode("\n", $tips)) . '"><div class="chart-bars">' . $bars . '</div><span>' . ($i % $step === 0 ? e($d) : '') . '</span></div>';
+        $i++;
+    }
+    return $out . '</div></div><figcaption class="sr-only">' . e($caption) . '</figcaption></figure>';
+}
+
+/** Map container. maps.js reads the JSON; without a key or on failure it shows the location list instead. */
+function map_panel(array $data, array $opts = []): string {
+    $config = ['key' => (string)config('google_maps_key'), 'mapId' => (string)config('google_maps_map_id'), 'center' => config('map_center'), 'lots' => $data,
+        'picker' => !empty($opts['picker']), 'list' => $opts['list'] ?? true];
+    $canSeeSetup = in_array(current_role(), ['superadmin', 'owner'], true);
+    return '<div class="map-panel ' . e($opts['class'] ?? '') . '" data-map data-setup="' . ($canSeeSetup ? '1' : '') . '"><div class="map-canvas" aria-label="Map"></div>'
+        . '<div class="map-fallback" hidden></div><script type="application/json">' . json_embed($config) . '</script></div>';
+}
+
+function directions_url(array $lot): string {
+    $dest = $lot['has_location'] ? $lot['latitude'] . ',' . $lot['longitude'] : $lot['name'] . ', ' . $lot['address'];
+    return 'https://www.google.com/maps/dir/?' . http_build_query(['api' => 1, 'destination' => $dest]);
+}
+
+/** @return array<int,array{0:string,1:string,2:string}> route, label, icon */
+function navigation(string $role): array {
+    return [
+        'customer' => [['customer/dashboard', 'Dashboard', 'grid'], ['find', 'Find Parking', 'search'], ['customer/favorites', 'Saved Parking', 'heart'],
+            ['customer/vehicles', 'My Vehicles', 'car'], ['customer/history', 'Parking History', 'clock'], ['customer/reviews', 'My Reviews', 'star'], ['profile', 'My Profile', 'user']],
+        'owner' => [['owner/businesses', 'My Parking Businesses', 'building'], ['owner/business/new', 'Add Parking Business', 'plus'], ['profile', 'My Profile', 'user']],
+        'guard' => [['guard/dashboard', 'Terminal', 'car'], ['guard/records', 'Vehicle Records', 'list'], ['profile', 'My Profile', 'user']],
+        'superadmin' => [['admin/dashboard', 'Overview', 'grid'], ['admin/applications', 'Owner Applications', 'file'], ['admin/businesses', 'Businesses', 'building'],
+            ['admin/accounts', 'Accounts', 'users'], ['admin/map', 'Platform Map', 'map'], ['admin/monitoring', 'Monitoring', 'chart'], ['profile', 'My Profile', 'user']],
+    ][$role];
+}
+
+/** Which menu entry is highlighted for pages that are not in the menu themselves. */
+function nav_parent(string $route): string {
+    return ['lot' => 'find', 'owner/business' => 'owner/businesses', 'admin/business' => 'admin/businesses', 'admin/account' => 'admin/accounts',
+        'admin/application' => 'admin/applications'][$route] ?? $route;
+}
