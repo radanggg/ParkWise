@@ -13,7 +13,7 @@
     <?= occupancy($lot) ?>
     <div class="biz-foot">
       <a class="btn btn-primary btn-sm" href="<?= e(url('lot', ['id' => $lot['id']])) ?>">View details</a>
-      <?php if (!empty($onMap) && $lot['has_location'] && config('google_maps_key') !== ''): ?><button type="button" class="btn btn-sm" data-show-on-map="<?= $lot['id'] ?>">Show on map</button><?php endif; ?>
+      <?php if (!empty($onMap) && $lot['has_location'] && config('maptiler_key') !== ''): ?><button type="button" class="btn btn-sm" data-show-on-map="<?= $lot['id'] ?>">Show on map</button><?php endif; ?>
       <?php if (!empty($showFav)): ?><?= action_button('customer/favorite', ['lot_id' => $lot['id'], 'back' => $back ?? 'find'], icon('heart', 16) . '<span>' . ($fav ? 'Saved' : 'Save') . '</span>', 'btn btn-sm') ?><?php endif; ?>
     </div>
   </div>

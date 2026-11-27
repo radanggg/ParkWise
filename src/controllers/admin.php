@@ -212,7 +212,7 @@ function admin_businesses(): void {
 
 function admin_business(): void {
     $lot = find_lot(query_int('id')) ?? throw new HttpError(404, 'Business not found.');
-    send_security_headers(true);
+    send_security_headers('google');
     render('admin/business', ['title' => $lot['name'], 'lot' => $lot, 'images' => lot_images($lot['id']), 'mapData' => [lot_map_data($lot, 'admin/business')],
         'guardCount' => (int)db_value("SELECT COUNT(*) FROM guard_assignments WHERE lot_id = ? AND status = 'Active'", [$lot['id']]),
         'history' => db_all("SELECT r.*, u.full_name AS admin_name FROM approval_records r LEFT JOIN users u ON u.id = r.admin_id WHERE subject_type = 'business' AND subject_id = ? ORDER BY r.id DESC", [$lot['id']])]);
@@ -253,7 +253,7 @@ function admin_business_decide(): void {
 
 function admin_map(): void {
     $lots = find_lots();
-    send_security_headers(true);
+    send_security_headers('google');
     render('admin/map', ['title' => 'Platform Map', 'lots' => $lots,
         'mapData' => array_map(static fn($l) => lot_map_data($l, 'admin/business', ['approval' => $l['approval_status']]), $lots)]);
 }

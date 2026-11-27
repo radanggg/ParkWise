@@ -8,5 +8,7 @@ return [
     // See docs/GOOGLE_MAPS.md. Always restrict this key by HTTP referrer and API.
     'google_maps_key' => '',
     'google_maps_map_id' => 'DEMO_MAP_ID',
+    // MapTiler key for the Find Parking map. Restrict it to your domains in the MapTiler account.
+    'maptiler_key' => '',
     'debug' => false,
 ];

@@ -19,6 +19,8 @@ function config(string $key, mixed $default = null): mixed {
             // Google Maps JavaScript API. Empty key = maps show a setup notice and a location list.
             'google_maps_key' => '',
             'google_maps_map_id' => 'DEMO_MAP_ID',
+            // MapTiler key for the Find Parking map.
+            'maptiler_key' => '',
             'map_center' => ['lat' => 8.2280, 'lng' => 124.2452], // Iligan City
             // Session lifetimes in seconds.
             'idle_timeout' => 1800,

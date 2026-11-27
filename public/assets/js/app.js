@@ -153,17 +153,25 @@
   const locate = (button) => {
     const note = $('[data-locate-note]');
     const say = (t) => { if (note) { note.textContent = t; note.hidden = !t; } };
+    if (!window.isSecureContext) { say('Location needs a secure address (https:// or localhost).'); return; }
     if (!navigator.geolocation) { say('This browser does not support location.'); return; }
     say('Finding your location…');
     if (button) button.disabled = true;
-    navigator.geolocation.getCurrentPosition((p) => {
+    const found = (p) => {
       if (button) button.disabled = false;
-      say('Sorted by distance from your location.');
-      document.dispatchEvent(new CustomEvent('parkwise:location', { detail: { lat: p.coords.latitude, lng: p.coords.longitude } }));
-    }, (err) => {
+      const m = Math.round(p.coords.accuracy);
+      say(`Location found, accurate to about ${m < 1000 ? `${m} m` : `${(m / 1000).toFixed(1)} km`}.`);
+      document.dispatchEvent(new CustomEvent('parkwise:location', { detail: { lat: p.coords.latitude, lng: p.coords.longitude, accuracy: m } }));
+    };
+    const failed = (err) => {
       if (button) button.disabled = false;
       say(err.code === 1 ? 'Location permission was denied. You can still search by name or area.' : 'Your location could not be determined. You can still search by name or area.');
-    }, { timeout: 10000, maximumAge: 60000 });
+    };
+    // Precise first; when GPS is too slow, accept a quicker, less precise position.
+    navigator.geolocation.getCurrentPosition(found, (err) => {
+      if (err.code === 3) navigator.geolocation.getCurrentPosition(found, failed, { timeout: 10000, maximumAge: 60000 });
+      else failed(err);
+    }, { enableHighAccuracy: true, timeout: 10000, maximumAge: 0 });
   };
   $$('[data-locate]').forEach((b) => b.addEventListener('click', () => locate(b)));
 })();

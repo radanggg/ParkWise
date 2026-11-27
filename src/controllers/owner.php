@@ -19,7 +19,7 @@ function owner_businesses(): void {
             default => true,
         };
     }));
-    send_security_headers(true);
+    send_security_headers('google');
     render('owner/businesses', ['title' => 'My Parking Businesses', 'lots' => $filtered, 'allCount' => $all, 'totals' => owner_totals(uid()),
         'mapData' => array_map(static fn($l) => lot_map_data($l, 'owner/business'), $filtered)]);
 }
@@ -80,12 +80,12 @@ function owner_business(): void {
             $data['images'] = lot_images($lot['id']);
             break;
     }
-    send_security_headers(true);
+    send_security_headers('google');
     render('owner/business', $data);
 }
 
 function owner_business_new(): void {
-    send_security_headers(true);
+    send_security_headers('google');
     render('owner/business_new', ['title' => 'Add Parking Business']);
 }
 

@@ -179,8 +179,10 @@ td small { display: block; color: var(--muted); } .nowrap { white-space: nowrap;
 .map-pin.tone-amber { background: #a86a00; } .map-pin.tone-red { background: var(--red-fill); } .map-pin.tone-grey { background: #65718a; } .map-pin.tone-green { background: #157a43; } .map-pin.tone-blue { background: var(--blue); }
 .map-me { width: 18px; height: 18px; border-radius: 50%; background: var(--blue); border: 3px solid #fff; box-shadow: 0 0 0 4px rgba(29, 95, 209, .25); }
 .map-info { min-width: 200px; font-family: var(--sans); color: var(--text); } .map-info b { font-size: 1rem; color: var(--ink); } .map-info p { margin: 3px 0; }
-.find-layout { display: grid; gap: 20px; grid-template-columns: minmax(0, 1fr) minmax(320px, 42%); align-items: start; } .find-layout .map-panel { position: sticky; top: 84px; min-height: calc(100vh - 120px); } .find-layout .card-grid { grid-template-columns: minmax(0, 1fr); }
-.find-layout .biz-card { display: grid; grid-template-columns: 180px 1fr; } .find-layout .biz-card > img { height: 100%; }
+.find-layout { display: grid; gap: 20px; grid-template-columns: minmax(400px, 46%) minmax(0, 1fr); align-items: start; } .find-map { position: sticky; top: 84px; } .find-layout .map-panel { min-height: calc(100vh - 108px); } .find-results { display: grid; gap: 14px; } .find-head { display: flex; justify-content: space-between; align-items: baseline; }
+/* Leaflet stacks its panes up to 1000: keep them below the top bar and menu. */
+.map-canvas { isolation: isolate; } .leaflet-container { font-family: var(--sans); } .find-layout .card-grid { grid-template-columns: minmax(0, 1fr); }
+.find-layout .biz-card { display: grid; grid-template-columns: 130px minmax(0, 1fr); } .find-layout .biz-card > img { height: 100%; } .find-layout .biz-foot { flex-wrap: wrap; }
 
 /* ---- Charts ---- */
 .chart-legend { display: flex; gap: 16px; margin-bottom: 12px; font-size: .85rem; } .chart-legend i { display: inline-block; width: 10px; height: 10px; margin-right: 6px; border-radius: 2px; }
@@ -223,7 +225,7 @@ body.public { display: flex; flex-direction: column; min-height: 100vh; backgrou
 /* ---- Responsive ---- */
 @media (max-width: 1080px) {
   .columns, .columns-even { grid-template-columns: minmax(0, 1fr); }
-  .find-layout { grid-template-columns: minmax(0, 1fr); } .find-layout .map-panel { position: relative; top: 0; min-height: 380px; order: -1; }
+  .find-layout { grid-template-columns: minmax(0, 1fr); } .find-map { position: static; order: -1; } .find-layout .map-panel { min-height: 380px; }
 }
 @media (max-width: 900px) {
   body.app { display: block; }

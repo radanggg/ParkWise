@@ -20,22 +20,28 @@ function start_secure_session(): void {
     session_start();
 }
 
-/** Must run before output. $withMaps adds what the Google Maps JavaScript API needs. */
-function send_security_headers(bool $withMaps = false): void {
+/** Must run before output. $maps ('google' or 'maptiler') adds what that map service needs. */
+function send_security_headers(string $maps = ''): void {
     $script = "'self'";
+    $style = "'self' 'unsafe-inline' https://fonts.googleapis.com";
     $connect = "'self'";
     $extra = '';
-    if ($withMaps) {
+    if ($maps === 'maptiler') {
+        $script .= ' https://unpkg.com/leaflet@1.9.4/ https://cdn.maptiler.com';
+        $style .= ' https://unpkg.com/leaflet@1.9.4/ https://cdn.maptiler.com';
+        $connect .= ' data: blob: https://api.maptiler.com https://cdn.maptiler.com';
+        $extra = '; worker-src blob:; child-src blob:';
+    } elseif ($maps === 'google') {
         $script .= " 'unsafe-eval' blob: https://*.googleapis.com https://*.gstatic.com";
         $connect .= ' data: blob: https://*.googleapis.com https://*.gstatic.com https://*.google.com';
         $extra = '; frame-src https://*.google.com; worker-src blob:';
     }
-    header("Content-Security-Policy: default-src 'self'; script-src $script; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; "
+    header("Content-Security-Policy: default-src 'self'; script-src $script; style-src $style; "
         . "font-src 'self' https://fonts.gstatic.com; img-src 'self' data: blob: https:; connect-src $connect; "
         . "object-src 'none'; base-uri 'self'; form-action 'self'; frame-ancestors 'none'$extra");
     header('X-Content-Type-Options: nosniff');
     header('X-Frame-Options: DENY');
-    // Google Maps key restrictions rely on the referrer, so the origin is kept cross-site.
+    // Map key restrictions rely on the referrer, so the origin is kept cross-site.
     header('Referrer-Policy: strict-origin-when-cross-origin');
     header('Permissions-Policy: geolocation=(self), camera=(), microphone=()');
     header('Cache-Control: no-store');

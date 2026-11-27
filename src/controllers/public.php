@@ -44,8 +44,14 @@ function page_find(): void {
     if ($sort === 'available') {
         usort($lots, static fn($a, $b) => $b['available'] <=> $a['available']);
     }
-    send_security_headers(true);
-    render('public/find', ['title' => 'Find Parking', 'lots' => $lots, 'areas' => public_areas(),
+    send_security_headers('maptiler');
+    $hasMap = config('maptiler_key') !== '';
+    render('public/find', [
+        'styles' => $hasMap ? ['https://unpkg.com/leaflet@1.9.4/dist/leaflet.css', 'https://cdn.maptiler.com/maptiler-sdk-js/v3.9.0/maptiler-sdk.css'] : [],
+        'scripts' => $hasMap ? ['https://unpkg.com/leaflet@1.9.4/dist/leaflet.js', 'https://cdn.maptiler.com/maptiler-sdk-js/v3.9.0/maptiler-sdk.umd.min.js',
+            'https://cdn.maptiler.com/leaflet-maptilersdk/v4.1.1/leaflet-maptilersdk.umd.min.js'] : [],
+        'pageScript' => 'js/parking-map.js',
+        'title' => 'Find Parking', 'lots' => $lots, 'areas' => public_areas(),
         'favorites' => favorite_ids(), 'mapData' => array_map(static fn($l) => lot_map_data($l, 'lot'), $lots)], layout_for_visitor());
 }
 
@@ -57,7 +63,7 @@ function page_lot(): void {
     $lot = find_public_lot(query_int('id')) ?? throw new HttpError(404, 'This parking business is not available.');
     $user = current_user();
     $reviews = lot_reviews($lot['id']);
-    send_security_headers(true);
+    send_security_headers('google');
     render('public/lot', [
         'title' => $lot['name'], 'lot' => $lot, 'images' => lot_images($lot['id']), 'reviews' => $reviews,
         'blockReason' => review_block_reason($lot, $user),
