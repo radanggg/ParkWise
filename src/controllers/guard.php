@@ -1,0 +1,93 @@
+<?php
+declare(strict_types=1);
+
+/** The guard's lots and the selected one. The selection is checked against active assignments on every request. */
+function guard_context(int $requestedLot): array {
+    $lots = guard_lots(uid());
+    $wanted = $requestedLot ?: (int)($_SESSION['guard_lot'] ?? 0);
+    $selected = null;
+    foreach ($lots as $l) {
+        if ($l['id'] === $wanted) {
+            $selected = $l;
+        }
+    }
+    if ($requestedLot && !$selected) {
+        throw new HttpError(403, 'You are not assigned to this parking business.');
+    }
+    $selected ??= $lots[0] ?? null;
+    if ($selected) {
+        $_SESSION['guard_lot'] = $selected['id'];
+    }
+    return [$lots, $selected];
+}
+
+function guard_dashboard(): void {
+    [$lots, $lot] = guard_context(query_int('lot'));
+    $data = ['title' => 'Guard Terminal', 'lots' => $lots, 'lot' => $lot, 'mode' => query('mode') === 'exit' ? 'exit' : 'entry'];
+    if ($lot) {
+        $result = $_SESSION['guard_result'] ?? null;
+        unset($_SESSION['guard_result']);
+        $session = $result ? find_session((int)$result['id']) : null;
+        $active = db_all("SELECT * FROM parking_sessions WHERE lot_id = ? AND status = 'Active' ORDER BY time_in DESC", [$lot['id']]);
+        $checkout = null;
+        if ($data['mode'] === 'exit' && query_int('session')) {
+            $checkout = db_one("SELECT * FROM parking_sessions WHERE id = ? AND lot_id = ? AND status = 'Active'", [query_int('session'), $lot['id']]);
+            if ($checkout) {
+                $checkout['preview'] = parking_fee($checkout, time() - strtotime($checkout['time_in']));
+            } else {
+                flash('That vehicle is no longer parked here.', 'warning');
+            }
+        }
+        $data += ['today' => lot_today($lot['id']), 'active' => $active, 'checkout' => $checkout,
+            'result' => $session && (int)$session['lot_id'] === $lot['id'] ? ['type' => $result['type'], 's' => $session] : null,
+            'assignment' => db_one('SELECT * FROM guard_assignments WHERE guard_id = ? AND lot_id = ?', [uid(), $lot['id']])];
+    }
+    render('guard/dashboard', $data);
+}
+
+function guard_entry(): void {
+    $lotId = (int)input('lot_id');
+    guard_context($lotId);
+    try {
+        $s = record_entry($lotId, current_user(), input('plate'));
+        $_SESSION['guard_result'] = ['type' => 'entry', 'id' => $s['id']];
+        redirect('guard/dashboard', ['lot' => $lotId]);
+    } catch (UserError $ex) {
+        back_with_errors(['plate' => $ex->getMessage()], 'guard/dashboard', ['lot' => $lotId]);
+    }
+}
+
+function guard_exit(): void {
+    $lotId = (int)input('lot_id');
+    guard_context($lotId);
+    try {
+        $s = record_exit((int)input('session_id'), $lotId, current_user(), input('paid') === '1');
+        $_SESSION['guard_result'] = ['type' => 'exit', 'id' => $s['id']];
+    } catch (UserError $ex) {
+        flash($ex->getMessage(), 'error');
+    }
+    redirect('guard/dashboard', ['lot' => $lotId, 'mode' => 'exit']);
+}
+
+function guard_payment(): void {
+    $lotId = (int)input('lot_id');
+    guard_context($lotId);
+    try {
+        $s = confirm_payment((int)input('session_id'), $lotId, current_user());
+        $_SESSION['guard_result'] = ['type' => 'exit', 'id' => $s['id']];
+        flash('Payment confirmed. Receipt ' . $s['receipt_no'] . '.');
+    } catch (UserError $ex) {
+        flash($ex->getMessage(), 'error');
+    }
+    redirect(input('back') === 'records' ? 'guard/records' : 'guard/dashboard', ['lot' => $lotId] + (input('back') === 'records' ? [] : ['mode' => 'exit']));
+}
+
+function guard_records(): void {
+    [$lots, $lot] = guard_context(query_int('lot'));
+    $data = ['title' => 'Vehicle Records', 'lots' => $lots, 'lot' => $lot];
+    if ($lot) {
+        [$from, $params, $order] = session_filters($lot['id']);
+        $data['list'] = paginate('SELECT s.*', $from, $params, $order);
+    }
+    render('guard/records', $data);
+}

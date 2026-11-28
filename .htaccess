@@ -1,0 +1,6 @@
+# Only public/ is served. Source, config, SQL, uploads of documents and git data stay private.
+Options -Indexes
+RewriteEngine On
+RewriteRule ^$ public/ [R=302,L]
+RewriteRule ^public/ - [L]
+RewriteRule ^ - [F,L]

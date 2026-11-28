@@ -1,0 +1,153 @@
+<?php
+declare(strict_types=1);
+
+/** Guards, vehicles, reviews, notifications, activity logs. */
+
+// ---- Activity log and notifications ----
+
+function log_activity(string $category, string $action, string $target, string $note = '', array $refs = [], ?array $actor = null): void {
+    $actor ??= current_user();
+    db_run('INSERT INTO activity_logs (actor, action, target, note, category, actor_id, target_user_id, lot_id) VALUES (?, ?, ?, ?, ?, ?, ?, ?)',
+        [$actor['full_name'] ?? 'System', $action, mb_substr($target, 0, 160), $note !== '' ? $note : null, $category,
+         $actor['id'] ?? null, $refs['user_id'] ?? null, $refs['lot_id'] ?? null]);
+}
+
+function notify(int $userId, string $category, string $title, string $body = '', string $link = ''): void {
+    if (db_value('SELECT 1 FROM notification_opt_outs WHERE user_id = ? AND category = ?', [$userId, $category])) {
+        return;
+    }
+    db_run('INSERT INTO notifications (user_id, category, title, body, link) VALUES (?, ?, ?, ?, ?)',
+        [$userId, $category, mb_substr($title, 0, 160), mb_substr($body, 0, 400), $link ?: null]);
+}
+
+function notify_admins(string $title, string $body, string $link): void {
+    foreach (db_all("SELECT user_id FROM user_roles WHERE role = 'superadmin'") as $r) {
+        notify((int)$r['user_id'], 'approval', $title, $body, $link);
+    }
+}
+
+function notify_vehicle_owner(string $plateKey, string $title, string $body, string $link): void {
+    if ($userId = db_value('SELECT user_id FROM vehicles WHERE plate_key = ?', [$plateKey])) {
+        notify((int)$userId, 'parking', $title, $body, $link);
+    }
+}
+
+function unread_count(int $userId): int {
+    return (int)db_value('SELECT COUNT(*) FROM notifications WHERE user_id = ? AND is_read = 0', [$userId]);
+}
+
+function recent_notifications(int $userId, int $limit = 5): array {
+    return db_all('SELECT * FROM notifications WHERE user_id = ? ORDER BY id DESC LIMIT ' . $limit, [$userId]);
+}
+
+// ---- Guards ----
+
+function require_active_assignment(int $guardId, int $lotId): void {
+    if (!db_value("SELECT 1 FROM guard_assignments a JOIN users u ON u.id = a.guard_id
+            JOIN user_roles r ON r.user_id = u.id AND r.role = 'guard'
+            WHERE a.guard_id = ? AND a.lot_id = ? AND a.status = 'Active' AND u.status IN ('Active','Warned')", [$guardId, $lotId])) {
+        throw new UserError('You are not assigned to this parking business.');
+    }
+}
+
+/** Lots a guard may work at now. */
+function guard_lots(int $guardId): array {
+    return find_lots("l.id IN (SELECT lot_id FROM guard_assignments WHERE guard_id = ? AND status = 'Active')", [$guardId]);
+}
+
+function lot_guards(int $lotId): array {
+    return db_all("SELECT a.*, u.full_name, u.email, u.phone, u.status AS account_status,
+            (SELECT COUNT(*) FROM parking_sessions s WHERE s.lot_id = a.lot_id AND s.guard_in_id = a.guard_id AND s.time_in >= CURDATE()) AS entries_today
+        FROM guard_assignments a JOIN users u ON u.id = a.guard_id WHERE a.lot_id = ? AND a.status <> 'Removed' ORDER BY u.full_name", [$lotId]);
+}
+
+/**
+ * Assigns an existing guard by email, or creates the guard account.
+ * @return string|null temporary password when an account was created
+ */
+function assign_guard(int $lotId, array $owner, string $name, string $email, string $phone, string $entrance, string $shift): ?string {
+    return db_transaction(function () use ($lotId, $owner, $name, $email, $phone, $entrance, $shift): ?string {
+        $lot = find_lot($lotId);
+        $user = db_one('SELECT * FROM users WHERE email = ?', [$email]);
+        $temp = null;
+        if ($user) {
+            if (!in_array('guard', user_roles((int)$user['id']), true)) {
+                throw new UserError('This email belongs to an account that is not a guard. Use a different email for the guard account.');
+            }
+            if (!in_array($user['status'], LOGIN_ALLOWED, true)) {
+                throw new UserError('This guard account is suspended by the platform administrator.');
+            }
+            $guardId = (int)$user['id'];
+        } else {
+            $temp = temporary_password();
+            $guardId = create_user($name, $email, $phone, $temp, ['guard'], true);
+        }
+        $current = db_value('SELECT status FROM guard_assignments WHERE guard_id = ? AND lot_id = ?', [$guardId, $lotId]);
+        if ($current !== false && $current !== 'Removed') {
+            throw new UserError('This guard is already assigned to this business.');
+        }
+        db_run("INSERT INTO guard_assignments (guard_id, lot_id, entrance, shift_hours, assigned_by) VALUES (?, ?, ?, ?, ?)
+                ON DUPLICATE KEY UPDATE entrance = VALUES(entrance), shift_hours = VALUES(shift_hours), assigned_by = VALUES(assigned_by), status = 'Active'",
+            [$guardId, $lotId, $entrance, $shift, $owner['id']]);
+        $guardName = $user['full_name'] ?? $name;
+        log_activity('guard', 'Guard assigned', "$guardName · {$lot['name']}", '', ['user_id' => $guardId, 'lot_id' => $lotId], $owner);
+        notify($guardId, 'account', 'New assignment', "You are now assigned to {$lot['name']} ($entrance, $shift).", url('guard/dashboard', ['lot' => $lotId]));
+        return $temp;
+    });
+}
+
+/** Changes one assignment only. The guard's other businesses are never touched. */
+function set_assignment_status(int $assignmentId, int $lotId, string $status, array $owner): void {
+    $a = db_one('SELECT a.*, u.full_name, l.name AS lot_name FROM guard_assignments a JOIN users u ON u.id = a.guard_id JOIN parking_lots l ON l.id = a.lot_id
+        WHERE a.id = ? AND a.lot_id = ?', [$assignmentId, $lotId]) ?? throw new UserError('This guard is not assigned to this business.');
+    db_run('UPDATE guard_assignments SET status = ? WHERE id = ?', [$status, $assignmentId]);
+    $verb = ['Active' => 'reinstated', 'Suspended' => 'suspended', 'Removed' => 'removed'][$status];
+    log_activity('guard', "Guard assignment $verb", "{$a['full_name']} · {$a['lot_name']}", '', ['user_id' => $a['guard_id'], 'lot_id' => $lotId], $owner);
+    notify((int)$a['guard_id'], 'account', "Assignment $verb", "Your assignment at {$a['lot_name']} was $verb.", url('guard/dashboard'));
+}
+
+// ---- Reviews ----
+
+/** @return string|null reason the user may not review, null when allowed */
+function review_block_reason(array $lot, ?array $user): ?string {
+    if (!$user) {
+        return 'Log in as a customer to write a review.';
+    }
+    if (!in_array('customer', $user['roles'], true)) {
+        return 'Only customer accounts can write reviews.';
+    }
+    if ($lot['owner_id'] === (int)$user['id']) {
+        return 'You cannot review your own business.';
+    }
+    $visited = db_value('SELECT 1 ' . customer_sessions_sql() . " AND s.lot_id = ? AND s.status = 'Completed' AND s.is_paid = 1 LIMIT 1", [$user['id'], $lot['id']]);
+    return $visited ? null : 'You can review this business after one of your registered vehicles completes a paid visit here.';
+}
+
+function user_review(int $lotId, int $userId): ?array {
+    return db_one('SELECT * FROM reviews WHERE lot_id = ? AND user_id = ?', [$lotId, $userId]);
+}
+
+/** One review per customer per business. Submitting again updates it. */
+function save_review(array $lot, array $user, int $rating, string $comment): void {
+    if ($reason = review_block_reason($lot, $user)) {
+        throw new UserError($reason);
+    }
+    if ($rating < 1 || $rating > 5) {
+        throw new UserError('Choose a rating from 1 to 5.');
+    }
+    if (mb_strlen($comment) < 5 || mb_strlen($comment) > 1000) {
+        throw new UserError('Write a review of 5 to 1000 characters.');
+    }
+    $isNew = !user_review($lot['id'], (int)$user['id']);
+    db_run('INSERT INTO reviews (lot_id, user_id, reviewer_name, rating, comment) VALUES (?, ?, ?, ?, ?)
+            ON DUPLICATE KEY UPDATE rating = VALUES(rating), comment = VALUES(comment), reviewer_name = VALUES(reviewer_name), created_at = NOW()',
+        [$lot['id'], $user['id'], $user['full_name'], $rating, $comment]);
+    log_activity('review', $isNew ? 'Review submitted' : 'Review updated', $lot['name'], "$rating/5", ['lot_id' => $lot['id']], $user);
+    if ($isNew) {
+        notify($lot['owner_id'], 'review', "New $rating-star review", "{$user['full_name']} reviewed {$lot['name']}.", url('owner/business', ['id' => $lot['id'], 'tab' => 'reviews']));
+    }
+}
+
+function lot_reviews(int $lotId): array {
+    return db_all('SELECT * FROM reviews WHERE lot_id = ? ORDER BY created_at DESC LIMIT 100', [$lotId]);
+}

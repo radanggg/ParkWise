@@ -1,0 +1,45 @@
+# ParkWise
+
+Walk-in parking discovery and management. PHP 8.1+, MySQL/MariaDB, no framework.
+
+## Run with XAMPP
+
+1. Place the project in `C:\xampp\htdocs\parkwise`. Start Apache and MySQL.
+2. Database
+   - New install: `C:\xampp\mysql\bin\mysql -u root < parkwise.sql`
+   - Upgrading the original schema: back up with `mysqldump -u root parkwise > backup.sql`, then run once
+     `C:\xampp\mysql\bin\mysql -u root parkwise < database/migrations/001_system_upgrade.sql`
+3. If MySQL is not `root` without a password, copy `config/config.local.example.php` to `config/config.local.php` and edit it.
+4. Create the first Super Admin: `C:\xampp\php\php bin/create-admin.php "Your Name" you@example.com`
+   Or load demo accounts into an empty database: `C:\xampp\php\php bin/seed-demo.php`
+5. Open http://localhost/parkwise/
+6. Maps: see [docs/GOOGLE_MAPS.md](docs/GOOGLE_MAPS.md).
+
+## Structure
+
+| Path | Purpose |
+|------|---------|
+| `public/` | The only web-served folder: front controller, assets, uploaded photos |
+| `src/routes.php` | Every page and action with its method and required role |
+| `src/core/` | Sessions, CSRF, login, uploads, UI components |
+| `src/domain/` | Businesses, vehicle sessions, pricing, guards, reviews |
+| `src/controllers/` | One file per role |
+| `views/` | Layouts, partials, pages |
+| `storage/documents/` | Owner documents, outside the web root |
+
+## Rules worth knowing
+
+- Occupancy is never stored: occupied = active sessions, available = capacity - occupied.
+- Entries and exits lock the business row, so simultaneous guards cannot exceed capacity.
+- Rates are copied to each visit at entry. Every started hour is charged.
+- Recorded fees are calculated at exit. Confirmed payments are those a guard marked as received.
+- A customer sees and can review visits of a plate from the moment they registered that plate.
+- Owners need an approved application, and each business needs Super Admin approval.
+
+## Tests
+
+Use a separate database whose name ends in `_test`, with the schema imported:
+
+    set PARKWISE_DB_NAME=parkwise_test
+    php bin/seed-demo.php
+    php tests/run.php

@@ -1,0 +1,26 @@
+<?php require __DIR__ . '/head.php'; $me = current_user(); $isLanding = !empty($landing); ?>
+<body class="public<?= $isLanding ? ' landing' : '' ?>">
+<a class="skip" href="#main">Skip to content</a>
+<header class="public-header"><div class="wrap">
+  <a class="brand" href="<?= e(url()) ?>"><span class="brand-mark">P</span><span class="brand-text">park<b>wise</b></span></a>
+  <nav aria-label="Main">
+    <a class="hide-sm" href="<?= e(url('find')) ?>">Find Parking</a>
+    <?php if ($isLanding): ?><a class="hide-md" href="#how-it-works">How it works</a><?php endif; ?>
+    <?php if ($me): ?>
+      <a class="btn btn-primary btn-sm" href="<?= e(url(ROLE_HOME[current_role()])) ?>">Open dashboard</a>
+    <?php else: ?>
+      <a href="<?= e(url('login')) ?>">Log in</a>
+      <a class="btn btn-primary btn-sm" href="<?= e(url('register')) ?>">Create account</a>
+    <?php endif; ?>
+  </nav>
+</div></header>
+<main id="main" class="<?= $isLanding ? 'landing-main' : 'wrap' ?>">
+  <?php if ($isLanding): ?><div class="wrap flash-wrap"><?= partial('flashes') ?></div><?php else: ?><?= partial('flashes') ?><?php endif; ?>
+  <?= $content ?>
+</main>
+<footer class="public-footer"><div class="wrap">
+  <a class="brand" href="<?= e(url()) ?>"><span class="brand-mark">P</span><span class="brand-text">park<b>wise</b></span></a>
+  <span>Walk-in parking, organized. For drivers, parking owners and guards.</span>
+  <a href="<?= e(url('register', ['intent' => 'owner'])) ?>">Register your parking business</a>
+</div></footer>
+<?php require __DIR__ . '/foot.php'; ?>

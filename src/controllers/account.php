@@ -1,0 +1,202 @@
+<?php
+declare(strict_types=1);
+
+/** Login, registration, profile, notifications, receipts. */
+
+function page_login(): void {
+    render('auth/login', ['title' => 'Log in'], 'public');
+}
+
+function do_login(): void {
+    $email = strtolower(input('email'));
+    try {
+        $user = attempt_login($email, (string)($_POST['password'] ?? ''), $_SERVER['REMOTE_ADDR'] ?? '');
+    } catch (UserError $ex) {
+        back_with_errors(['email' => $ex->getMessage()], 'login');
+    }
+    $returnTo = $_SESSION['return_to'] ?? null;
+    begin_session($user);
+    log_activity('account', 'Signed in', $user['full_name'], '', ['user_id' => $user['id']], $user);
+    if (is_array($returnTo) && is_string($returnTo['r'] ?? null)) {
+        $route = $returnTo['r'];
+        unset($returnTo['r']);
+        $routes = require ROOT_DIR . '/src/routes.php';
+        $access = $routes[$route][1] ?? 'none';
+        if ($access === 'auth' || in_array($access, user_roles((int)$user['id']), true)) {
+            redirect($route, $returnTo);
+        }
+    }
+    redirect(ROLE_HOME[$_SESSION['role']]);
+}
+
+function page_register(): void {
+    render('auth/register', ['title' => 'Create account'], 'public');
+}
+
+function do_register(): void {
+    [$name, $email, $phone] = [input('full_name'), strtolower(input('email')), input('phone')];
+    $password = (string)($_POST['password'] ?? '');
+    $errors = person_errors($name, $email, $phone);
+    if ($p = password_problem($password)) {
+        $errors['password'] = $p;
+    } elseif ($password !== ($_POST['password_confirm'] ?? '')) {
+        $errors['password_confirm'] = 'The passwords do not match.';
+    }
+    if ($errors) {
+        back_with_errors($errors, 'register');
+    }
+    // The role is fixed here. Owner access is granted only through an approved application.
+    $id = create_user($name, $email, $phone, $password, ['customer']);
+    $user = db_one('SELECT * FROM users WHERE id = ?', [$id]);
+    begin_session($user);
+    log_activity('account', 'Registered', $name, '', ['user_id' => $id], $user);
+    notify($id, 'account', 'Welcome to ParkWise', 'Add your vehicle so your parking visits appear in your history.', url('customer/vehicles'));
+    flash('Your account is ready.');
+    redirect(input('intent') === 'owner' ? 'customer/apply' : 'customer/dashboard');
+}
+
+function do_logout(): void {
+    end_session();
+    flash('You have logged out.');
+    redirect('login');
+}
+
+function do_switch_role(): void {
+    $role = input('role');
+    if (!in_array($role, current_user()['roles'], true)) {
+        throw new HttpError(403, 'Your account does not have this role.');
+    }
+    $_SESSION['role'] = $role;
+    redirect(ROLE_HOME[$role]);
+}
+
+/** Categories each role can receive and switch off. */
+function notification_categories(array $roles): array {
+    $c = [];
+    if (in_array('customer', $roles, true)) {
+        $c['parking'] = 'Entries and exits of my registered vehicles';
+    }
+    if (in_array('owner', $roles, true)) {
+        $c['business'] = 'Capacity alerts for my businesses';
+        $c['review'] = 'New customer reviews';
+    }
+    return $c;
+}
+
+function page_profile(): void {
+    $user = current_user();
+    render('account/profile', [
+        'title' => 'My Profile', 'user' => $user,
+        'categories' => notification_categories($user['roles']),
+        'optOuts' => array_column(db_all('SELECT category FROM notification_opt_outs WHERE user_id = ?', [uid()]), 'category'),
+    ]);
+}
+
+function do_profile_save(): void {
+    $user = current_user();
+    [$name, $email, $phone] = [input('full_name'), strtolower(input('email')), input('phone')];
+    $errors = person_errors($name, $email, $phone, false, uid());
+    if ($email !== $user['email'] && !password_verify((string)($_POST['email_password'] ?? ''), $user['password_hash'])) {
+        $errors['email_password'] = 'Enter your current password to change your email.';
+    }
+    if ($errors) {
+        back_with_errors($errors, 'profile');
+    }
+    db_run('UPDATE users SET full_name = ?, email = ?, phone = ? WHERE id = ?', [$name, $email, $phone ?: null, uid()]);
+    log_activity('account', 'Profile updated', $name, '', ['user_id' => uid()]);
+    flash('Profile saved.');
+    redirect('profile');
+}
+
+function page_password_change(): void {
+    render('account/password', ['title' => 'Change password'], 'public');
+}
+
+function do_password(): void {
+    $user = current_user();
+    $back = $user['must_change_password'] ? 'password/change' : 'profile';
+    $new = (string)($_POST['new_password'] ?? '');
+    $errors = [];
+    if (!password_verify((string)($_POST['current_password'] ?? ''), $user['password_hash'])) {
+        $errors['current_password'] = 'The current password is incorrect.';
+    }
+    if ($p = password_problem($new)) {
+        $errors['new_password'] = $p;
+    } elseif (password_verify($new, $user['password_hash'])) {
+        $errors['new_password'] = 'Choose a password different from the current one.';
+    } elseif ($new !== ($_POST['confirm_password'] ?? '')) {
+        $errors['confirm_password'] = 'The passwords do not match.';
+    }
+    if ($errors) {
+        back_with_errors($errors, $back);
+    }
+    set_password(uid(), $new);
+    log_activity('account', 'Password changed', $user['full_name'], '', ['user_id' => uid()]);
+    flash('Password changed. Other devices were signed out.');
+    redirect($user['must_change_password'] ? ROLE_HOME[current_role()] : 'profile');
+}
+
+function do_notification_prefs(): void {
+    $enabled = array_filter((array)($_POST['enabled'] ?? []), 'is_string');
+    db_transaction(function () use ($enabled): void {
+        db_run('DELETE FROM notification_opt_outs WHERE user_id = ?', [uid()]);
+        foreach (array_keys(notification_categories(current_user()['roles'])) as $cat) {
+            if (!in_array($cat, $enabled, true)) {
+                db_run('INSERT INTO notification_opt_outs (user_id, category) VALUES (?, ?)', [uid(), $cat]);
+            }
+        }
+    });
+    flash('Notification preferences saved.');
+    redirect('profile');
+}
+
+function page_notifications(): void {
+    render('account/notifications', ['title' => 'Notifications',
+        'list' => paginate('SELECT *', 'FROM notifications WHERE user_id = ?', [uid()], 'id DESC')]);
+}
+
+function do_notification_open(): void {
+    $n = db_one('SELECT * FROM notifications WHERE id = ? AND user_id = ?', [(int)input('id'), uid()]) ?? throw new HttpError(404, 'Notification not found.');
+    db_run('UPDATE notifications SET is_read = 1 WHERE id = ?', [$n['id']]);
+    // Links are written by the system and always relative to index.php.
+    header('Location: ' . ($n['link'] && str_starts_with($n['link'], 'index.php') ? $n['link'] : url('notifications')), true, 303);
+    exit;
+}
+
+function do_notifications_read(): void {
+    db_run('UPDATE notifications SET is_read = 1 WHERE user_id = ?', [uid()]);
+    redirect('notifications');
+}
+
+/** Visible to the customer whose plate it is, guards assigned to the lot, and the lot's owner. */
+function page_receipt(): void {
+    $s = find_session(query_int('id'));
+    $allowed = $s && $s['is_paid'] && (
+        db_value('SELECT 1 FROM parking_lots WHERE id = ? AND owner_id = ?', [$s['lot_id'], uid()])
+        || db_value("SELECT 1 FROM guard_assignments WHERE lot_id = ? AND guard_id = ? AND status = 'Active'", [$s['lot_id'], uid()])
+        || db_value('SELECT 1 ' . customer_sessions_sql() . ' AND s.id = ?', [uid(), $s['id']])
+    );
+    if (!$allowed) {
+        throw new HttpError(404, 'This receipt does not exist or is not available to your account.');
+    }
+    render('account/receipt', ['title' => 'Receipt ' . $s['receipt_no'], 's' => $s]);
+}
+
+/** Application documents live outside the web root and are only streamed to the applicant or a Super Admin. */
+function download_document(): void {
+    $d = db_one('SELECT d.*, a.user_id FROM application_documents d JOIN owner_applications a ON a.id = d.application_id WHERE d.id = ?', [query_int('id')]);
+    if (!$d || !$d['file_path'] || ((int)$d['user_id'] !== uid() && !in_array('superadmin', current_user()['roles'], true))) {
+        throw new HttpError(404, 'Document not found.');
+    }
+    $path = DOCUMENT_DIR . '/' . basename($d['file_path']);
+    if (!is_file($path)) {
+        throw new HttpError(404, 'The document file is missing.');
+    }
+    $mime = array_search(strtolower(pathinfo($path, PATHINFO_EXTENSION)), DOCUMENT_TYPES, true) ?: 'application/octet-stream';
+    header('Content-Type: ' . $mime);
+    header('Content-Length: ' . filesize($path));
+    header("Content-Security-Policy: default-src 'none'; style-src 'unsafe-inline'; img-src 'self'; object-src 'self'; plugin-types application/pdf");
+    header('Content-Disposition: inline; filename="' . preg_replace('/[^A-Za-z0-9._-]/', '_', (string)$d['file_name']) . '"');
+    readfile($path);
+    exit;
+}

@@ -1,0 +1,231 @@
+<?php
+declare(strict_types=1);
+
+/**
+ * Vehicle entries and exits.
+ *
+ * Every change to a lot's active vehicles first locks that lot's row, then counts, then writes,
+ * all in one transaction. Simultaneous guards therefore queue per lot and can never exceed capacity.
+ * The unique key on (lot_id, active_plate) is a second, database-level guard against duplicates.
+ */
+
+/** Pricing rule fields copied onto each session at entry. */
+const RATE_FIELDS = ['hourly_rate', 'initial_hours', 'initial_fee', 'grace_minutes', 'daily_max'];
+
+/**
+ * Started hours are charged in full. The initial fee covers the first initial_hours.
+ * With a daily maximum, each 24-hour block is priced separately and capped.
+ * Amounts are computed in centavos to avoid rounding drift.
+ * @return array{hours:int, amount:float}
+ */
+function parking_fee(array $rate, int $seconds): array {
+    $seconds = max(0, $seconds);
+    $hours = max(1, (int)ceil($seconds / 3600));
+    $grace = (int)$rate['grace_minutes'] * 60;
+    if ($grace > 0 && $seconds <= $grace) {
+        return ['hours' => 0, 'amount' => 0.0];
+    }
+    $cents = static fn(mixed $v): int => (int)round((float)$v * 100);
+    $block = static fn(int $h): int => $h <= 0 ? 0
+        : $cents($rate['initial_fee']) + max(0, $h - (int)$rate['initial_hours']) * $cents($rate['hourly_rate']);
+    if ($rate['daily_max'] === null) {
+        $total = $block($hours);
+    } else {
+        $cap = $cents($rate['daily_max']);
+        $total = intdiv($hours, 24) * min($cap, $block(24)) + min($cap, $block($hours % 24));
+    }
+    return ['hours' => $hours, 'amount' => $total / 100];
+}
+
+/** Human-readable pricing rules. @return string[] */
+function rate_rules(array $r): array {
+    $rules = [money($r['initial_fee']) . ' for the first ' . ((int)$r['initial_hours'] === 1 ? 'hour' : (int)$r['initial_hours'] . ' hours'),
+        money($r['hourly_rate']) . ' for each succeeding hour or part of an hour'];
+    if ((int)$r['grace_minutes'] > 0) {
+        $rules[] = 'Free when leaving within ' . (int)$r['grace_minutes'] . ' minutes';
+    }
+    if ($r['daily_max'] !== null) {
+        $rules[] = 'Maximum of ' . money($r['daily_max']) . ' per 24 hours';
+    }
+    return $rules;
+}
+
+function rate_short(array $r): string {
+    $first = '₱' . rtrim(rtrim(number_format((float)$r['initial_fee'], 2), '0'), '.');
+    $next = '₱' . rtrim(rtrim(number_format((float)$r['hourly_rate'], 2), '0'), '.');
+    if ((int)$r['initial_hours'] === 1 && (float)$r['initial_fee'] === (float)$r['hourly_rate']) {
+        return $next . '/hr';
+    }
+    return $first . ' first ' . (int)$r['initial_hours'] . ((int)$r['initial_hours'] === 1 ? ' hr' : ' hrs') . ', then ' . $next . '/hr';
+}
+
+function active_count(int $lotId): int {
+    return (int)db_value("SELECT COUNT(*) FROM parking_sessions WHERE lot_id = ? AND status = 'Active'", [$lotId]);
+}
+
+function lock_lot(int $lotId): array {
+    return db_one('SELECT l.*, u.status AS owner_status FROM parking_lots l JOIN users u ON u.id = l.owner_id WHERE l.id = ? FOR UPDATE', [$lotId])
+        ?? throw new UserError('This parking business no longer exists.');
+}
+
+/** @return array the new session */
+function record_entry(int $lotId, array $guard, string $plateInput): array {
+    $plate = clean_plate($plateInput);
+    $key = plate_key($plate);
+    try {
+        $id = db_transaction(function () use ($lotId, $guard, $plate, $key): int {
+            $lot = lock_lot($lotId);
+            require_active_assignment((int)$guard['id'], $lotId);
+            if ($lot['approval_status'] !== 'Approved' || !in_array($lot['owner_status'], LOGIN_ALLOWED, true)) {
+                throw new UserError('This parking business is not approved to accept vehicles.');
+            }
+            if ($lot['is_closed']) {
+                throw new UserError('This parking business is temporarily closed. Entries are not accepted.');
+            }
+            if (db_value("SELECT id FROM parking_sessions WHERE lot_id = ? AND plate_key = ? AND status = 'Active'", [$lotId, $key])) {
+                throw new UserError("$plate is already parked here. Record its exit first.");
+            }
+            if (active_count($lotId) >= (int)$lot['total_spaces']) {
+                throw new UserError('The parking facility is full. No more vehicles can enter.');
+            }
+            $cols = implode(', ', RATE_FIELDS);
+            db_run("INSERT INTO parking_sessions (lot_id, plate_number, plate_key, time_in, recorded_by, guard_in_id, $cols)
+                    VALUES (?, ?, ?, NOW(), ?, ?, ?, ?, ?, ?, ?)",
+                [$lotId, $plate, $key, $guard['full_name'], $guard['id'], ...array_map(static fn($f) => $lot[$f], RATE_FIELDS)]);
+            $id = (int)db()->lastInsertId();
+            log_activity('parking', 'Vehicle entry', "$plate · {$lot['name']}", '', ['lot_id' => $lotId], $guard);
+            notify_vehicle_owner($key, 'Vehicle entry recorded', "$plate entered {$lot['name']}.", url('customer/history'));
+            if (active_count($lotId) >= (int)$lot['total_spaces']) {
+                notify((int)$lot['owner_id'], 'business', "{$lot['name']} is full", 'All spaces are occupied.', url('owner/business', ['id' => $lotId]));
+            }
+            return $id;
+        });
+    } catch (PDOException $ex) {
+        if (($ex->errorInfo[1] ?? 0) === 1062) {
+            throw new UserError("$plate is already parked here. Record its exit first.");
+        }
+        throw $ex;
+    }
+    return find_session($id);
+}
+
+/** Completes an active session. A second attempt finds no active row and is refused. */
+function record_exit(int $sessionId, int $lotId, array $guard, bool $paid): array {
+    db_transaction(function () use ($sessionId, $lotId, $guard, $paid): void {
+        $lot = lock_lot($lotId);
+        require_active_assignment((int)$guard['id'], $lotId);
+        $s = db_one('SELECT *, NOW() AS db_now FROM parking_sessions WHERE id = ? AND lot_id = ? FOR UPDATE', [$sessionId, $lotId]);
+        if (!$s) {
+            throw new UserError('No parking record was found at this business.');
+        }
+        if ($s['status'] !== 'Active') {
+            throw new UserError("The exit of {$s['plate_number']} was already processed.");
+        }
+        $out = max($s['db_now'], $s['time_in']);
+        $fee = parking_fee($s, strtotime($out) - strtotime($s['time_in']));
+        db_run("UPDATE parking_sessions SET status = 'Completed', time_out = ?, hours = ?, total_amount = ?, guard_out_id = ?, recorded_out_by = ? WHERE id = ?",
+            [$out, $fee['hours'], $fee['amount'], $guard['id'], $guard['full_name'], $sessionId]);
+        if ($paid) {
+            mark_paid($sessionId);
+        }
+        log_activity('parking', 'Vehicle exit', "{$s['plate_number']} · {$lot['name']}", money($fee['amount']), ['lot_id' => $lotId], $guard);
+        notify_vehicle_owner($s['plate_key'], 'Vehicle exit recorded', "{$s['plate_number']} left {$lot['name']}. Fee: " . money($fee['amount']) . '.', url('customer/history'));
+    });
+    return find_session($sessionId);
+}
+
+function mark_paid(int $sessionId): void {
+    db_run("UPDATE parking_sessions SET is_paid = 1, paid_at = NOW(), receipt_no = CONCAT('PW-', DATE_FORMAT(NOW(), '%Y%m%d'), '-', LPAD(id, 6, '0'))
+            WHERE id = ? AND status = 'Completed' AND is_paid = 0", [$sessionId]);
+}
+
+function confirm_payment(int $sessionId, int $lotId, array $guard): array {
+    db_transaction(function () use ($sessionId, $lotId, $guard): void {
+        $lot = lock_lot($lotId);
+        require_active_assignment((int)$guard['id'], $lotId);
+        $s = db_one('SELECT * FROM parking_sessions WHERE id = ? AND lot_id = ? FOR UPDATE', [$sessionId, $lotId]);
+        if (!$s || $s['status'] !== 'Completed') {
+            throw new UserError('Payment can only be confirmed after the exit is recorded.');
+        }
+        if ($s['is_paid']) {
+            throw new UserError('Payment was already confirmed.');
+        }
+        mark_paid($sessionId);
+        log_activity('parking', 'Payment confirmed', "{$s['plate_number']} · {$lot['name']}", money($s['total_amount']), ['lot_id' => $lotId], $guard);
+    });
+    return find_session($sessionId);
+}
+
+/** Owner correction for a mistyped entry. The row is kept for the record. */
+function void_session(int $sessionId, int $lotId, array $owner, string $reason): void {
+    if (mb_strlen($reason) < 5 || mb_strlen($reason) > 255) {
+        throw new UserError('Give a reason of 5 to 255 characters.');
+    }
+    db_transaction(function () use ($sessionId, $lotId, $owner, $reason): void {
+        $lot = lock_lot($lotId);
+        $s = db_one('SELECT * FROM parking_sessions WHERE id = ? AND lot_id = ? FOR UPDATE', [$sessionId, $lotId]);
+        if (!$s || $s['status'] !== 'Active') {
+            throw new UserError('Only vehicles that are currently parked can be voided.');
+        }
+        db_run("UPDATE parking_sessions SET status = 'Voided', void_reason = ? WHERE id = ?", [$reason, $sessionId]);
+        log_activity('parking', 'Entry voided', "{$s['plate_number']} · {$lot['name']}", $reason, ['lot_id' => $lotId], $owner);
+    });
+}
+
+function find_session(int $id): ?array {
+    return db_one('SELECT s.*, l.name AS lot_name, l.address AS lot_address FROM parking_sessions s JOIN parking_lots l ON l.id = s.lot_id WHERE s.id = ?', [$id]);
+}
+
+/** Filters shared by the owner and guard record tables. @return array{0:string,1:array,2:string} from/where, params, order */
+function session_filters(int $lotId): array {
+    $where = 's.lot_id = ?';
+    $params = [$lotId];
+    if (($q = plate_key(query('q'))) !== '') {
+        $where .= ' AND s.plate_key LIKE ?';
+        $params[] = like($q);
+    }
+    if (in_array($st = query('status'), ['Active', 'Completed', 'Voided'], true)) {
+        $where .= ' AND s.status = ?';
+        $params[] = $st;
+    }
+    if ($from = valid_date(query('from'))) {
+        $where .= ' AND s.time_in >= ?';
+        $params[] = $from;
+    }
+    if ($to = valid_date(query('to'))) {
+        $where .= ' AND s.time_in < ? + INTERVAL 1 DAY';
+        $params[] = $to;
+    }
+    $order = ['oldest' => 's.time_in ASC, s.id ASC', 'fee' => 's.total_amount DESC, s.id DESC', 'plate' => 's.plate_key, s.id DESC',
+        'exit' => 's.time_out DESC, s.id DESC'][query('sort')] ?? 's.time_in DESC, s.id DESC';
+    return ["FROM parking_sessions s WHERE $where", $params, $order];
+}
+
+/** Entries, exits and fees per day for a date range, with zero-filled days. */
+function daily_activity(int $lotId, string $from, string $to): array {
+    $days = [];
+    for ($t = strtotime($from); $t <= strtotime($to); $t = strtotime('+1 day', $t)) {
+        $days[date('Y-m-d', $t)] = ['entries' => 0, 'exits' => 0, 'fees' => 0.0, 'paid' => 0.0];
+    }
+    foreach (db_all("SELECT DATE(time_in) d, COUNT(*) n FROM parking_sessions WHERE lot_id = ? AND status <> 'Voided'
+            AND time_in >= ? AND time_in < ? + INTERVAL 1 DAY GROUP BY d", [$lotId, $from, $to]) as $r) {
+        $days[$r['d']]['entries'] = (int)$r['n'];
+    }
+    foreach (db_all("SELECT DATE(time_out) d, COUNT(*) n, SUM(total_amount) fees, SUM(IF(is_paid, total_amount, 0)) paid FROM parking_sessions
+            WHERE lot_id = ? AND status = 'Completed' AND time_out >= ? AND time_out < ? + INTERVAL 1 DAY GROUP BY d", [$lotId, $from, $to]) as $r) {
+        $days[$r['d']]['exits'] = (int)$r['n'];
+        $days[$r['d']]['fees'] = (float)$r['fees'];
+        $days[$r['d']]['paid'] = (float)$r['paid'];
+    }
+    return $days;
+}
+
+function lot_today(int $lotId): array {
+    return daily_activity($lotId, date('Y-m-d'), date('Y-m-d'))[date('Y-m-d')];
+}
+
+/** Customers see visits of their registered plates from the moment the plate was registered. */
+function customer_sessions_sql(): string {
+    return 'FROM parking_sessions s JOIN vehicles v ON v.plate_key = s.plate_key AND s.time_in >= v.created_at
+            JOIN parking_lots l ON l.id = s.lot_id WHERE v.user_id = ? AND s.status <> \'Voided\'';
+}

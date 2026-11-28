@@ -1,51 +1,80 @@
 <?php
 declare(strict_types=1);
 
-session_start();
+require_once __DIR__ . '/../src/bootstrap.php';
 
-require_once __DIR__ . '/../src/helpers/store.php';
-require_once __DIR__ . '/../src/helpers/actions.php';
-require_once __DIR__ . '/../src/helpers/components.php';
+$routes = require ROOT_DIR . '/src/routes.php';
+$route = isset($_GET['r']) && is_string($_GET['r']) ? trim($_GET['r'], '/') : '';
+if ($route === 'api/occupancy') {
+    define('IS_BACKGROUND_REQUEST', true);
+}
+define('CURRENT_ROUTE', $route);
 
-initStore();
-handlePostActions();
+start_secure_session();
+send_security_headers();
 
-$view = (string)($_GET['view'] ?? 'landing');
-if ($view === 'workspace' && !currentUser()) {
-    header('Location: index.php?modal=login');
-    exit;
+foreach (['account', 'public', 'customer', 'owner', 'guard', 'admin'] as $controller) {
+    require_once ROOT_DIR . "/src/controllers/$controller.php";
 }
 
-$toast = popFlash();
-?>
-<!DOCTYPE html>
-<html lang="en">
-<head>
-  <meta charset="UTF-8" />
-  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <meta name="theme-color" content="#0A4988" />
-  <title>ParkWise — Find your space</title>
-  <link rel="preconnect" href="https://fonts.googleapis.com">
-  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-  <link href="https://fonts.googleapis.com/css2?family=DM+Sans:wght@400;500;600;700;800&family=Manrope:wght@500;600;700;800&display=swap" rel="stylesheet">
-  <link rel="stylesheet" href="assets/css/styles.css" />
-</head>
-<body>
-  <div id="app">
-    <?php
-    if ($view === 'workspace') {
-        require __DIR__ . '/../views/pages/workspace.php';
-    } elseif ($view === 'recruit') {
-        require __DIR__ . '/../views/pages/recruit.php';
-    } else {
-        require __DIR__ . '/../views/pages/landing.php';
+try {
+    [$method, $access, $handler] = $routes[$route] ?? throw new HttpError(404, 'This page does not exist.');
+    if ($_SERVER['REQUEST_METHOD'] !== $method && !($method === 'GET' && $_SERVER['REQUEST_METHOD'] === 'HEAD')) {
+        header("Allow: $method");
+        throw new HttpError(405, 'This action is not available that way.');
     }
-    ?>
-  </div>
+    $user = current_user();
 
-  <?php require __DIR__ . '/../views/layouts/modals.php'; ?>
+    if ($access === 'guest' && $user) {
+        redirect(ROLE_HOME[current_role()]);
+    }
+    if ($access !== 'public' && $access !== 'guest') {
+        if (!$user) {
+            if ($method === 'GET') {
+                $_SESSION['return_to'] = array_filter($_GET, 'is_string');
+            }
+            flash('Please log in to continue.', 'warning');
+            redirect('login');
+        }
+        if (isset(ROLE_LABELS[$access])) {
+            if (!in_array($access, $user['roles'], true)) {
+                throw new HttpError(403, 'Your account does not have access to this page.');
+            }
+            // An account holding several roles follows the page it opened.
+            $_SESSION['role'] = $access;
+        }
+    }
+    if ($method === 'POST') {
+        verify_csrf();
+    }
+    $passwordRoutes = ['password/change', 'profile/password', 'logout'];
+    if ($user && $user['must_change_password'] && !in_array($route, $passwordRoutes, true) && $route !== 'api/occupancy') {
+        redirect('password/change');
+    }
+    $handler();
+} catch (HttpError $ex) {
+    render_error($ex->status, $ex->getMessage());
+} catch (UserError $ex) {
+    // Business rules that a handler did not place next to a form field.
+    flash($ex->getMessage(), 'error');
+    redirect(current_user() ? ROLE_HOME[current_role()] : '');
+} catch (Throwable $ex) {
+    error_log((string)$ex);
+    if ($ex instanceof PDOException && in_array($ex->getCode(), [2002, 1045, 1049], true)) {
+        render_error(503, 'The database is not available. Start MySQL in XAMPP and check the settings in config/config.local.php.', true);
+    } else {
+        render_error(500, config('debug') ? (string)$ex : 'Something went wrong on our side. Please try again.', true);
+    }
+}
 
-  <div class="toast <?= $toast ? 'show' : '' ?>" id="toast"><?= $toast ? e($toast['msg']) : '' ?></div>
-  <script src="assets/js/app.js"></script>
-</body>
-</html>
+function render_error(int $status, string $message, bool $standalone = false): void {
+    while (ob_get_level() > 0) {
+        ob_end_clean();
+    }
+    http_response_code($status);
+    if (str_starts_with(CURRENT_ROUTE, 'api/')) {
+        json_response(['error' => $message], $status);
+    }
+    $titles = [403 => 'Access denied', 404 => 'Page not found', 405 => 'Not allowed', 419 => 'Session expired', 500 => 'Server error', 503 => 'Service unavailable'];
+    require VIEW_DIR . '/layouts/error.php';
+}
