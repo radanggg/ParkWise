@@ -5,8 +5,8 @@ function customer_dashboard(): void {
     $lots = find_lots(LOT_PUBLIC, [], '(rating IS NULL), rating DESC, l.name');
     // Open businesses with free space come first; the browser re-sorts by distance once location is shared.
     usort($lots, static fn($a, $b) => [$b['state'] === 'Open' && $b['available'] > 0, $b['rating'] ?? 0] <=> [$a['state'] === 'Open' && $a['available'] > 0, $a['rating'] ?? 0]);
-    send_security_headers('google');
-    render('customer/dashboard', [
+    send_security_headers('maptiler');
+    render('customer/dashboard', maptiler_assets() + [
         'title' => 'Dashboard', 'user' => current_user(), 'lots' => $lots,
         'mapData' => array_map(static fn($l) => lot_map_data($l, 'lot'), $lots),
         'parkedNow' => db_all('SELECT s.*, l.name AS lot_name ' . customer_sessions_sql() . " AND s.status = 'Active' ORDER BY s.time_in DESC", [uid()]),

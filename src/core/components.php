@@ -32,6 +32,8 @@ function icon(string $name, int $size = 18): string {
         'check' => '<path d="m5 12 5 5L20 7"/>',
         'print' => '<path d="M6 9V3h12v6M6 18H4a2 2 0 0 1-2-2v-5a2 2 0 0 1 2-2h16a2 2 0 0 1 2 2v5a2 2 0 0 1-2 2h-2"/><path d="M6 14h12v7H6z"/>',
         'download' => '<path d="M12 3v12M7 10l5 5 5-5M4 21h16"/>',
+        'money' => '<rect x="2" y="6" width="20" height="12" rx="2"/><circle cx="12" cy="12" r="2.5"/><path d="M6 12h.01M18 12h.01"/>',
+        'gauge' => '<path d="M12 14l4-4"/><path d="M3.3 19a10 10 0 1 1 17.4 0"/>',
         'phone' => '<path d="M22 16.9v3a2 2 0 0 1-2.2 2A19.8 19.8 0 0 1 2.1 4.2 2 2 0 0 1 4.1 2h3a2 2 0 0 1 2 1.7c.1 1 .4 1.9.7 2.8a2 2 0 0 1-.5 2.1L8.1 9.9a16 16 0 0 0 6 6l1.3-1.3a2 2 0 0 1 2.1-.4c.9.3 1.8.6 2.8.7a2 2 0 0 1 1.7 2Z"/>',
     ];
     return '<svg class="icon" width="' . $size . '" height="' . $size . '" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">' . ($paths[$name] ?? '') . '</svg>';
@@ -86,7 +88,8 @@ function occupancy(array $lot, bool $large = false): string {
 function stats(array $items): string {
     $out = '<dl class="stats' . (count($items) % 4 === 0 ? ' stats-4' : '') . '">';
     foreach ($items as $i) {
-        $out .= '<div><dt>' . e($i[0]) . '</dt><dd ' . ($i[3] ?? '') . '>' . e($i[1]) . '</dd>' . (!empty($i[2]) ? '<small>' . e($i[2]) . '</small>' : '') . '</div>';
+        $out .= '<div class="stat"><dt>' . e($i[0]) . '</dt>' . (!empty($i[4]) ? '<span class="stat-icon">' . icon($i[4]) . '</span>' : '')
+            . '<dd ' . ($i[3] ?? '') . '>' . e($i[1]) . '</dd>' . (!empty($i[2]) ? '<small>' . e($i[2]) . '</small>' : '') . '</div>';
     }
     return $out . '</dl>';
 }
@@ -230,16 +233,65 @@ function directions_url(array $lot): string {
     return 'https://www.google.com/maps/dir/?' . http_build_query(['api' => 1, 'destination' => $dest]);
 }
 
-/** @return array<int,array{0:string,1:string,2:string}> route, label, icon */
+/**
+ * Sidebar groups for a role: [heading, items]. Each item: route, label, icon, params, badge, active.
+ * Counts are small indexed queries, so the menu can show what needs attention.
+ */
 function navigation(string $role): array {
-    return [
-        'customer' => [['customer/dashboard', 'Dashboard', 'grid'], ['find', 'Find Parking', 'search'], ['customer/favorites', 'Saved Parking', 'heart'],
-            ['customer/vehicles', 'My Vehicles', 'car'], ['customer/history', 'Parking History', 'clock'], ['customer/reviews', 'My Reviews', 'star'], ['profile', 'My Profile', 'user']],
-        'owner' => [['owner/businesses', 'My Parking Businesses', 'building'], ['owner/business/new', 'Add Parking Business', 'plus'], ['profile', 'My Profile', 'user']],
-        'guard' => [['guard/dashboard', 'Terminal', 'car'], ['guard/records', 'Vehicle Records', 'list'], ['profile', 'My Profile', 'user']],
-        'superadmin' => [['admin/dashboard', 'Overview', 'grid'], ['admin/applications', 'Owner Applications', 'file'], ['admin/businesses', 'Businesses', 'building'],
-            ['admin/accounts', 'Accounts', 'users'], ['admin/map', 'Platform Map', 'map'], ['admin/monitoring', 'Monitoring', 'chart'], ['profile', 'My Profile', 'user']],
-    ][$role];
+    $uid = uid();
+    $item = static fn(string $route, string $label, string $icon, array $params = [], int $badge = 0): array
+        => compact('route', 'label', 'icon', 'params', 'badge');
+    $groups = match ($role) {
+        'customer' => [
+            ['Overview', [$item('customer/dashboard', 'Dashboard', 'grid')]],
+            ['Discover', [$item('find', 'Find Parking', 'search'), $item('customer/favorites', 'Saved Parking', 'heart')]],
+            ['My activity', [$item('customer/vehicles', 'My Vehicles', 'car'), $item('customer/history', 'Parking History', 'clock'), $item('customer/reviews', 'My Reviews', 'star')]],
+            ['For owners', in_array('owner', current_user()['roles'], true) ? [] : [$item('customer/apply', 'Become an Owner', 'building')]],
+        ],
+        'owner' => [
+            ['Overview', [$item('owner/businesses', 'My Parking Businesses', 'grid'), $item('owner/business/new', 'Add Parking Business', 'plus')]],
+            // Quick links into each business details page; the overview stays the one main dashboard.
+            ['My businesses', array_map(static fn(array $l) => $item('owner/business', $l['name'], 'building', ['id' => (int)$l['id']]),
+                db_all('SELECT id, name FROM parking_lots WHERE owner_id = ? ORDER BY name LIMIT 8', [$uid]))],
+        ],
+        'guard' => [
+            ['Parking terminal', [$item('guard/dashboard', 'Vehicle Entry', 'in'), $item('guard/dashboard', 'Vehicle Exit', 'out', ['mode' => 'exit']),
+                $item('guard/records', 'Vehicle Records', 'list')]],
+        ],
+        'superadmin' => [
+            ['Overview', [$item('admin/dashboard', 'Overview', 'grid')]],
+            ['Approvals', [
+                $item('admin/applications', 'Owner Applications', 'file', [], (int)db_value("SELECT COUNT(*) FROM owner_applications WHERE status = 'Pending'")),
+                $item('admin/businesses', 'Businesses', 'building', [], (int)db_value("SELECT COUNT(*) FROM parking_lots WHERE approval_status = 'Pending'"))]],
+            ['Platform', [$item('admin/accounts', 'Accounts', 'users'), $item('admin/map', 'Platform Map', 'map'), $item('admin/monitoring', 'Monitoring', 'chart')]],
+        ],
+    };
+    // The most specific matching entry is highlighted: route and all its parameters must match.
+    $current = CURRENT_ROUTE;
+    $best = null;
+    $bestScore = -1;
+    foreach ($groups as $g => [, $items]) {
+        foreach ($items as $i => $it) {
+            $route = $it['route'] === $current ? $current : null;
+            if ($route === null && nav_parent($current) !== $it['route']) {
+                continue;
+            }
+            $matches = true;
+            foreach ($it['params'] as $k => $v) {
+                $matches = $matches && (string)($_GET[$k] ?? '') === (string)$v;
+            }
+            $score = ($route !== null ? 10 : 0) + count($it['params']);
+            if ($matches && $score > $bestScore) {
+                [$best, $bestScore] = [[$g, $i], $score];
+            }
+        }
+    }
+    foreach ($groups as $g => [, $items]) {
+        foreach ($items as $i => $_) {
+            $groups[$g][1][$i]['active'] = $best === [$g, $i];
+        }
+    }
+    return $groups;
 }
 
 /** Which menu entry is highlighted for pages that are not in the menu themselves. */

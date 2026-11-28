@@ -9,7 +9,7 @@
   <div class="field"><label for="stars">Rating</label><select id="stars" name="min_rating"><?php foreach (['' => 'Any', '3' => '3 and up', '4' => '4 and up'] as $k => $l): ?><option value="<?= $k ?>" <?= query('min_rating') === (string)$k ? 'selected' : '' ?>><?= $l ?></option><?php endforeach; ?></select></div>
   <div class="field"><label for="sort">Sort by</label><select id="sort" name="sort"><?php foreach (['' => 'Nearest', 'available' => 'Most available', 'rate' => 'Lowest rate', 'rating' => 'Highest rated'] as $k => $l): ?><option value="<?= $k ?>" <?= query('sort') === $k ? 'selected' : '' ?>><?= $l ?></option><?php endforeach; ?></select></div>
   <label class="check"><input type="checkbox" name="open" value="1" <?= query('open') === '1' ? 'checked' : '' ?>>Open now</label>
-  <button class="btn btn-primary">Search</button><a class="btn" href="<?= e(url('find')) ?>">Clear</a>
+  <div class="filter-actions"><button class="btn btn-primary">Search</button><a class="btn" href="<?= e(url('find')) ?>">Clear</a></div>
 </form></section>
 <div class="find-layout">
   <section class="find-results" aria-labelledby="nearbyTitle">
@@ -18,10 +18,6 @@
     <?php else: ?><div class="card-grid" data-distance-list="<?= query('sort') === '' ? 'sort' : 'label' ?>"><?php foreach ($lots as $lot): ?><?= partial('lot_card', ['lot' => $lot, 'fav' => in_array($lot['id'], $favorites, true), 'showFav' => current_role() === 'customer', 'onMap' => true, 'back' => 'find']) ?><?php endforeach; ?></div><?php endif; ?>
   </section>
   <section class="find-map" aria-label="Parking map">
-    <div class="map-panel" data-parking-map>
-      <div class="map-canvas" aria-label="Map of parking businesses"></div>
-      <p class="map-fallback muted" hidden></p>
-      <script type="application/json"><?= json_embed(['key' => (string)config('maptiler_key'), 'center' => config('map_center'), 'lots' => $mapData]) ?></script>
-    </div>
+    <?= partial('parking_map', ['mapData' => $mapData]) ?>
   </section>
 </div>

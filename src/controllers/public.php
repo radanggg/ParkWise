@@ -9,7 +9,7 @@ function layout_for_visitor(): string {
 
 function page_landing(): void {
     render('public/landing', [
-        'title' => 'Find walk-in parking',
+        'title' => 'Find walk-in parking', 'landing' => true,
         'lots' => array_slice(find_lots(LOT_PUBLIC, [], '(rating IS NULL), rating DESC, l.name'), 0, 3),
         'areas' => public_areas(),
     ], 'public');
@@ -45,14 +45,20 @@ function page_find(): void {
         usort($lots, static fn($a, $b) => $b['available'] <=> $a['available']);
     }
     send_security_headers('maptiler');
+    render('public/find', maptiler_assets() + [
+        'title' => 'Find Parking', 'lots' => $lots, 'areas' => public_areas(),
+        'favorites' => favorite_ids(), 'mapData' => array_map(static fn($l) => lot_map_data($l, 'lot'), $lots)], layout_for_visitor());
+}
+
+/** Page variables that load Leaflet, MapTiler and the ParkWise map script. */
+function maptiler_assets(): array {
     $hasMap = config('maptiler_key') !== '';
-    render('public/find', [
+    return [
         'styles' => $hasMap ? ['https://unpkg.com/leaflet@1.9.4/dist/leaflet.css', 'https://cdn.maptiler.com/maptiler-sdk-js/v3.9.0/maptiler-sdk.css'] : [],
         'scripts' => $hasMap ? ['https://unpkg.com/leaflet@1.9.4/dist/leaflet.js', 'https://cdn.maptiler.com/maptiler-sdk-js/v3.9.0/maptiler-sdk.umd.min.js',
             'https://cdn.maptiler.com/leaflet-maptilersdk/v4.1.1/leaflet-maptilersdk.umd.min.js'] : [],
         'pageScript' => 'js/parking-map.js',
-        'title' => 'Find Parking', 'lots' => $lots, 'areas' => public_areas(),
-        'favorites' => favorite_ids(), 'mapData' => array_map(static fn($l) => lot_map_data($l, 'lot'), $lots)], layout_for_visitor());
+    ];
 }
 
 function favorite_ids(): array {

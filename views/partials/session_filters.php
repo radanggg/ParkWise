@@ -6,6 +6,6 @@
   <div class="field"><label for="s-from">Entered from</label><input id="s-from" type="date" name="from" value="<?= e(query('from')) ?>"></div>
   <div class="field"><label for="s-to">Entered to</label><input id="s-to" type="date" name="to" value="<?= e(query('to')) ?>"></div>
   <div class="field"><label for="s-sort">Sort</label><select id="s-sort" name="sort"><?php foreach (['' => 'Newest entry', 'oldest' => 'Oldest entry', 'exit' => 'Latest exit', 'fee' => 'Highest fee', 'plate' => 'Plate'] as $k => $l): ?><option value="<?= $k ?>" <?= query('sort') === $k ? 'selected' : '' ?>><?= $l ?></option><?php endforeach; ?></select></div>
-  <button class="btn btn-primary btn-sm">Apply</button>
-  <a class="btn btn-sm" href="<?= e(url($hidden['r'], array_diff_key($hidden, ['r' => 1]))) ?>">Clear</a>
+  <div class="filter-actions"><button class="btn btn-primary">Apply</button>
+  <a class="btn" href="<?= e(url($hidden['r'], array_diff_key($hidden, ['r' => 1]))) ?>">Clear</a></div>
 </form>

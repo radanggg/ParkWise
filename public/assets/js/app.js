@@ -6,7 +6,16 @@
 
   // Navigation drawer, dismissible alerts, dialogs
   document.addEventListener('click', (e) => {
-    if (e.target.closest('[data-toggle-nav]')) document.body.classList.toggle('nav-open');
+    if (e.target.closest('[data-toggle-nav]')) {
+      const drawer = window.matchMedia('(max-width: 900px)').matches;
+      const body = document.body;
+      if (drawer || e.target.closest('.scrim')) body.classList.toggle('nav-open');
+      else {
+        body.classList.toggle('nav-collapsed');
+        document.cookie = `pw_nav=${body.classList.contains('nav-collapsed') ? 'collapsed' : 'open'}; path=/; max-age=31536000; SameSite=Lax`;
+      }
+      $$('.nav-toggle').forEach((b) => b.setAttribute('aria-expanded', String(drawer ? body.classList.contains('nav-open') : !body.classList.contains('nav-collapsed'))));
+    }
     e.target.closest('.alert-close')?.closest('.alert').remove();
     const opener = e.target.closest('[data-open]');
     if (opener) {
@@ -143,7 +152,7 @@
         const d = has ? km(me, { lat: Number(c.dataset.lat), lng: Number(c.dataset.lng) }) : Infinity;
         c.dataset.km = d;
         const label = $('[data-distance]', c);
-        if (label && has) { label.textContent = d < 1 ? `${Math.round(d * 1000)} m away` : `${d.toFixed(1)} km away`; label.closest('li').hidden = false; }
+        if (label && has) { label.textContent = d < 1 ? `${Math.round(d * 1000)} m away` : `${d.toFixed(1)} km away`; label.parentElement.hidden = false; }
       });
       if (list.dataset.distanceList === 'sort') cards.sort((a, b) => a.dataset.km - b.dataset.km).forEach((c) => list.append(c));
       const limit = Number(list.dataset.limit || 0);

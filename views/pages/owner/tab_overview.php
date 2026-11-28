@@ -1,4 +1,4 @@
-<?= stats([['Entries today', (string)$today['entries']], ['Exits today', (string)$today['exits']], ['Recorded fees today', money($today['fees']), 'Payment confirmed: ' . money($today['paid'])], ['Active guards', (string)count(array_filter($guards, static fn($g) => $g['status'] === 'Active'))]]) ?>
+<?= stats([['Entries today', (string)$today['entries'], 'Vehicles recorded in', '', 'in'], ['Exits today', (string)$today['exits'], 'Vehicles recorded out', '', 'out'], ['Recorded fees today', money($today['fees']), 'Payment confirmed: ' . money($today['paid']), '', 'money'], ['Active guards', (string)count(array_filter($guards, static fn($g) => $g['status'] === 'Active')), 'Assigned to this business', '', 'shield']]) ?>
 <div class="columns">
   <div>
     <section class="panel"><div class="panel-head"><h2>Parking occupancy</h2></div><div class="panel-body"><?= occupancy($lot, true) ?></div></section>
