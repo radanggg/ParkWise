@@ -1,4 +1,3 @@
--- ParkWise MySQL Schema & Seed Data
 CREATE DATABASE IF NOT EXISTS parkwise CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci;
 USE parkwise;
 
@@ -33,10 +32,6 @@ CREATE TABLE login_attempts (
   KEY idx_login_ip (ip_address, attempted_at)
 ) ENGINE=InnoDB;
 
--- Walk-in system: individual spaces are not tracked.
--- total_spaces is set by the owner. available_spaces is a running counter:
---   guard records a vehicle in  -> available_spaces - 1
---   guard records a vehicle out -> available_spaces + 1
 CREATE TABLE parking_lots (
   id INT AUTO_INCREMENT PRIMARY KEY,
   owner_id INT NOT NULL,
@@ -44,29 +39,41 @@ CREATE TABLE parking_lots (
   area VARCHAR(100) NOT NULL,
   address VARCHAR(255) NOT NULL,
   hourly_rate DECIMAL(10,2) NOT NULL DEFAULT 25.00,
-  available_spaces INT NOT NULL DEFAULT 0,
   total_spaces INT NOT NULL DEFAULT 0,
-  rating DECIMAL(3,2) NOT NULL DEFAULT 4.50,
-  review_count INT NOT NULL DEFAULT 0,
-  distance VARCHAR(30) DEFAULT '1.0 km',
-  hours VARCHAR(80) DEFAULT 'Open 24/7',
-  amenities VARCHAR(255) DEFAULT '24/7 CCTV,Guard on duty',
-  image_url VARCHAR(500) NOT NULL,
+  amenities VARCHAR(255) DEFAULT NULL,
   is_closed TINYINT(1) NOT NULL DEFAULT 0,
-  FOREIGN KEY (owner_id) REFERENCES users(id) ON DELETE CASCADE
-);
+  description TEXT DEFAULT NULL,
+  contact_phone VARCHAR(40) DEFAULT NULL,
+  latitude DECIMAL(10,7) DEFAULT NULL,
+  longitude DECIMAL(10,7) DEFAULT NULL,
+  initial_hours INT NOT NULL DEFAULT 1,
+  initial_fee DECIMAL(10,2) NOT NULL DEFAULT 25.00,
+  grace_minutes INT NOT NULL DEFAULT 0,
+  daily_max DECIMAL(10,2) DEFAULT NULL,
+  is_24h TINYINT(1) NOT NULL DEFAULT 1,
+  opens_at TIME DEFAULT NULL,
+  closes_at TIME DEFAULT NULL,
+  open_days VARCHAR(27) NOT NULL DEFAULT 'Mon,Tue,Wed,Thu,Fri,Sat,Sun',
+  approval_status ENUM('Pending','Approved','Rejected','Suspended') NOT NULL DEFAULT 'Pending',
+  approval_note TEXT DEFAULT NULL,
+  created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  updated_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+  KEY idx_lots_owner (owner_id),
+  KEY idx_lots_approval (approval_status),
+  CONSTRAINT fk_lots_owner FOREIGN KEY (owner_id) REFERENCES users(id),
+  CONSTRAINT chk_capacity CHECK (total_spaces >= 0),
+  CONSTRAINT chk_rates CHECK (hourly_rate >= 0 AND initial_fee >= 0 AND initial_hours >= 1 AND grace_minutes >= 0)
+) ENGINE=InnoDB;
 
-CREATE TABLE parking_spaces (
+CREATE TABLE lot_images (
   id INT AUTO_INCREMENT PRIMARY KEY,
   lot_id INT NOT NULL,
-  space_code VARCHAR(30) NOT NULL,
-  zone VARCHAR(80) NOT NULL,
-  slot_type VARCHAR(50) NOT NULL DEFAULT 'Standard',
-  status ENUM('Available','Occupied','Unavailable') NOT NULL DEFAULT 'Available',
-  plate_number VARCHAR(30) DEFAULT NULL,
-  time_in VARCHAR(30) DEFAULT NULL,
-  FOREIGN KEY (lot_id) REFERENCES parking_lots(id) ON DELETE CASCADE
-);
+  path VARCHAR(500) NOT NULL,
+  is_cover TINYINT(1) NOT NULL DEFAULT 0,
+  created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  KEY idx_images_lot (lot_id),
+  CONSTRAINT fk_images_lot FOREIGN KEY (lot_id) REFERENCES parking_lots(id) ON DELETE CASCADE
+) ENGINE=InnoDB;
 
 CREATE TABLE vehicles (
   id INT AUTO_INCREMENT PRIMARY KEY,
@@ -230,72 +237,12 @@ CREATE TABLE activity_logs (
   action VARCHAR(160) NOT NULL,
   target VARCHAR(160) NOT NULL,
   note TEXT DEFAULT NULL,
-  logged_when VARCHAR(60) NOT NULL
-);
-
--- Seed Demo Users (Password for all demo accounts: password123)
-INSERT INTO users (id, full_name, email, phone, password_hash, status) VALUES
-(1, 'Jordan Davis', 'jordan@email.com', '+63 917 111 2233', '$2y$10$92IXUNpkjO0rOQ5byMi.Ye4oKoEa3Ro9llC/.og/at2.uheWG/igi', 'Active'),
-(2, 'Alex Morgan', 'alex@email.com', '+63 917 222 3344', '$2y$10$92IXUNpkjO0rOQ5byMi.Ye4oKoEa3Ro9llC/.og/at2.uheWG/igi', 'Active'),
-(3, 'Taylor Smith', 'admin@parkwise.ph', '+63 917 333 4455', '$2y$10$92IXUNpkjO0rOQ5byMi.Ye4oKoEa3Ro9llC/.og/at2.uheWG/igi', 'Active'),
-(4, 'Chris Reyes', 'guard@parkwise.ph', '+63 917 444 5566', '$2y$10$92IXUNpkjO0rOQ5byMi.Ye4oKoEa3Ro9llC/.og/at2.uheWG/igi', 'Active'),
-(5, 'Liza M.', 'liza@email.com', '+63 917 555 6677', '$2y$10$92IXUNpkjO0rOQ5byMi.Ye4oKoEa3Ro9llC/.og/at2.uheWG/igi', 'Active');
-
-INSERT INTO user_roles (user_id, role) VALUES
-(1, 'customer'),
-(2, 'customer'),
-(2, 'owner'),
-(3, 'superadmin'),
-(4, 'guard'),
-(5, 'customer');
-
-INSERT INTO parking_lots (id, owner_id, name, owner_display, area, address, hourly_rate, available_spaces, total_spaces, rating, review_count, distance, hours, amenities, image_url, is_closed) VALUES
-(1, 2, 'Northgate Parking Hub', 'Northgate Mobility', 'Iligan City', 'Quezon Avenue, Iligan City', 25.00, 6, 40, 4.80, 126, '0.8 km', 'Open 24/7', '24/7 CCTV,Covered Bays,Guard on Duty', 'https://images.unsplash.com/photo-1590674899484-d5640e854abe?auto=format&fit=crop&w=900&q=80', 0),
-(2, 2, 'Central Square Parking', 'CS Property Group', 'Downtown', 'Aguinaldo Street, Iligan City', 30.00, 2, 28, 4.60, 89, '1.2 km', '6:00 AM - 11:00 PM', 'Well-lit,EV Ready,Quick Exit', 'https://images.unsplash.com/photo-1486406146926-c627a92ad1ab?auto=format&fit=crop&w=900&q=80', 0),
-(3, 2, 'Riverside Parking Deck', 'Riverside Holdings', 'Tibanga', 'Tibanga Highway, Iligan City', 20.00, 0, 32, 4.40, 54, '2.4 km', '7:00 AM - 10:00 PM', '24/7 CCTV,Motorcycle Zone', 'https://images.unsplash.com/photo-1573348722427-f1d6819fdf98?auto=format&fit=crop&w=900&q=80', 0);
-
-INSERT INTO parking_spaces (lot_id, space_code, zone, slot_type, status, plate_number, time_in) VALUES
-(1, 'A-01', 'Main entrance', 'Covered', 'Occupied', 'ABC 1234', '08:42 AM'),
-(1, 'A-02', 'Main entrance', 'Covered', 'Available', NULL, NULL),
-(1, 'A-03', 'Main entrance', 'Standard', 'Unavailable', NULL, NULL),
-(1, 'A-04', 'Main entrance', 'Standard', 'Available', NULL, NULL),
-(1, 'B-01', 'East wing', 'Standard', 'Occupied', 'KLM 9081', '09:15 AM'),
-(1, 'B-02', 'East wing', 'Motorcycle', 'Available', NULL, NULL),
-(1, 'B-03', 'East wing', 'Standard', 'Available', NULL, NULL),
-(1, 'B-04', 'East wing', 'Standard', 'Available', NULL, NULL),
-(1, 'C-01', 'West wing', 'Standard', 'Occupied', 'DEF 4512', '10:05 AM'),
-(1, 'C-02', 'West wing', 'Covered', 'Available', NULL, NULL),
-(1, 'C-03', 'West wing', 'Standard', 'Unavailable', NULL, NULL),
-(1, 'C-04', 'West wing', 'Standard', 'Available', NULL, NULL);
-
-INSERT INTO vehicles (user_id, make_model, plate_number, vehicle_type, color, is_default, created_at) VALUES
-(1, 'Toyota Vios', 'ABC 1234', 'Sedan', 'Silver', 1, '2026-10-20'),
-(1, 'Honda Click 125i', 'XYZ 5678', 'Motorcycle', 'Matte Black', 0, '2026-10-25');
-
-INSERT INTO favorites (user_id, lot_id) VALUES (1, 1);
-
-INSERT INTO guards (user_id, full_name, lot_id, entrance, shift_hours, status) VALUES
-(4, 'Chris Reyes', 1, 'Main entrance', '8 AM - 4 PM', 'Active'),
-(NULL, 'Pat Santos', 1, 'East entrance', '4 PM - 12 AM', 'Active');
-
-INSERT INTO parking_sessions (id, lot_id, plate_number, session_date, time_in, time_out, started_ts, hourly_rate, hours, total_amount, status, is_paid, receipt_no, recorded_by) VALUES
-(1, 2, 'ABC 1234', '11/11/2026', '09:10 AM', '11:05 AM', 1731000000, 30.00, 2, 60.00, 'Completed', 1, 'PW-000001', 'Chris Reyes');
-
-INSERT INTO reviews (lot_id, user_id, reviewer_name, rating, comment, review_date) VALUES
-(1, 5, 'Liza M.', 5, 'Guard is quick and the lot is well lit.', '11/10/2026');
-
-INSERT INTO owner_applications (id, user_id, applicant_name, email, phone, business_name, submitted_date, status, title_matches) VALUES
-(1, NULL, 'Morgan Lee', 'morgan@leesparking.ph', '+63 912 888 1001', 'Lee''s Parking', 'Nov 12, 2026', 'Pending', 1),
-(2, NULL, 'Sam Rivera', 'sam@riversidedeck.ph', '+63 912 888 2002', 'Riverside Deck', 'Nov 11, 2026', 'Pending', 0);
-
-INSERT INTO application_documents (application_id, doc_type, name_on_doc, status) VALUES
-(1, 'Land Title', 'Morgan Lee', 'pending'),
-(1, 'Business Permit', 'Lee''s Parking', 'pending'),
-(1, 'Valid ID', 'Morgan Lee', 'pending'),
-(2, 'Land Title', 'Samuel R. Rivera', 'pending'),
-(2, 'Business Permit', 'Riverside Deck', 'pending'),
-(2, 'Valid ID', 'Sam Rivera', 'pending');
-
-INSERT INTO activity_logs (actor, action, target, note, logged_when) VALUES
-('Taylor Smith', 'Approved owner application', 'JC Parking', '', 'Nov 12 · 8:20 AM'),
-('Alex Morgan', 'Added parking space', 'Northgate · A-12', '', 'Nov 12 · 8:05 AM');
+  category ENUM('account','approval','business','guard','parking','review') NOT NULL DEFAULT 'account',
+  actor_id INT DEFAULT NULL,
+  target_user_id INT DEFAULT NULL,
+  lot_id INT DEFAULT NULL,
+  created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  KEY idx_logs_created (created_at),
+  KEY idx_logs_actor (actor_id),
+  KEY idx_logs_lot (lot_id)
+) ENGINE=InnoDB;
