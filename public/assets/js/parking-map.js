@@ -63,9 +63,28 @@
     const button = e.target.closest('[data-show-on-map]');
     const hit = button && markers.get(Number(button.dataset.showOnMap));
     if (!hit) return;
-    map.setView(hit.marker.getLatLng(), 16);
-    hit.marker.openPopup();
-    panel.scrollIntoView({ block: 'nearest', behavior: 'smooth' });
+    // On small screens the map has just been shown, so let it measure itself first.
+    setTimeout(() => {
+      map.invalidateSize();
+      map.setView(hit.marker.getLatLng(), 16);
+      hit.marker.openPopup();
+      panel.scrollIntoView({ block: 'nearest', behavior: 'smooth' });
+    }, 60);
+  });
+
+  // Pointing at a result highlights its pin
+  const highlight = (card, on) => {
+    const hit = markers.get(Number(card.dataset.lotCard));
+    const el = hit?.marker.getElement();
+    if (!el) return;
+    el.classList.toggle('pin-active', on);
+    hit.marker.setZIndexOffset(on ? 1000 : 0);
+  };
+  document.querySelectorAll('[data-lot-card]').forEach((card) => {
+    card.addEventListener('mouseenter', () => highlight(card, true));
+    card.addEventListener('mouseleave', () => highlight(card, false));
+    card.addEventListener('focusin', () => highlight(card, true));
+    card.addEventListener('focusout', () => highlight(card, false));
   });
 
   document.addEventListener('parkwise:occupancy', ({ detail }) => markers.forEach(({ marker, lot }) => {

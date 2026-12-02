@@ -42,15 +42,39 @@ CREATE TABLE login_attempts (
   KEY idx_login_ip (ip_address, attempted_at)
 ) ENGINE=InnoDB;
 
+-- Zamboanga City barangays. Every parking business belongs to one.
+CREATE TABLE areas (
+  id INT AUTO_INCREMENT PRIMARY KEY,
+  name VARCHAR(100) NOT NULL,
+  city VARCHAR(60) NOT NULL DEFAULT 'Zamboanga City',
+  UNIQUE KEY uq_area (city, name)
+) ENGINE=InnoDB;
+
+-- The 98 barangays of Zamboanga City
+INSERT INTO areas (name) VALUES
+('Arena Blanco'), ('Ayala'), ('Baliwasan'), ('Baluno'), ('Boalan'), ('Bolong'), ('Buenavista'), ('Bunguiao'),
+('Busay (Sacol Island)'), ('Cabaluay'), ('Cabatangan'), ('Cacao'), ('Calabasa'), ('Calarian'), ('Camino Nuevo'), ('Campo Islam'),
+('Canelar'), ('Capisan'), ('Cawit'), ('Culianan'), ('Curuan'), ('Dita'), ('Divisoria'), ('Dulian (Upper Bunguiao)'),
+('Dulian (Upper Pasonanca)'), ('Guisao'), ('Guiwan'), ('Kasanyangan'), ('La Paz'), ('Labuan'), ('Lamisahan'), ('Landang Gua'),
+('Landang Laum'), ('Lanzones'), ('Lapakan'), ('Latuan (Curuan)'), ('Licomo'), ('Limaong'), ('Limpapa'), ('Lubigan'),
+('Lumayang'), ('Lumbangan'), ('Lunzuran'), ('Maasin'), ('Malagutay'), ('Mampang'), ('Manalipa'), ('Mangusu'),
+('Manicahan'), ('Mariki'), ('Mercedes'), ('Muti'), ('Pamucutan'), ('Pangapuyan'), ('Panubigan'), ('Pasilmanta (Sacol Island)'),
+('Pasobolong'), ('Pasonanca'), ('Patalon'), ('Putik'), ('Quiniput'), ('Recodo'), ('Rio Hondo'), ('Salaan'),
+('San Jose Cawa-Cawa'), ('San Jose Gusu'), ('San Roque'), ('Sangali'), ('Santa Barbara'), ('Santa Catalina'), ('Santa Maria'), ('Santo Niño'),
+('Sibulao (Caruan)'), ('Sinubung'), ('Sinunoc'), ('Tagasilay'), ('Taguiti'), ('Talabaan'), ('Talisayan'), ('Talon-Talon'),
+('Taluksangay'), ('Tetuan'), ('Tictapul'), ('Tigbalabag'), ('Tigtabon'), ('Tolosa'), ('Tugbungan'), ('Tulungatung'),
+('Tumaga'), ('Tumalutab'), ('Tumitus'), ('Victoria'), ('Vitali'), ('Zambowood'), ('Zone I (Poblacion)'), ('Zone II (Poblacion)'),
+('Zone III (Poblacion)'), ('Zone IV (Poblacion)');
+
 CREATE TABLE parking_lots (
   id INT AUTO_INCREMENT PRIMARY KEY,
   owner_id INT NOT NULL,
   name VARCHAR(150) NOT NULL,
-  area VARCHAR(100) NOT NULL,
+  area_id INT NOT NULL,
+  lot_type ENUM('Parking Lot','Parking Building','Basement','Street Parking') NOT NULL DEFAULT 'Parking Lot',
   address VARCHAR(255) NOT NULL,
   hourly_rate DECIMAL(10,2) NOT NULL DEFAULT 25.00,
   total_spaces INT NOT NULL DEFAULT 0,
-  amenities VARCHAR(255) DEFAULT NULL,
   is_closed TINYINT(1) NOT NULL DEFAULT 0,
   description TEXT DEFAULT NULL,
   contact_phone VARCHAR(40) DEFAULT NULL,
@@ -70,9 +94,33 @@ CREATE TABLE parking_lots (
   updated_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
   KEY idx_lots_owner (owner_id),
   KEY idx_lots_approval (approval_status),
+  KEY idx_lots_area (area_id),
   CONSTRAINT fk_lots_owner FOREIGN KEY (owner_id) REFERENCES users(id),
+  CONSTRAINT fk_lots_area FOREIGN KEY (area_id) REFERENCES areas(id),
   CONSTRAINT chk_capacity CHECK (total_spaces >= 0),
   CONSTRAINT chk_rates CHECK (hourly_rate >= 0 AND initial_fee >= 0 AND initial_hours >= 1 AND grace_minutes >= 0)
+) ENGINE=InnoDB;
+
+-- Fixed amenity checklist shown on business pages and used by the Find Parking filters
+CREATE TABLE amenities (
+  id INT AUTO_INCREMENT PRIMARY KEY,
+  code VARCHAR(30) NOT NULL,
+  name VARCHAR(60) NOT NULL,
+  sort_order INT NOT NULL DEFAULT 0,
+  UNIQUE KEY uq_amenity_code (code)
+) ENGINE=InnoDB;
+
+INSERT INTO amenities (code, name, sort_order) VALUES
+('covered', 'Covered Parking', 1), ('cctv', 'CCTV', 2), ('security', 'Security Guard', 3), ('well_lit', 'Well-Lit', 4),
+('pwd', 'PWD Accessible', 5), ('motorcycle', 'Motorcycle Parking', 6), ('restroom', 'Restroom', 7), ('ev', 'EV Charging', 8);
+
+CREATE TABLE lot_amenities (
+  lot_id INT NOT NULL,
+  amenity_id INT NOT NULL,
+  PRIMARY KEY (lot_id, amenity_id),
+  KEY idx_lot_amenities_amenity (amenity_id),
+  CONSTRAINT fk_la_lot FOREIGN KEY (lot_id) REFERENCES parking_lots(id) ON DELETE CASCADE,
+  CONSTRAINT fk_la_amenity FOREIGN KEY (amenity_id) REFERENCES amenities(id) ON DELETE CASCADE
 ) ENGINE=InnoDB;
 
 CREATE TABLE lot_images (
@@ -255,4 +303,24 @@ CREATE TABLE activity_logs (
   KEY idx_logs_created (created_at),
   KEY idx_logs_actor (actor_id),
   KEY idx_logs_lot (lot_id)
+) ENGINE=InnoDB;
+
+-- Corrections sent by customers about a business's details
+CREATE TABLE lot_reports (
+  id INT AUTO_INCREMENT PRIMARY KEY,
+  lot_id INT NOT NULL,
+  user_id INT DEFAULT NULL,
+  reporter_name VARCHAR(185) NOT NULL,
+  topic ENUM('Rates','Hours','Location','Amenities','Contact','Closed','Other') NOT NULL,
+  details TEXT NOT NULL,
+  status ENUM('Open','Resolved') NOT NULL DEFAULT 'Open',
+  resolution_note TEXT DEFAULT NULL,
+  resolved_by INT DEFAULT NULL,
+  resolved_at DATETIME DEFAULT NULL,
+  created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  KEY idx_reports_status (status, created_at),
+  KEY idx_reports_lot (lot_id),
+  CONSTRAINT fk_reports_lot FOREIGN KEY (lot_id) REFERENCES parking_lots(id) ON DELETE CASCADE,
+  CONSTRAINT fk_reports_user FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE SET NULL,
+  CONSTRAINT fk_reports_admin FOREIGN KEY (resolved_by) REFERENCES users(id) ON DELETE SET NULL
 ) ENGINE=InnoDB;

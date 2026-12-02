@@ -18,13 +18,19 @@ db_transaction(function () use ($pw): void {
     $g2 = create_user(split_name('Pat Santos'), 'guard2@parkwise.test', '+63 917 777 8899', $pw, ['guard']);
     $c1 = create_user(split_name('Jordan Davis'), 'customer@parkwise.test', '+63 917 111 2233', $pw, ['customer']);
     create_user(split_name('Liza Mendoza'), 'customer2@parkwise.test', '', $pw, ['customer']);
-    $base = ['description' => null, 'contact_phone' => '+63 63 221 0000', 'grace_minutes' => 0, 'daily_max' => null, 'initial_hours' => 1, 'is_24h' => 1,
+    $base = ['description' => null, 'contact_phone' => '+63 62 991 0000', 'grace_minutes' => 0, 'daily_max' => null, 'initial_hours' => 1, 'is_24h' => 1,
         'opens_at' => null, 'closes_at' => null, 'open_days' => implode(',', WEEK_DAYS), 'is_closed' => 0];
+    $area = static fn(string $name): int => (int)db_value('SELECT id FROM areas WHERE name = ?', [$name]);
+    // Demo businesses in Zamboanga City. Names are fictional; coordinates are approximate.
     $lots = [
-        create_lot($o1, ['name' => 'Northgate Parking Hub', 'area' => 'Poblacion', 'address' => 'Quezon Avenue, Iligan City', 'latitude' => 8.2289, 'longitude' => 124.2374, 'total_spaces' => 40, 'initial_fee' => 25, 'hourly_rate' => 25, 'amenities' => 'CCTV, Covered parking, Guard on duty', 'description' => 'Covered parking beside the central business district.'] + $base),
-        create_lot($o1, ['name' => 'Central Square Parking', 'area' => 'Poblacion', 'address' => 'Aguinaldo Street, Iligan City', 'latitude' => 8.2315, 'longitude' => 124.2410, 'total_spaces' => 10, 'initial_fee' => 50, 'initial_hours' => 3, 'hourly_rate' => 15, 'grace_minutes' => 10, 'daily_max' => 250, 'amenities' => 'Well-lit, Quick exit'] + $base),
-        create_lot($o1, ['name' => 'Harbor View Lot', 'area' => 'Saray', 'address' => 'Roxas Avenue, Iligan City', 'latitude' => null, 'longitude' => null, 'total_spaces' => 20, 'initial_fee' => 20, 'hourly_rate' => 20, 'amenities' => null] + $base),
-        create_lot($o2, ['name' => 'Riverside Parking Deck', 'area' => 'Tibanga', 'address' => 'Tibanga Highway, Iligan City', 'latitude' => 8.2420, 'longitude' => 124.2440, 'total_spaces' => 32, 'initial_fee' => 20, 'hourly_rate' => 20, 'amenities' => 'CCTV, Motorcycle zone'] + $base),
+        create_lot($o1, ['name' => 'Pilar Street Parking', 'area_id' => $area('Zone II (Poblacion)'), 'lot_type' => 'Parking Lot', 'address' => 'Pilar Street', 'latitude' => 6.9071, 'longitude' => 122.0772, 'total_spaces' => 40, 'initial_fee' => 25, 'hourly_rate' => 25,
+            'amenities' => ['covered', 'cctv', 'security', 'pwd', 'restroom'], 'description' => 'Covered parking in the downtown business district, a short walk from the city hall area.'] + $base),
+        create_lot($o1, ['name' => 'Veterans Avenue Parking', 'area_id' => $area('Zone IV (Poblacion)'), 'lot_type' => 'Street Parking', 'address' => 'Veterans Avenue', 'latitude' => 6.9118, 'longitude' => 122.0790, 'total_spaces' => 10, 'initial_fee' => 50, 'initial_hours' => 3, 'hourly_rate' => 15, 'grace_minutes' => 10, 'daily_max' => 250,
+            'amenities' => ['well_lit', 'motorcycle']] + $base),
+        create_lot($o1, ['name' => 'Canelar Pay Parking', 'area_id' => $area('Canelar'), 'lot_type' => 'Parking Lot', 'address' => 'Canelar Road', 'latitude' => null, 'longitude' => null, 'total_spaces' => 20, 'initial_fee' => 20, 'hourly_rate' => 20,
+            'is_24h' => 0, 'opens_at' => '07:00', 'closes_at' => '21:00', 'amenities' => []] + $base),
+        create_lot($o2, ['name' => 'Tetuan Parking Deck', 'area_id' => $area('Tetuan'), 'lot_type' => 'Parking Building', 'address' => 'Don Alfaro Street', 'latitude' => 6.9212, 'longitude' => 122.0893, 'total_spaces' => 32, 'initial_fee' => 20, 'hourly_rate' => 20,
+            'amenities' => ['cctv', 'security', 'motorcycle', 'ev']] + $base),
     ];
     db_run("UPDATE parking_lots SET approval_status = 'Approved' WHERE id <> ?", [$lots[2]]);
     foreach ([[$g1, $lots[0], $o1], [$g1, $lots[1], $o1], [$g1, $lots[3], $o2], [$g2, $lots[0], $o1]] as $a) {

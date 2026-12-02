@@ -34,6 +34,18 @@ function icon(string $name, int $size = 18): string {
         'download' => '<path d="M12 3v12M7 10l5 5 5-5M4 21h16"/>',
         'money' => '<rect x="2" y="6" width="20" height="12" rx="2"/><circle cx="12" cy="12" r="2.5"/><path d="M6 12h.01M18 12h.01"/>',
         'gauge' => '<path d="M12 14l4-4"/><path d="M3.3 19a10 10 0 1 1 17.4 0"/>',
+        'roof' => '<path d="M3 11 12 4l9 7"/><path d="M5 9.5V20h14V9.5M9 20v-5h6v5"/>',
+        'cctv' => '<path d="M3 7.5 14.5 4l2 5.5L5 13Z"/><path d="m16.5 9.5 3 1-1 3-2.8-1M8 12.5 9.5 17H4M4 14v6"/>',
+        'bulb' => '<path d="M9 18h6M10 21h4"/><path d="M12 3a6 6 0 0 0-3.6 10.8c.7.6 1.1 1.3 1.1 2.2h5c0-.9.4-1.6 1.1-2.2A6 6 0 0 0 12 3Z"/>',
+        'accessible' => '<circle cx="13" cy="4" r="2"/><path d="M12 7.5V13h5l2.5 6"/><path d="M9 9.8a5.5 5.5 0 1 0 6.6 7.7"/>',
+        'moto' => '<circle cx="5.5" cy="16.5" r="3.5"/><circle cx="18.5" cy="16.5" r="3.5"/><path d="m5.5 16.5 4-6.5h4.5l4.5 6.5M14 10l-2.5-4H9M15.5 6H18"/>',
+        'restroom' => '<circle cx="7" cy="4.5" r="1.8"/><circle cx="17" cy="4.5" r="1.8"/><path d="M5 8.5h4v6H8V21H6v-6.5H5ZM12 3v18M15.5 8.5h3l1.5 7h-2V21h-2v-5.5h-2Z"/>',
+        'bolt' => '<path d="M13 2 4 14h7l-1 8 9-12h-7Z"/>',
+        'verified' => '<path d="m8.5 12 2.5 2.5 4.5-5"/><path d="M12 2.5 14.4 4.4l3.1-.2.8 3 2.6 1.7-1.1 2.9 1.1 2.9-2.6 1.7-.8 3-3.1-.2L12 21.5l-2.4-1.9-3.1.2-.8-3L3.1 15l1.1-2.9-1.1-2.9 2.6-1.7.8-3 3.1.2Z"/>',
+        'flag' => '<path d="M5 22V3.5M5 4h12l-2.5 4.5L17 13H5"/>',
+        'calendar' => '<rect x="3" y="5" width="18" height="16" rx="2"/><path d="M16 3v4M8 3v4M3 10h18"/>',
+        'info' => '<circle cx="12" cy="12" r="9"/><path d="M12 11v5M12 8h.01"/>',
+        'sliders' => '<path d="M4 6h10M18 6h2M4 12h4M12 12h8M4 18h12M20 18h0"/><circle cx="16" cy="6" r="2"/><circle cx="10" cy="12" r="2"/><circle cx="18" cy="18" r="2"/>',
         'phone' => '<path d="M22 16.9v3a2 2 0 0 1-2.2 2A19.8 19.8 0 0 1 2.1 4.2 2 2 0 0 1 4.1 2h3a2 2 0 0 1 2 1.7c.1 1 .4 1.9.7 2.8a2 2 0 0 1-.5 2.1L8.1 9.9a16 16 0 0 0 6 6l1.3-1.3a2 2 0 0 1 2.1-.4c.9.3 1.8.6 2.8.7a2 2 0 0 1 1.7 2Z"/>',
     ];
     return '<svg class="icon" width="' . $size . '" height="' . $size . '" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">' . ($paths[$name] ?? '') . '</svg>';
@@ -262,7 +274,8 @@ function navigation(string $role): array {
             ['Overview', [$item('admin/dashboard', 'Overview', 'grid')]],
             ['Approvals', [
                 $item('admin/applications', 'Owner Applications', 'file', [], (int)db_value("SELECT COUNT(*) FROM owner_applications WHERE status = 'Pending'")),
-                $item('admin/businesses', 'Businesses', 'building', [], (int)db_value("SELECT COUNT(*) FROM parking_lots WHERE approval_status = 'Pending'"))]],
+                $item('admin/businesses', 'Businesses', 'building', [], (int)db_value("SELECT COUNT(*) FROM parking_lots WHERE approval_status = 'Pending'")),
+                $item('admin/reports', 'Information Reports', 'flag', [], (int)db_value("SELECT COUNT(*) FROM lot_reports WHERE status = 'Open'"))]],
             ['Platform', [$item('admin/accounts', 'Accounts', 'users'), $item('admin/map', 'Platform Map', 'map'), $item('admin/monitoring', 'Monitoring', 'chart')]],
         ],
     };
@@ -298,4 +311,33 @@ function navigation(string $role): array {
 function nav_parent(string $route): string {
     return ['lot' => 'find', 'owner/business' => 'owner/businesses', 'admin/business' => 'admin/businesses', 'admin/account' => 'admin/accounts',
         'admin/application' => 'admin/applications'][$route] ?? $route;
+}
+
+/** "Verified" mark for businesses approved by the Super Admin. */
+function verified_badge(array $lot): string {
+    return !empty($lot['verified']) ? '<span class="verified" title="Documents and details checked by ParkWise">' . icon('verified', 15) . 'Verified</span>' : '';
+}
+
+/** Small amenity icons for cards; the rest is summarised as "+n". */
+function amenity_icons(array $lot, int $max = 4): string {
+    if (!$lot['amenities']) {
+        return '';
+    }
+    $names = amenities();
+    $out = '<ul class="amenity-icons" aria-label="Amenities">';
+    foreach (array_slice($lot['amenities'], 0, $max) as $code) {
+        $out .= '<li title="' . e($names[$code] ?? $code) . '">' . icon(amenity_icon($code), 15) . '<span class="sr-only">' . e($names[$code] ?? $code) . '</span></li>';
+    }
+    $more = count($lot['amenities']) - $max;
+    return $out . ($more > 0 ? '<li class="more" title="' . e(implode(', ', array_map(static fn($c) => $names[$c] ?? $c, array_slice($lot['amenities'], $max)))) . '">+' . $more . '</li>' : '') . '</ul>';
+}
+
+/** Star rating picker: five radio buttons styled as stars. Works without JavaScript. */
+function star_input(string $name, int $value): string {
+    $out = '<fieldset class="star-input"><legend class="sr-only">Rating</legend>';
+    foreach ([5, 4, 3, 2, 1] as $n) {
+        $out .= '<input type="radio" id="' . e("$name-$n") . '" name="' . e($name) . '" value="' . $n . '"' . ($n === $value ? ' checked' : '') . ' required>'
+            . '<label for="' . e("$name-$n") . '" title="' . $n . ' of 5">' . icon('star', 28) . '<span class="sr-only">' . $n . ' of 5</span></label>';
+    }
+    return $out . '</fieldset>';
 }

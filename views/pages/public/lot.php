@@ -1,31 +1,150 @@
-<?php $photos = array_slice($images, 0, 4); ?>
+<?php
+$photos = array_slice($images, 0, 5);
+$names = amenities();
+$has = static fn(string $code) => in_array($code, $lot['amenities'], true);
+$phone = $lot['contact_phone'] ? '<a href="tel:' . e(preg_replace('/[^+\d]/', '', $lot['contact_phone'])) . '">' . e($lot['contact_phone']) . '</a>' : '<span class="muted">Not provided</span>';
+$security = array_values(array_filter([$has('security') ? 'Security guard' : null, $has('cctv') ? 'CCTV' : null]));
+$reportOpen = form_error('topic') || form_error('details');
+?>
 <a class="crumb" href="<?= e(url('find')) ?>"><?= icon('back', 16) ?>Find Parking</a>
-<?= page_header($lot['name'], $lot['address'] . ', ' . $lot['area'],
-  '<a class="btn btn-primary" target="_blank" rel="noopener" href="' . e(directions_url($lot)) . '">' . icon('nav') . 'Directions</a>'
-  . (current_role() === 'customer' ? action_button('customer/favorite', ['lot_id' => $lot['id'], 'back' => 'lot'], icon('heart') . ($isFavorite ? 'Saved' : 'Save'), 'btn') : '')) ?>
-<div class="columns">
+
+<header class="lot-hero">
+  <div class="lot-hero-text">
+    <div class="lot-hero-tags"><?= verified_badge($lot) ?><?= state_badge($lot) ?></div>
+    <h1><?= e($lot['name']) ?></h1>
+    <p class="lot-hero-address"><?= icon('pin', 16) ?><?= e($lot['address']) ?>, <?= e($lot['area']) ?>, <?= e($lot['city']) ?></p>
+    <ul class="lot-hero-facts">
+      <li><?= icon('star', 15) ?><?= rating($lot['rating'], $lot['review_count']) ?></li>
+      <li><?= icon('clock', 15) ?><?= e(hours_label($lot)) ?></li>
+      <li><?= icon('money', 15) ?><b><?= e(rate_short($lot)) ?></b></li>
+    </ul>
+  </div>
+  <div class="actions">
+    <a class="btn btn-primary" target="_blank" rel="noopener" href="<?= e(directions_url($lot)) ?>"><?= icon('nav') ?>Get Directions</a>
+    <?php if (current_role() === 'customer'): ?><?= action_button('customer/favorite', ['lot_id' => $lot['id'], 'back' => 'lot'], icon('heart') . ($isFavorite ? 'Saved' : 'Save'), 'btn' . ($isFavorite ? ' is-saved' : '')) ?><?php endif; ?>
+  </div>
+</header>
+
+<?php if ($photos): ?>
+<div class="lot-gallery count-<?= min(count($photos), 3) ?>"><?php foreach (array_slice($photos, 0, 3) as $i => $p): ?><img src="<?= e(lot_image_url($p['path'])) ?>" alt="<?= e($lot['name']) ?>, photo <?= $i + 1 ?>"<?= $i ? ' loading="lazy"' : '' ?>><?php endforeach; ?></div>
+<?php endif; ?>
+
+<nav class="section-nav" aria-label="On this page" data-section-nav>
+  <a href="#overview">Overview</a><a href="#rates">Rates</a><a href="#hours">Hours</a><a href="#amenities">Amenities</a><a href="#location">Location</a><a href="#reviews">Reviews <span class="count"><?= $summary['count'] ?></span></a>
+</nav>
+
+<div class="columns lot-columns">
   <div>
-    <?php if (count($photos) > 1): ?><div class="lot-photos"><img src="<?= e(lot_image_url($photos[0]['path'])) ?>" alt="<?= e($lot['name']) ?>"><div><?php foreach (array_slice($photos, 1) as $i => $p): ?><img src="<?= e(lot_image_url($p['path'])) ?>" alt="<?= e($lot['name']) ?>, photo <?= $i + 2 ?>"><?php endforeach; ?></div></div>
-    <?php else: ?><div class="lot-photos single"><img src="<?= e($lot['image']) ?>" alt="<?= e($lot['name']) ?>"></div><?php endif; ?>
-    <section class="panel"><div class="panel-head"><h2>Business Information</h2><?= rating($lot['rating'], $lot['review_count']) ?></div><div class="panel-body">
-      <p><?= $lot['description'] ? nl2br(e($lot['description'])) : '<span class="muted">No description.</span>' ?></p>
-      <?php if ($lot['amenity_list']): ?><ul class="chips" aria-label="Amenities"><?php foreach ($lot['amenity_list'] as $a): ?><li><?= e($a) ?></li><?php endforeach; ?></ul><?php endif; ?>
-      <dl class="info"><div><dt>Address</dt><dd><?= e($lot['address']) ?>, <?= e($lot['area']) ?></dd></div><div><dt>Operating Hours</dt><dd><?= e(hours_label($lot)) ?></dd></div><div><dt>Contact</dt><dd><?= $lot['contact_phone'] ? '<a href="tel:' . e(preg_replace('/[^+\d]/', '', $lot['contact_phone'])) . '">' . e($lot['contact_phone']) . '</a>' : 'Not provided' ?></dd></div><div><dt>Managed by</dt><dd><?= e($lot['owner_name']) ?></dd></div></dl>
-    </div></section>
-    <section class="panel" id="reviews"><div class="panel-head"><h2>Customer Reviews</h2></div>
-      <div class="panel-body"><?php if ($blockReason): ?><p class="muted"><?= e($blockReason) ?></p><?php else: ?>
-        <form class="form" method="post" action="<?= e(url('customer/review')) ?>"><?= csrf_field() ?><input type="hidden" name="lot_id" value="<?= $lot['id'] ?>">
-          <?php if ($err = form_error('review')): ?><p class="field-error" role="alert"><?= e($err) ?></p><?php endif; ?>
-          <?= field('rating', 'Rating', $myReview['rating'] ?? 5, ['options' => [5 => '5 – Excellent', 4 => '4 – Good', 3 => '3 – Fair', 2 => '2 – Poor', 1 => '1 – Very poor'], 'required' => true]) ?>
-          <?= field('comment', 'Review', $myReview['comment'] ?? '', ['type' => 'textarea', 'rows' => 3, 'required' => true, 'attrs' => 'minlength="5" maxlength="1000"']) ?>
-          <div><button class="btn btn-primary"><?= $myReview ? 'Update review' : 'Submit review' ?></button></div>
-        </form><?php endif; ?></div>
+    <section class="panel lot-section" id="overview">
+      <div class="panel-head"><h2>Overview</h2></div>
+      <div class="panel-body">
+        <?php if ($lot['description']): ?><p class="lot-description"><?= nl2br(e($lot['description'])) ?></p><?php endif; ?>
+        <dl class="glance">
+          <div><dt>Type</dt><dd><?= e($lot['lot_type']) ?></dd></div>
+          <div><dt>Rate</dt><dd><?= e(rate_short($lot)) ?></dd></div>
+          <div><dt>Hours</dt><dd><?= e(hours_label($lot)) ?></dd></div>
+          <div><dt>Capacity</dt><dd><?= $lot['total_spaces'] ?> vehicles</dd></div>
+          <div><dt>Security</dt><dd><?= $security ? e(implode(', ', $security)) : '<span class="muted">Not listed</span>' ?></dd></div>
+          <div><dt>Covered</dt><dd><?= $has('covered') ? 'Yes' : 'No' ?></dd></div>
+          <div><dt>Motorcycles</dt><dd><?= $has('motorcycle') ? 'Dedicated parking' : 'Not listed' ?></dd></div>
+          <div><dt>Barangay</dt><dd><?= e($lot['area']) ?></dd></div>
+          <div><dt>Contact</dt><dd><?= $phone ?></dd></div>
+          <div><dt>Managed by</dt><dd><?= e($lot['owner_name']) ?></dd></div>
+        </dl>
+        <p class="updated-note"><?= icon('calendar', 15) ?>Details last updated <?= e(when($lot['updated_at'], 'M j, Y')) ?></p>
+      </div>
+    </section>
+
+    <section class="panel lot-section" id="rates">
+      <div class="panel-head"><h2>Rates</h2></div>
+      <div class="panel-body">
+        <ul class="rate-list"><?php foreach (rate_rules($lot) as $r): ?><li><?= icon('check', 16) ?><span><?= e($r) ?></span></li><?php endforeach; ?></ul>
+        <p class="note"><?= icon('info', 16) ?>The rate at entry applies to the whole visit. Rates may change; confirm with the guard at the entrance.</p>
+      </div>
+    </section>
+
+    <section class="panel lot-section" id="hours">
+      <div class="panel-head"><h2>Operating Hours</h2><?= state_badge($lot) ?></div>
+      <div class="panel-body">
+        <?php if ($lot['is_closed']): ?><p class="alert alert-amber">Temporarily closed to new vehicles.</p><?php endif; ?>
+        <table class="hours-table"><tbody><?php foreach (week_hours($lot) as [$day, $hours, $today]): ?>
+          <tr class="<?= $today ? 'is-today' : '' ?><?= $hours === 'Closed' ? ' is-closed' : '' ?>"><th scope="row"><?= e($day) ?><?php if ($today): ?> <span class="today">Today</span><?php endif; ?></th><td><?= e($hours) ?></td></tr>
+        <?php endforeach; ?></tbody></table>
+        <p class="note"><?= icon('info', 16) ?>Hours may change on holidays and during city events.</p>
+      </div>
+    </section>
+
+    <section class="panel lot-section" id="amenities">
+      <div class="panel-head"><h2>Amenities</h2><span class="muted small"><?= count($lot['amenities']) ?> of <?= count($names) ?></span></div>
+      <div class="panel-body">
+        <ul class="amenity-list"><?php foreach ($names as $code => $name): ?>
+          <li class="<?= $has($code) ? '' : 'is-off' ?>"><?= icon(amenity_icon($code), 18) ?><span><?= e($name) ?></span><?php if (!$has($code)): ?><span class="sr-only">(not available)</span><?php endif; ?></li>
+        <?php endforeach; ?></ul>
+      </div>
+    </section>
+
+    <section class="panel lot-section" id="location">
+      <div class="panel-head"><h2>Location</h2><a class="btn btn-sm" target="_blank" rel="noopener" href="<?= e(directions_url($lot)) ?>"><?= icon('nav', 15) ?>Get Directions</a></div>
+      <div class="panel-body">
+        <p class="lot-address"><?= icon('pin', 16) ?><span><b><?= e($lot['address']) ?></b><br><?= e($lot['area']) ?>, <?= e($lot['city']) ?></span></p>
+        <?php if ($lot['has_location']): ?><?= partial('parking_map', ['mapData' => $mapData, 'class' => 'map-short']) ?>
+        <?php else: ?><div class="empty-inline"><?= icon('map', 18) ?>Map location not set. Directions use the address.</div><?php endif; ?>
+      </div>
+    </section>
+
+    <section class="panel lot-section" id="reviews">
+      <div class="panel-head"><h2>Reviews</h2></div>
+      <?php if ($summary['count']): ?><div class="panel-body">
+        <div class="review-summary">
+          <div class="review-score"><b><?= $summary['average'] !== null ? number_format($summary['average'], 1) : '–' ?></b><?= stars((int)round($summary['average'] ?? 0)) ?><small><?= $summary['count'] ?> <?= $summary['count'] === 1 ? 'review' : 'reviews' ?></small></div>
+          <ul class="review-bars"><?php foreach ($summary['stars'] as $n => $c): ?><li><span><?= $n ?> ★</span><span class="meter"><i style="width:<?= $summary['count'] ? round($c / $summary['count'] * 100) : 0 ?>%"></i></span><span><?= $c ?></span></li><?php endforeach; ?></ul>
+        </div>
+      </div><?php endif; ?>
       <?= partial('reviews', ['reviews' => $reviews]) ?>
+      <div class="panel-foot review-form-wrap">
+        <?php if ($blockReason): ?><p class="muted small"><?= icon('info', 15) ?> <?= e($blockReason) ?></p><?php else: ?>
+        <form class="form" method="post" action="<?= e(url('customer/review')) ?>"><?= csrf_field() ?><input type="hidden" name="lot_id" value="<?= $lot['id'] ?>">
+          <h3><?= $myReview ? 'Update Your Review' : 'Write a Review' ?></h3>
+          <?php if ($err = form_error('review')): ?><p class="field-error" role="alert"><?= e($err) ?></p><?php endif; ?>
+          <?= star_input('rating', (int)old('rating', $myReview['rating'] ?? 0)) ?>
+          <?= field('comment', 'Review', $myReview['comment'] ?? '', ['type' => 'textarea', 'rows' => 3, 'required' => true, 'attrs' => 'minlength="5" maxlength="1000" placeholder="Rates, security, space, ease of entry"']) ?>
+          <div><button class="btn btn-primary"><?= $myReview ? 'Update Review' : 'Submit Review' ?></button></div>
+        </form><?php endif; ?>
+      </div>
     </section>
   </div>
-  <div>
+
+  <aside class="lot-aside">
     <section class="panel"><div class="panel-head"><h2>Availability</h2><?= state_badge($lot) ?></div><div class="panel-body"><?= occupancy($lot, true) ?></div></section>
-    <section class="panel"><div class="panel-head"><h2>Rates</h2></div><div class="panel-body"><ul class="biz-meta"><?php foreach (rate_rules($lot) as $r): ?><li><?= icon('check', 16) ?><span><?= e($r) ?></span></li><?php endforeach; ?></ul><p class="muted small">Rates at the time of entry apply.</p></div></section>
-    <?php if ($lot['has_location']): ?><?= map_panel($mapData, ['class' => 'map-short']) ?><?php else: ?><section class="panel"><?= empty_state('Map location unavailable') ?></section><?php endif; ?>
-  </div>
+    <section class="panel aside-card">
+      <div class="panel-body">
+        <p class="aside-price"><small>Rate</small><b><?= e(rate_short($lot)) ?></b></p>
+        <a class="btn btn-primary btn-block" target="_blank" rel="noopener" href="<?= e(directions_url($lot)) ?>"><?= icon('nav') ?>Get Directions</a>
+        <?php if ($lot['contact_phone']): ?><a class="btn btn-block" href="tel:<?= e(preg_replace('/[^+\d]/', '', $lot['contact_phone'])) ?>"><?= icon('phone') ?>Call <?= e($lot['contact_phone']) ?></a><?php endif; ?>
+      </div>
+      <div class="panel-foot aside-report">
+        <?php if ($canReport): ?><button type="button" class="link-btn" data-open="reportDialog"><?= icon('flag', 15) ?>Report Incorrect Info</button>
+        <?php elseif (!current_user()): ?><a href="<?= e(url('login')) ?>"><?= icon('flag', 15) ?>Sign in to report incorrect info</a><?php endif; ?>
+      </div>
+    </section>
+  </aside>
 </div>
+
+<?php if ($nearby): ?>
+<section class="nearby" aria-labelledby="nearbyTitle">
+  <div class="section-row"><h2 id="nearbyTitle">More Parking Nearby</h2><a class="text-link" href="<?= e(url('find', ['area' => $lot['area_id']])) ?>">All in <?= e($lot['area']) ?> →</a></div>
+  <div class="card-grid"><?php foreach ($nearby as $n): ?><?= partial('lot_card', ['lot' => $n, 'fav' => false, 'showFav' => false]) ?><?php endforeach; ?></div>
+</section>
+<?php endif; ?>
+
+<?php if ($canReport): ?>
+<dialog id="reportDialog" class="modal" <?= $reportOpen ? 'data-autoopen' : '' ?> aria-labelledby="reportTitle">
+  <div class="modal-head"><h2 id="reportTitle">Report Incorrect Info</h2><button type="button" class="icon-btn" data-close aria-label="Close"><?= icon('x') ?></button></div>
+  <form class="form" method="post" action="<?= e(url('lot/report')) ?>"><?= csrf_field() ?><input type="hidden" name="lot_id" value="<?= $lot['id'] ?>">
+    <p class="muted"><?= e($lot['name']) ?></p>
+    <?= field('topic', 'What is incorrect?', '', ['required' => true, 'options' => ['' => 'Select'] + array_combine(REPORT_TOPICS, array_map(static fn($t) => $t === 'Closed' ? 'Permanently closed' : $t, REPORT_TOPICS))]) ?>
+    <?= field('details', 'Correction', '', ['type' => 'textarea', 'rows' => 4, 'required' => true, 'attrs' => 'minlength="10" maxlength="1000" placeholder="Example: The rate is now ₱30 for the first 2 hours."']) ?>
+    <div class="actions form-actions"><button type="button" class="btn" data-close>Cancel</button><button class="btn btn-primary">Send Report</button></div>
+  </form>
+</dialog>
+<?php endif; ?>

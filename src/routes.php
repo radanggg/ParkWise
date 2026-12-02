@@ -14,6 +14,7 @@ return [
     'login/submit' => ['POST', 'guest', 'do_login'],
     'register' => ['GET', 'guest', 'page_register'],
     'register/submit' => ['POST', 'guest', 'do_register'],
+    'lot/report' => ['POST', 'auth', 'do_lot_report'],
     'api/occupancy' => ['GET', 'public', 'api_occupancy'],
 
     'logout' => ['POST', 'auth', 'do_logout'],
@@ -74,6 +75,8 @@ return [
     'admin/businesses' => ['GET', 'superadmin', 'admin_businesses'],
     'admin/business' => ['GET', 'superadmin', 'admin_business'],
     'admin/business/decide' => ['POST', 'superadmin', 'admin_business_decide'],
+    'admin/reports' => ['GET', 'superadmin', 'admin_reports'],
+    'admin/report/resolve' => ['POST', 'superadmin', 'admin_report_resolve'],
     'admin/map' => ['GET', 'superadmin', 'admin_map'],
     'admin/monitoring' => ['GET', 'superadmin', 'admin_monitoring'],
 ];

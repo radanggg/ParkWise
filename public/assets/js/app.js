@@ -89,6 +89,37 @@
     sync();
   }
 
+  // Find Parking: chips and dropdowns apply at once; typing still needs Enter or Search
+  $$('form[data-auto-filter]').forEach((form) => form.addEventListener('change', (e) => {
+    if (e.target.matches('input[type=checkbox], select')) form.requestSubmit();
+  }));
+
+  // Find Parking on small screens: one view at a time, list or map
+  const findLayout = $('[data-find-layout]');
+  const showView = (view) => {
+    if (!findLayout) return;
+    findLayout.classList.toggle('show-map', view === 'map');
+    $$('[data-find-view]').forEach((b) => { const on = b.dataset.findView === view; b.classList.toggle('is-on', on); b.setAttribute('aria-pressed', String(on)); });
+  };
+  document.addEventListener('click', (e) => {
+    const b = e.target.closest('[data-find-view]');
+    if (b) showView(b.dataset.findView);
+    if (e.target.closest('[data-show-on-map]') && window.matchMedia('(max-width: 1080px)').matches) showView('map');
+  });
+
+  // Business page: highlight the section in view
+  const sectionNav = $('[data-section-nav]');
+  if (sectionNav && 'IntersectionObserver' in window) {
+    const links = new Map($$('a', sectionNav).map((a) => [a.hash.slice(1), a]));
+    const seen = new Set();
+    const io = new IntersectionObserver((entries) => {
+      entries.forEach((en) => (en.isIntersecting ? seen.add(en.target.id) : seen.delete(en.target.id)));
+      const first = [...links.keys()].find((id) => seen.has(id));
+      links.forEach((a, id) => a.classList.toggle('active', id === first));
+    }, { rootMargin: '-150px 0px -45% 0px' });
+    links.forEach((_, id) => { const s = document.getElementById(id); if (s) io.observe(s); });
+  }
+
   // Auto-submitting selects (guard business switch)
   $$('[data-autosubmit]').forEach((el) => el.addEventListener('change', () => el.form.submit()));
 

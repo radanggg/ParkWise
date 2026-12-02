@@ -21,7 +21,7 @@ function config(string $key, mixed $default = null): mixed {
             'google_maps_map_id' => 'DEMO_MAP_ID',
             // MapTiler key for the Find Parking map.
             'maptiler_key' => '',
-            'map_center' => ['lat' => 8.2280, 'lng' => 124.2452], // Iligan City
+            'map_center' => ['lat' => 6.9214, 'lng' => 122.0790], // Zamboanga City
             // Session lifetimes in seconds.
             'idle_timeout' => 1800,
             'guard_idle_timeout' => 28800,

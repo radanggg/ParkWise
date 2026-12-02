@@ -1,10 +1,10 @@
 <section class="hero">
   <div class="hero-inner wrap">
-    <p class="eyebrow eyebrow-light"><span class="live-dot"></span>Live availability, walk-in parking</p>
+    <p class="eyebrow eyebrow-light"><span class="live-dot"></span>Live availability · Zamboanga City</p>
     <h1>Your space.<br><span>Your way.</span></h1>
     <p class="hero-lead">Live availability at registered parking businesses. No reservations, just drive in.</p>
     <div class="hero-cta"><a class="btn btn-white" href="<?= e(url('find')) ?>"><?= icon('search') ?>Explore parking</a><a class="btn btn-outline-light" href="<?= e(url('register')) ?>">Join ParkWise</a></div>
-    <ul class="hero-proof"><li><b>01</b>Discover nearby lots</li><li><b>02</b>Check live availability</li><li><b>03</b>Park and pay at exit</li></ul>
+    <ul class="hero-proof"><li><b><?= $lotCount ?></b>Verified parking <?= $lotCount === 1 ? 'business' : 'businesses' ?></li><li><b><?= count($areas) ?></b><?= count($areas) === 1 ? 'Barangay' : 'Barangays' ?> covered</li><li><b>Live</b>Space counts from the gate</li></ul>
   </div>
 </section>
 
@@ -13,11 +13,25 @@
   <form class="search-panel" method="get" action="index.php" role="search">
     <input type="hidden" name="r" value="find">
     <label class="search-field"><span class="field-icon"><?= icon('search') ?></span><span><small>Parking business or street</small><input name="q" placeholder="Search by name or street"></span></label>
-    <label class="search-field"><span class="field-icon"><?= icon('pin') ?></span><span><small>Area</small><select name="area"><option value="">All areas</option><?php foreach ($areas as $a): ?><option><?= e($a) ?></option><?php endforeach; ?></select></span></label>
+    <label class="search-field"><span class="field-icon"><?= icon('pin') ?></span><span><small>Barangay</small><select name="area"><option value="">All barangays</option><?php foreach ($areas as $a): ?><option value="<?= (int)$a['id'] ?>"><?= e($a['name']) ?></option><?php endforeach; ?></select></span></label>
     <label class="search-field"><span class="field-icon"><?= icon('list') ?></span><span><small>Sort by</small><select name="sort"><option value="">Nearest</option><option value="available">Most available</option><option value="rate">Lowest rate</option><option value="rating">Highest rated</option></select></span></label>
     <button class="btn btn-primary search-btn">Search parking<?= icon('chevron', 16) ?></button>
   </form>
+  <div class="quick-amenities" aria-label="Find parking with">
+    <span class="muted small">Popular filters:</span>
+    <a class="filter-chip-link" href="<?= e(url('find', ['open' => 1])) ?>"><?= icon('clock', 15) ?>Open Now</a>
+    <?php foreach (['covered', 'cctv', 'security', 'motorcycle', 'pwd'] as $code): ?><a class="filter-chip-link" href="<?= e(url('find', ['amenity' => [$code]])) ?>"><?= icon(amenity_icon($code), 15) ?><?= e(amenities()[$code]) ?></a><?php endforeach; ?>
+  </div>
 </section>
+
+<?php if ($areas): ?>
+<section class="wrap areas-band" aria-labelledby="areasTitle">
+  <div class="section-heading"><div><p class="eyebrow">Browse by barangay</p><h2 id="areasTitle">Parking across Zamboanga City.</h2></div><a class="text-link" href="<?= e(url('find')) ?>">View all →</a></div>
+  <ul class="area-grid">
+    <?php foreach (array_slice($areas, 0, 8) as $a): ?><li><a class="area-tile" href="<?= e(url('find', ['area' => $a['id']])) ?>"><span class="tile-icon tile-icon-sm"><?= icon('pin', 18) ?></span><span><b><?= e($a['name']) ?></b><small><?= (int)$a['lots'] ?> parking <?= (int)$a['lots'] === 1 ? 'business' : 'businesses' ?></small></span><?= icon('chevron', 16) ?></a></li><?php endforeach; ?>
+  </ul>
+</section>
+<?php endif; ?>
 
 <section class="wrap featured" aria-labelledby="featuredTitle">
   <div class="section-heading"><div><p class="eyebrow">ParkWise picks</p><h2 id="featuredTitle">Parking worth knowing about.</h2></div><a class="text-link" href="<?= e(url('find')) ?>">See all on the map →</a></div>

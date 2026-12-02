@@ -10,7 +10,7 @@ function refuses(string $name, callable $fn): void { try { $fn(); check($name, f
 $user = static fn(string $e) => db_one('SELECT * FROM users WHERE email = ?', ["$e@parkwise.test"]);
 [$guard, $guard2, $owner, $owner2, $cust, $cust2] = array_map($user, ['guard', 'guard2', 'owner', 'owner2', 'customer', 'customer2']);
 $lotId = static fn(string $n) => (int)db_value('SELECT id FROM parking_lots WHERE name LIKE ?', ["$n%"]);
-[$north, $central, $harbor, $river] = [$lotId('North'), $lotId('Central'), $lotId('Harbor'), $lotId('River')];
+[$north, $central, $harbor, $river] = [$lotId('Pilar'), $lotId('Veterans'), $lotId('Canelar'), $lotId('Tetuan')];
 
 echo "-- Pricing\n";
 $flat = ['hourly_rate' => 25, 'initial_hours' => 1, 'initial_fee' => 25, 'grace_minutes' => 0, 'daily_max' => null];

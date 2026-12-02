@@ -200,7 +200,7 @@ function admin_businesses(): void {
     $where = '1=1';
     $params = [];
     if (($q = query('q')) !== '') {
-        $where .= ' AND (l.name LIKE ? OR l.area LIKE ? OR l.address LIKE ? OR u.full_name LIKE ?)';
+        $where .= ' AND (l.name LIKE ? OR a.name LIKE ? OR l.address LIKE ? OR u.full_name LIKE ?)';
         array_push($params, like($q), like($q), like($q), like($q));
     }
     if (in_array(query('status'), ['Pending', 'Approved', 'Rejected', 'Suspended'], true)) {
@@ -293,4 +293,29 @@ function admin_monitoring(): void {
             FROM parking_lots l WHERE l.approval_status IN ('Approved','Suspended') ORDER BY entries7 DESC, l.name");
     }
     render('admin/monitoring', $data);
+}
+
+/** Corrections reported by customers about a business's details. */
+function admin_reports(): void {
+    $status = in_array(query('status'), ['Open', 'Resolved', 'all'], true) ? query('status') : 'Open';
+    render('admin/reports', ['title' => 'Information Reports', 'status' => $status, 'list' => paginate(
+        'SELECT r.*, l.name AS lot_name, u.full_name AS admin_name',
+        'FROM lot_reports r JOIN parking_lots l ON l.id = r.lot_id LEFT JOIN users u ON u.id = r.resolved_by' . ($status !== 'all' ? ' WHERE r.status = ?' : ''),
+        $status !== 'all' ? [$status] : [], 'r.id DESC')]);
+}
+
+function admin_report_resolve(): void {
+    $id = (int)input('id');
+    $note = mb_substr(input('note'), 0, 500);
+    $report = db_one('SELECT r.*, l.name AS lot_name FROM lot_reports r JOIN parking_lots l ON l.id = r.lot_id WHERE r.id = ?', [$id])
+        ?? throw new HttpError(404, 'Report not found.');
+    if ($report['status'] === 'Open') {
+        db_run("UPDATE lot_reports SET status = 'Resolved', resolution_note = ?, resolved_by = ?, resolved_at = NOW() WHERE id = ? AND status = 'Open'", [$note ?: null, uid(), $id]);
+        log_activity('business', 'Information report resolved', $report['lot_name'], $note, ['lot_id' => $report['lot_id']]);
+        if ($report['user_id']) {
+            notify((int)$report['user_id'], 'business', 'Report resolved', "Your report about {$report['lot_name']} was reviewed." . ($note ? " $note" : ''), url('lot', ['id' => $report['lot_id']]));
+        }
+        flash('Report resolved.');
+    }
+    redirect('admin/reports');
 }

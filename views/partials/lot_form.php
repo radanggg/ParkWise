@@ -6,18 +6,23 @@ $days = $isOld ? (array)old('open_days', []) : explode(',', $v('open_days', impl
 $is24 = $isOld ? old('is_24h') === '1' : (bool)$v('is_24h', 1);
 $plain = static fn(mixed $n) => $n === '' || $n === null ? '' : (string)(float)$n;
 $time = static fn(?string $t) => $t ? substr($t, 0, 5) : '';
+$chosen = $isOld ? (array)old('amenities', []) : ($lot['amenities'] ?? []);
 ?>
 <fieldset class="form-section"><header><h3>Business Information</h3></header><div class="form-grid">
-  <?= field('name', 'Business Name', $v('name'), ['required' => true, 'attrs' => 'minlength="3" maxlength="150"']) ?>
+  <?= field('name', 'Business Name', $v('name'), ['required' => true, 'class' => 'full', 'attrs' => 'minlength="3" maxlength="150"']) ?>
+  <?= field('lot_type', 'Parking Type', $v('lot_type', 'Parking Lot'), ['required' => true, 'options' => array_combine(LOT_TYPES, LOT_TYPES)]) ?>
   <?= field('contact_phone', 'Contact Number', $v('contact_phone'), ['type' => 'tel', 'optional' => true]) ?>
   <?= field('description', 'Description', $v('description'), ['type' => 'textarea', 'rows' => 3, 'optional' => true, 'class' => 'full', 'attrs' => 'maxlength="2000"']) ?>
-  <?= field('amenities', 'Amenities', $v('amenities'), ['optional' => true, 'class' => 'full', 'hint' => 'Separate with commas.', 'attrs' => 'maxlength="255"']) ?>
-</div></fieldset>
+</div>
+  <div class="field"><span class="legend">Amenities <span class="opt">Optional</span></span>
+    <div class="amenity-checks"><?php foreach (amenities() as $code => $name): ?><label class="amenity-check"><input type="checkbox" name="amenities[]" value="<?= e($code) ?>" <?= in_array($code, $chosen, true) ? 'checked' : '' ?>><span><?= icon(amenity_icon($code), 18) ?><?= e($name) ?></span></label><?php endforeach; ?></div>
+  </div>
+</fieldset>
 <fieldset class="form-section"><header><h3>Location</h3><p>Select a point on the map or enter the coordinates.</p></header><div class="form-grid">
   <?= field('address', 'Street Address', $v('address'), ['required' => true, 'attrs' => 'minlength="5" maxlength="255"']) ?>
-  <?= field('area', 'City or Area', $v('area'), ['required' => true, 'attrs' => 'minlength="2" maxlength="100"']) ?>
-  <?= field('latitude', 'Latitude', $v('latitude'), ['optional' => true, 'attrs' => 'inputmode="decimal" placeholder="8.2280000"']) ?>
-  <?= field('longitude', 'Longitude', $v('longitude'), ['optional' => true, 'attrs' => 'inputmode="decimal" placeholder="124.2452000"']) ?>
+  <?= field('area_id', 'Barangay', $v('area_id'), ['required' => true, 'options' => ['' => 'Select barangay'] + areas(), 'hint' => 'Zamboanga City']) ?>
+  <?= field('latitude', 'Latitude', $v('latitude'), ['optional' => true, 'attrs' => 'inputmode="decimal" placeholder="6.9214000"']) ?>
+  <?= field('longitude', 'Longitude', $v('longitude'), ['optional' => true, 'attrs' => 'inputmode="decimal" placeholder="122.0790000"']) ?>
   </div><div class="actions"><button type="button" class="btn btn-sm" data-locate><?= icon('nav', 16) ?>Use Current Location</button><span class="muted small" data-locate-note hidden role="status"></span></div>
   <?= map_panel([], ['picker' => true, 'class' => 'map-short']) ?></fieldset>
 <fieldset class="form-section"><header><h3>Capacity and Rates</h3><p>Each started hour is billed. Rate changes apply to new entries only.</p></header><div class="form-grid form-grid-3">

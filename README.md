@@ -10,6 +10,7 @@ Walk-in parking discovery and management. PHP 8.1+, MySQL/MariaDB, no framework.
    - Existing database: back up with `mysqldump -u root parkwise > backup.sql`, then run each migration in
      `database/migrations/` once, in order, that has not been applied yet. For example:
      `C:\xampp\mysql\bin\mysql -u root parkwise < database/migrations/002_split_user_names.sql`
+     `C:\xampp\mysql\bin\mysql -u root parkwise < database/migrations/003_areas_amenities_reports.sql`
 3. If MySQL is not `root` without a password, copy `config/config.local.example.php` to `config/config.local.php` and edit it.
 4. Create the first Super Admin: `C:\xampp\php\php bin/create-admin.php "First Last" you@example.com`
    The first word becomes the first name, the last word the last name, and any words between the middle name.
@@ -37,6 +38,9 @@ Walk-in parking discovery and management. PHP 8.1+, MySQL/MariaDB, no framework.
 - Recorded fees are calculated at exit. Confirmed payments are those a guard marked as received.
 - A customer sees and can review visits of a plate from the moment they registered that plate.
 - Owners need an approved application, and each business needs Super Admin approval.
+- Coverage is Zamboanga City: every business belongs to one of the 98 barangays in the `areas` table.
+- Amenities come from a fixed list (`amenities`), so Find Parking can filter on them.
+- "Report incorrect info" on a business page creates a `lot_reports` row and notifies the Super Admin.
 
 ## Tests
 

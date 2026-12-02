@@ -1,21 +1,39 @@
-<?= page_header('Find Parking', 'Live availability', '<button type="button" class="btn" data-locate>' . icon('nav') . 'Use My Location</button>') ?>
+<?php
+$toggleIcons = ['open' => 'clock', 'h24' => 'calendar', 'space' => 'car', 'rated' => 'star'];
+$filtered = query('q') !== '' || query('area') !== '' || query('max_rate') !== '' || $amenityFilter
+    || array_filter(array_keys(FIND_TOGGLES), static fn($k) => query($k) === '1');
+?>
+<?= page_header('Find Parking', 'Live availability in Zamboanga City', '<button type="button" class="btn" data-locate>' . icon('nav') . 'Use My Location</button>') ?>
 <p class="muted" data-locate-note hidden role="status"></p>
-<section class="panel"><form class="filters" method="get" action="index.php" role="search">
+
+<form class="find-bar" method="get" action="index.php" role="search" data-auto-filter>
   <input type="hidden" name="r" value="find">
-  <div class="field grow"><label for="q">Name, Address or Amenity</label><input id="q" name="q" value="<?= e(query('q')) ?>"></div>
-  <div class="field"><label for="area">Area</label><select id="area" name="area"><option value="">All areas</option><?php foreach ($areas as $a): ?><option <?= query('area') === $a ? 'selected' : '' ?>><?= e($a) ?></option><?php endforeach; ?></select></div>
-  <div class="field"><label for="min">Minimum Available</label><input id="min" type="number" min="0" name="min_available" value="<?= e(query('min_available')) ?>"></div>
-  <div class="field"><label for="rate">Max Hourly Rate (₱)</label><input id="rate" type="number" min="0" step="0.01" name="max_rate" value="<?= e(query('max_rate')) ?>"></div>
-  <div class="field"><label for="stars">Rating</label><select id="stars" name="min_rating"><?php foreach (['' => 'Any', '3' => '3 and up', '4' => '4 and up'] as $k => $l): ?><option value="<?= $k ?>" <?= query('min_rating') === (string)$k ? 'selected' : '' ?>><?= $l ?></option><?php endforeach; ?></select></div>
-  <div class="field"><label for="sort">Sort by</label><select id="sort" name="sort"><?php foreach (['' => 'Nearest', 'available' => 'Most available', 'rate' => 'Lowest rate', 'rating' => 'Highest rated'] as $k => $l): ?><option value="<?= $k ?>" <?= query('sort') === $k ? 'selected' : '' ?>><?= $l ?></option><?php endforeach; ?></select></div>
-  <label class="check"><input type="checkbox" name="open" value="1" <?= query('open') === '1' ? 'checked' : '' ?>>Open now</label>
-  <div class="filter-actions"><button class="btn btn-primary">Search</button><a class="btn" href="<?= e(url('find')) ?>">Clear</a></div>
-</form></section>
-<div class="find-layout">
-  <section class="find-results" aria-labelledby="nearbyTitle">
-    <header class="find-head"><h2 id="nearbyTitle">Nearby Parking Businesses</h2><span class="muted"><?= count($lots) ?> found</span></header>
-    <?php if (!$lots): ?><div class="panel"><?= empty_state('No results', 'Adjust the filters and try again.') ?></div>
-    <?php else: ?><div class="card-grid" data-distance-list="<?= query('sort') === '' ? 'sort' : 'label' ?>"><?php foreach ($lots as $lot): ?><?= partial('lot_card', ['lot' => $lot, 'fav' => in_array($lot['id'], $favorites, true), 'showFav' => current_role() === 'customer', 'onMap' => true, 'back' => 'find']) ?><?php endforeach; ?></div><?php endif; ?>
+  <div class="find-controls">
+    <label class="find-search"><?= icon('search') ?><span class="sr-only">Search</span><input name="q" value="<?= e(query('q')) ?>" placeholder="Search by name, street or barangay" autocomplete="off"></label>
+    <label class="find-select"><span class="sr-only">Barangay</span><?= icon('pin', 16) ?><select name="area"><option value="">All barangays</option><?php foreach ($areas as $a): ?><option value="<?= (int)$a['id'] ?>" <?= query('area') === (string)$a['id'] ? 'selected' : '' ?>><?= e($a['name']) ?> (<?= (int)$a['lots'] ?>)</option><?php endforeach; ?></select></label>
+    <label class="find-select"><span class="sr-only">Hourly rate</span><?= icon('money', 16) ?><select name="max_rate"><option value="">Any rate</option><?php foreach (RATE_LIMITS as $r): ?><option value="<?= $r ?>" <?= query('max_rate') === (string)$r ? 'selected' : '' ?>>Up to ₱<?= $r ?>/hr</option><?php endforeach; ?></select></label>
+    <label class="find-select"><span class="sr-only">Sort by</span><?= icon('list', 16) ?><select name="sort"><?php foreach (['' => 'Nearest', 'available' => 'Most available', 'rate' => 'Lowest rate', 'rating' => 'Highest rated'] as $k => $l): ?><option value="<?= $k ?>" <?= query('sort') === $k ? 'selected' : '' ?>><?= $l ?></option><?php endforeach; ?></select></label>
+    <button class="btn btn-primary">Search</button>
+  </div>
+  <div class="chip-row" role="group" aria-label="Filters">
+    <?php foreach (FIND_TOGGLES as $k => $label): ?><label class="filter-chip"><input type="checkbox" name="<?= $k ?>" value="1" <?= query($k) === '1' ? 'checked' : '' ?>><span><?= icon($toggleIcons[$k], 15) ?><?= e($label) ?></span></label><?php endforeach; ?>
+    <span class="chip-divider" aria-hidden="true"></span>
+    <?php foreach (amenities() as $code => $name): ?><label class="filter-chip"><input type="checkbox" name="amenity[]" value="<?= e($code) ?>" <?= in_array($code, $amenityFilter, true) ? 'checked' : '' ?>><span><?= icon(amenity_icon($code), 15) ?><?= e($name) ?></span></label><?php endforeach; ?>
+  </div>
+</form>
+
+<div class="find-summary">
+  <p><b><?= count($lots) ?></b> <?= count($lots) === 1 ? 'parking business' : 'parking businesses' ?> found<?php if ($filtered): ?> · <a href="<?= e(url('find')) ?>">Clear filters</a><?php endif; ?></p>
+  <div class="segmented find-toggle" role="group" aria-label="View">
+    <button type="button" class="is-on" data-find-view="list" aria-pressed="true"><?= icon('list', 16) ?>List</button>
+    <button type="button" data-find-view="map" aria-pressed="false"><?= icon('map', 16) ?>Map</button>
+  </div>
+</div>
+
+<div class="find-layout" data-find-layout>
+  <section class="find-results" aria-label="Results">
+    <?php if (!$lots): ?><div class="panel"><?= empty_state('No results', 'Remove a filter or search another barangay.', $filtered ? '<a class="btn" href="' . e(url('find')) . '">Clear Filters</a>' : '') ?></div>
+    <?php else: ?><div class="lot-list" data-distance-list="<?= query('sort') === '' ? 'sort' : 'label' ?>"><?php foreach ($lots as $lot): ?><?= partial('lot_row', ['lot' => $lot, 'fav' => in_array($lot['id'], $favorites, true), 'showFav' => current_role() === 'customer']) ?><?php endforeach; ?></div><?php endif; ?>
   </section>
   <section class="find-map" aria-label="Parking map">
     <?= partial('parking_map', ['mapData' => $mapData]) ?>
