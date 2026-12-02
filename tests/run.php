@@ -38,11 +38,11 @@ refuses('customer cannot record', fn() => record_entry($north, $cust, 'TST 002')
 refuses('unapproved business', function () use ($harbor, $guard, $owner) { db_run('INSERT INTO guard_assignments (guard_id, lot_id) VALUES (?, ?)', [$guard['id'], $harbor]); record_entry($harbor, $guard, 'TST 003'); });
 refuses('exit through another business', fn() => record_exit((int)$s['id'], $central, $guard, true));
 refuses('unassigned guard exit', function () use ($s, $river, $guard2) { record_exit((int)$s['id'], $river, $guard2, true); });
-db_run('UPDATE parking_lots SET hourly_rate = 99, initial_fee = 99 WHERE id = ?', [$north]);
+db_run("UPDATE lot_rates SET hourly_rate = 99, initial_fee = 99 WHERE lot_id = ? AND vehicle_type = 'Car'", [$north]);
 db_run('UPDATE parking_sessions SET time_in = NOW() - INTERVAL 150 MINUTE WHERE id = ?', [$s['id']]);
 $x = record_exit((int)$s['id'], $north, $guard, false);
 check('fee uses the rate at entry (3 h x 25)', (float)$x['total_amount'] === 75.0 && (int)$x['hours'] === 3);
-db_run('UPDATE parking_lots SET hourly_rate = 25, initial_fee = 25 WHERE id = ?', [$north]);
+db_run("UPDATE lot_rates SET hourly_rate = 25, initial_fee = 25 WHERE lot_id = ? AND vehicle_type = 'Car'", [$north]);
 check('exit frees the space', find_lot($north)['occupied'] === $before['occupied']);
 refuses('second exit', fn() => record_exit((int)$s['id'], $north, $guard, true));
 check('unpaid fee is recorded but not confirmed', !$x['is_paid'] && $x['receipt_no'] === null);
@@ -62,8 +62,29 @@ db_run("UPDATE users SET status = 'Active' WHERE id = ?", [$owner['id']]);
 $n = active_count($north);
 try { db_transaction(function () use ($north, $guard) { record_entry($north, $guard, 'ROLL 1'); throw new RuntimeException('x'); }); } catch (RuntimeException) {}
 check('failed transaction leaves occupancy unchanged', active_count($north) === $n);
-$lot = find_lot($north); $data = array_intersect_key($lot, array_flip(LOT_FIELDS));
-refuses('capacity below parked vehicles', fn() => update_lot($north, ['total_spaces' => $n - 1] + $data));
+$data = lot_form_data(find_lot($north)); $data['rates']['Car']['capacity'] = $n - 1;
+refuses('car capacity below parked cars', fn() => update_lot($north, $data));
+
+echo "-- Vehicle types
+";
+refuses('type not accepted (cars only)', fn() => record_entry($north, $guard, 'MC 001', 'Motorcycle'));
+refuses('unknown vehicle type', fn() => record_entry($river, $guard, 'MC 001', 'Truck'));
+$m = record_entry($river, $guard, 'MC 002', 'Motorcycle');
+check('motorcycle entry copies motorcycle rates', $m['vehicle_type'] === 'Motorcycle' && (float)$m['initial_fee'] === 10.0 && (int)$m['initial_hours'] === 2 && (float)$m['hourly_rate'] === 5.0);
+db_run('UPDATE parking_sessions SET time_in = NOW() - INTERVAL 150 MINUTE WHERE id = ?', [$m['id']]);
+$x = record_exit((int)$m['id'], $river, $guard, true);
+check('motorcycle fee: 10 for 2 h + 5 (3 h)', (float)$x['total_amount'] === 15.0);
+$rl = find_lot($river);
+check('availability per type', $rl['rates']['Motorcycle']['available'] === 20 - active_count($river, 'Motorcycle') && $rl['available'] === $rl['rates']['Car']['available'] + $rl['rates']['Motorcycle']['available']);
+$data = lot_form_data(find_lot($central)); unset($data['rates']['Motorcycle']);
+refuses('cannot remove motorcycles while motorcycles are parked', fn() => update_lot($central, $data));
+$data = lot_form_data(find_lot($central)); $data['rates']['Motorcycle']['capacity'] = 1;
+refuses('motorcycle capacity below parked motorcycles', fn() => update_lot($central, $data));
+$data = lot_form_data(find_lot($north)); $data['rates']['Motorcycle'] = ['capacity' => 8, 'initial_fee' => 10, 'initial_hours' => 1, 'hourly_rate' => 10, 'daily_max' => null];
+update_lot($north, $data);
+check('owner adds motorcycles: rates saved, capacity adds up', find_lot($north)['rates']['Motorcycle']['capacity'] === 8 && find_lot($north)['total_spaces'] === 48);
+unset($data['rates']['Motorcycle']); update_lot($north, $data);
+check('owner removes motorcycles when none are parked', !isset(find_lot($north)['rates']['Motorcycle']) && find_lot($north)['total_spaces'] === 40);
 
 echo "-- Concurrency (separate processes)\n";
 function race(array $jobs): array {
@@ -71,11 +92,14 @@ function race(array $jobs): array {
     foreach ($jobs as $j) { $procs[] = [proc_open(array_merge([PHP_BINARY, __DIR__ . '/entry_worker.php'], array_map('strval', $j), [(string)$start]), [1 => ['pipe', 'w']], $pipes), $pipes[1]]; }
     return array_map(static function ($p) { $o = stream_get_contents($p[1]); proc_close($p[0]); return trim($o); }, $procs);
 }
-$free = find_lot($central)['available']; $jobs = [];
+$free = find_lot($central)['rates']['Car']['available']; $jobs = [];
 for ($i = 0; $i < 12; $i++) { $jobs[] = ['in', $central, $guard['id'], "RACE $i"]; }
 $r = race($jobs);
 check("12 entries for $free spaces: exactly $free accepted (" . implode(',', $r) . ')', count(array_keys($r, 'OK')) === $free && count(array_keys($r, 'REFUSED')) === 12 - $free);
-check('occupied equals capacity, never above', active_count($central) === 10);
+check('car spaces equal capacity, never above', active_count($central, 'Car') === 10);
+$m = record_entry($central, $guard, 'MOTO 1', 'Motorcycle');
+check('cars full, motorcycles still enter their own spaces', $m['vehicle_type'] === 'Motorcycle');
+refuses('cars full: another car refused', fn() => record_entry($central, $guard, 'CAR 99'));
 $sid = (int)db_value("SELECT id FROM parking_sessions WHERE lot_id = ? AND status = 'Active' LIMIT 1", [$central]);
 $r = race(array_fill(0, 6, ['out', $central, $guard['id'], $sid]));
 check('6 exits of one vehicle: exactly 1 accepted', count(array_keys($r, 'OK')) === 1);
@@ -105,6 +129,12 @@ check('one review per customer, updated in place', (int)db_value('SELECT COUNT(*
 refuses('no visit, no review', fn() => save_review(find_lot($north), $cust2, 5, 'Never been there'));
 refuses('owner cannot review own business', fn() => save_review(find_lot($north), $owner, 5, 'Best lot ever'));
 refuses('rating out of range', fn() => save_review(find_lot($north), $cust, 9, 'Great place'));
+save_review(find_lot($north), $cust, 4, 'Dry even in heavy rain.', ['rates' => 3, 'security' => 5, 'space' => null, 'flooding' => 5]);
+$rv = user_review($north, (int)$cust['id']);
+check('category scores saved; unrated stays empty', (int)$rv['rating_rates'] === 3 && (int)$rv['rating_security'] === 5 && $rv['rating_space'] === null && (int)$rv['rating_flooding'] === 5);
+refuses('category score out of range', fn() => save_review(find_lot($north), $cust, 4, 'Great place', ['flooding' => 6]));
+$sum = rating_breakdown(lot_reviews($north));
+check('summary averages each category from the reviews that rated it', $sum['categories']['flooding']['average'] === 5.0 && $sum['categories']['space']['count'] === 0 && $sum['categories']['space']['average'] === null);
 
 echo "-- Totals\n";
 $t = owner_totals((int)$owner['id']); $sum = ['occupied' => 0, 'capacity' => 0, 'entries_today' => 0, 'exits_today' => 0, 'fees_today' => 0.0];
@@ -114,7 +144,7 @@ $raw = (float)db_value("SELECT SUM(total_amount) FROM parking_sessions WHERE lot
 check('daily revenue adds up to raw records', abs(array_sum(array_column(daily_activity($north, date('Y-m-d', strtotime('-13 days')), date('Y-m-d')), 'fees')) - $raw) < 0.001);
 
 echo "-- Integrity\n";
-check('no business above capacity', !db_all("SELECT l.id FROM parking_lots l WHERE (SELECT COUNT(*) FROM parking_sessions s WHERE s.lot_id = l.id AND s.status = 'Active') > l.total_spaces"));
+check('no vehicle type above its capacity', !db_all("SELECT r.lot_id FROM lot_rates r WHERE (SELECT COUNT(*) FROM parking_sessions s WHERE s.lot_id = r.lot_id AND s.status = 'Active' AND s.vehicle_type = r.vehicle_type) > r.capacity"));
 foreach (['session' => 'INSERT INTO parking_sessions (lot_id, plate_number, plate_key, time_in, recorded_by, hourly_rate) VALUES (99999, "a", "a", NOW(), "a", 1)', 'assignment' => 'INSERT INTO guard_assignments (guard_id, lot_id) VALUES (99999, 1)', 'owner delete' => "DELETE FROM users WHERE id = {$owner['id']}"] as $k => $sql) { try { db_run($sql); check("foreign key: $k", false); } catch (PDOException) { check("foreign key: $k", true); } }
 check('no reservation or parking_spaces table', !db_all("SHOW TABLES LIKE '%space%'") && !db_all("SHOW TABLES LIKE '%reserv%'") && !db_all("SHOW TABLES LIKE '%book%'"));
 echo "\n$pass passed, $fail failed\n";

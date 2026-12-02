@@ -1,9 +1,15 @@
-/* Find Parking map (Leaflet + MapTiler). Markers come from the JSON inside [data-parking-map]. */
+/*
+ * ParkWise map (Leaflet + MapTiler), used on every page with a map.
+ * The JSON inside [data-parking-map] holds the markers. With "picker", the map instead sets the
+ * business form's latitude and longitude fields: click the map, drag the pin, or use the current location.
+ */
 (() => {
   'use strict';
   const panel = document.querySelector('[data-parking-map]');
   if (!panel) return;
   const config = JSON.parse(panel.querySelector('script[type="application/json"]').textContent);
+  const picker = Boolean(config.picker);
+  const instead = picker ? 'Type the coordinates instead.' : 'Use the list on this page.';
   const fail = (message) => {
     panel.querySelector('.map-canvas').hidden = true;
     panel.classList.add('is-fallback');
@@ -17,30 +23,100 @@
     n.append(...children);
     return n;
   };
-  // Distances still work without the map, so location is requested either way.
-  const askLocation = () => document.querySelector('[data-locate]')?.click();
+  // Distances still work without the map, so location is requested either way (not on the business form).
+  const askLocation = () => { if (!picker) document.querySelector('[data-locate]')?.click(); };
 
-  if (!config.key) { fail('The map is not configured yet. Use the list on this page.'); askLocation(); return; }
+  if (!config.key) { fail(`The map is not configured yet. ${instead}`); askLocation(); return; }
   const plugin = window.L && (L.maptiler || window.leafletmaptilersdk);
-  if (!plugin || !window.maptilersdk) { fail('The map could not be loaded. Check the internet connection and reload.'); askLocation(); return; }
+  if (!plugin || !window.maptilersdk) { fail(`The map could not be loaded. Check the internet connection and reload, or ${instead.toLowerCase()}`); askLocation(); return; }
 
   const map = L.map(panel.querySelector('.map-canvas'), { center: [config.center.lat, config.center.lng], zoom: 13 });
+
+  // Base map: satellite imagery with street labels (hybrid) or plain streets. The choice is remembered on this device.
+  const STYLES = { satellite: ['Satellite', plugin.MapStyle.HYBRID], streets: ['Streets', plugin.MapStyle.STREETS] };
+  const saved = (() => { try { return localStorage.getItem('pw_map_style'); } catch { return null; } })();
+  let styleName = STYLES[saved] ? saved : 'satellite';
+  let layer = null;
   let ready = false;
-  try {
-    const layer = plugin.maptilerLayer({ apiKey: config.key, style: plugin.MapStyle.STREETS, language: plugin.Language.ENGLISH });
-    layer.on('ready', () => { ready = true; });
-    // Single tile errors after loading are harmless; a failed start means a bad key or no WebGL.
-    layer.on('error', () => { if (!ready) fail('The map could not be loaded. Use the list on this page.'); });
-    layer.addTo(map);
-    setTimeout(() => { if (!ready) fail('The map is taking too long to load. Use the list on this page.'); }, 20000);
-  } catch {
-    fail('The map could not be loaded. Use the list on this page.');
+  let toggle = null;
+  const setBase = (name) => {
+    styleName = name;
+    try { localStorage.setItem('pw_map_style', name); } catch { /* storage blocked: keep the choice for this page only */ }
+    try {
+      const next = plugin.maptilerLayer({ apiKey: config.key, style: STYLES[name][1], language: plugin.Language.ENGLISH });
+      next.on('ready', () => { ready = true; });
+      // Single tile errors after loading are harmless; a failed start means a bad key or no WebGL.
+      next.on('error', () => { if (!ready) fail(`The map could not be loaded. ${instead}`); });
+      if (layer) map.removeLayer(layer);
+      next.addTo(map);
+      layer = next;
+    } catch {
+      fail(`The map could not be loaded. ${instead}`);
+    }
+    toggle?.update();
+  };
+  const StyleToggle = L.Control.extend({
+    options: { position: 'topright' },
+    onAdd() {
+      const box = L.DomUtil.create('div', 'map-style-toggle');
+      box.setAttribute('role', 'group');
+      box.setAttribute('aria-label', 'Map style');
+      this.buttons = Object.entries(STYLES).map(([name, [label]]) => {
+        const b = L.DomUtil.create('button', '', box);
+        b.type = 'button';
+        b.textContent = label;
+        b.dataset.style = name;
+        L.DomEvent.on(b, 'click', (e) => { L.DomEvent.stop(e); if (name !== styleName) setBase(name); });
+        return b;
+      });
+      // Clicks on the toggle must not reach the map (the location picker places its pin on map clicks).
+      L.DomEvent.disableClickPropagation(box);
+      L.DomEvent.disableScrollPropagation(box);
+      this.update();
+      return box;
+    },
+    update() {
+      this.buttons?.forEach((b) => { const on = b.dataset.style === styleName; b.classList.toggle('is-on', on); b.setAttribute('aria-pressed', String(on)); });
+    },
+  });
+  setBase(styleName);
+  toggle = new StyleToggle().addTo(map);
+  setTimeout(() => { if (!ready) fail(`The map is taking too long to load. ${instead}`); }, 20000);
+  new ResizeObserver(() => map.invalidateSize()).observe(panel);
+
+  // Business form: the pin follows the latitude and longitude fields, and setting the pin fills them in.
+  if (picker) {
+    const lat = document.querySelector('[name=latitude]');
+    const lng = document.querySelector('[name=longitude]');
+    const fromFields = () => {
+      const a = Number.parseFloat(lat.value);
+      const b = Number.parseFloat(lng.value);
+      return Number.isFinite(a) && Number.isFinite(b) && Math.abs(a) <= 90 && Math.abs(b) <= 180 ? L.latLng(a, b) : null;
+    };
+    const start = fromFields();
+    const pin = L.marker(start || map.getCenter(), { draggable: true, title: 'Business location', opacity: start ? 1 : 0.55 }).addTo(map);
+    if (start) map.setView(start, 16);
+    const place = (point, zoom) => {
+      pin.setLatLng(point).setOpacity(1);
+      lat.value = point.lat.toFixed(7);
+      lng.value = point.lng.toFixed(7);
+      if (zoom) map.setView(point, Math.max(map.getZoom(), 16));
+    };
+    map.on('click', (e) => place(e.latlng));
+    pin.on('dragend', () => place(pin.getLatLng()));
+    [lat, lng].forEach((input) => input.addEventListener('change', () => {
+      const point = fromFields();
+      if (point) { pin.setLatLng(point).setOpacity(1); map.setView(point, 16); }
+    }));
+    document.addEventListener('parkwise:location', ({ detail }) => place(L.latLng(detail.lat, detail.lng), true));
+    return;
   }
 
   const pinIcon = (lot) => L.divIcon({ className: '', html: el('div', { className: `map-pin tone-${lot.tone}`, textContent: lot.available }).outerHTML, iconSize: [40, 28] });
   const popup = (lot) => el('div', { className: 'map-info' },
     el('b', { textContent: lot.name }), el('p', { textContent: lot.address }), el('p', { textContent: `${lot.state} · ${lot.vacancy}` }),
-    el('p', { textContent: `${lot.available} available · ${lot.occupied} occupied · ${lot.total} total` }), el('p', { textContent: lot.rate }),
+    el('p', { textContent: lot.vehicle ? `${lot.available} of ${lot.total} ${lot.vehicle.toLowerCase()} spaces free`
+      : `${lot.available} available · ${lot.occupied} occupied · ${lot.total} total` }), el('p', { textContent: lot.rate }),
     el('p', {}, el('a', { href: lot.url, textContent: 'View details' }), ' · ',
       el('a', { href: `https://www.google.com/maps/dir/?api=1&destination=${lot.lat},${lot.lng}`, target: '_blank', rel: 'noopener', textContent: 'Directions' })));
 
@@ -90,7 +166,9 @@
   document.addEventListener('parkwise:occupancy', ({ detail }) => markers.forEach(({ marker, lot }) => {
     const live = detail[lot.id];
     if (!live) return;
-    Object.assign(lot, live, { tone: live.state === 'Open' ? live.vacancyTone : live.stateTone });
+    // With a vehicle filter, pins show that type's spaces
+    const src = lot.vehicle ? { ...live, ...(live.types?.[lot.vehicle] || {}) } : live;
+    Object.assign(lot, src, { tone: live.state === 'Open' ? src.vacancyTone : live.stateTone });
     marker.setIcon(pinIcon(lot));
     if (marker.isPopupOpen()) marker.getPopup().update();
   }));
@@ -110,6 +188,5 @@
     const nearest = points().sort((a, b) => point.distanceTo(a) - point.distanceTo(b)).slice(0, 3);
     map.fitBounds(L.latLngBounds([point, ...nearest]), { padding: [48, 48], maxZoom: 16 });
   });
-  new ResizeObserver(() => map.invalidateSize()).observe(panel);
   askLocation();
 })();

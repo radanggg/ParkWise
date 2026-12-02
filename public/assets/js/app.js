@@ -120,6 +120,15 @@
     links.forEach((_, id) => { const s = document.getElementById(id); if (s) io.observe(s); });
   }
 
+  // Business form: a vehicle type's capacity and rates apply only when the type is accepted
+  $$('[data-rate-toggle]').forEach((box) => {
+    const card = box.closest('[data-rate-card]');
+    const fields = $('[data-rate-fields]', card);
+    const sync = () => { fields.disabled = !box.checked; card.classList.toggle('is-off', !box.checked); };
+    box.addEventListener('change', () => { sync(); if (box.checked) $('input', fields)?.focus(); });
+    sync();
+  });
+
   // Auto-submitting selects (guard business switch)
   $$('[data-autosubmit]').forEach((el) => el.addEventListener('change', () => el.form.submit()));
 
@@ -174,8 +183,10 @@
         if (!res.ok) return;
         const { lots } = await res.json();
         liveNodes.forEach((n) => {
-          const [id, field] = n.dataset.live.split(':');
-          const lot = lots[id];
+          // "5:available" is the whole business, "5:available@Motorcycle" one vehicle type
+          const [id, spec] = n.dataset.live.split(':');
+          const [field, type] = spec.split('@');
+          const lot = type ? lots[id]?.types?.[type] : lots[id];
           if (!lot) return;
           if (field === 'bar') { n.style.width = `${lot.pct}%`; n.className = `tone-${lot.vacancyTone}`; }
           else if (field === 'pct') n.textContent = `${lot.pct}%`;

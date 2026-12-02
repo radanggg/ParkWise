@@ -127,8 +127,16 @@ function user_review(int $lotId, int $userId): ?array {
     return db_one('SELECT * FROM reviews WHERE lot_id = ? AND user_id = ?', [$lotId, $userId]);
 }
 
-/** One review per customer per business. Submitting again updates it. */
-function save_review(array $lot, array $user, int $rating, string $comment): void {
+/** Optional review scores: key => label. Stored in reviews.rating_<key>. Higher is better for every category. */
+const REVIEW_CATEGORIES = ['rates' => 'Rates', 'security' => 'Security', 'space' => 'Space', 'flooding' => 'Flood Safety'];
+const REVIEW_CATEGORY_HINTS = ['rates' => 'Fair for the time parked', 'security' => 'Guards, CCTV and lighting', 'space' => 'Room to park and turn',
+    'flooding' => 'Stays dry in heavy rain'];
+
+/**
+ * One review per customer per business. Submitting again updates it.
+ * @param array $categories key => 1..5, or null when not rated
+ */
+function save_review(array $lot, array $user, int $rating, string $comment, array $categories = []): void {
     if ($reason = review_block_reason($lot, $user)) {
         throw new UserError($reason);
     }
@@ -138,10 +146,21 @@ function save_review(array $lot, array $user, int $rating, string $comment): voi
     if (mb_strlen($comment) < 5 || mb_strlen($comment) > 1000) {
         throw new UserError('Write a review of 5 to 1000 characters.');
     }
+    $scores = [];
+    foreach (REVIEW_CATEGORIES as $key => $label) {
+        $v = $categories[$key] ?? null;
+        if ($v !== null && ($v < 1 || $v > 5)) {
+            throw new UserError("Choose a $label score from 1 to 5.");
+        }
+        $scores[] = $v;
+    }
     $isNew = !user_review($lot['id'], (int)$user['id']);
-    db_run('INSERT INTO reviews (lot_id, user_id, reviewer_name, rating, comment) VALUES (?, ?, ?, ?, ?)
-            ON DUPLICATE KEY UPDATE rating = VALUES(rating), comment = VALUES(comment), reviewer_name = VALUES(reviewer_name), created_at = NOW()',
-        [$lot['id'], $user['id'], $user['full_name'], $rating, $comment]);
+    db_run('INSERT INTO reviews (lot_id, user_id, reviewer_name, rating, rating_rates, rating_security, rating_space, rating_flooding, comment)
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+            ON DUPLICATE KEY UPDATE rating = VALUES(rating), rating_rates = VALUES(rating_rates), rating_security = VALUES(rating_security),
+            rating_space = VALUES(rating_space), rating_flooding = VALUES(rating_flooding), comment = VALUES(comment),
+            reviewer_name = VALUES(reviewer_name), created_at = NOW()',
+        [$lot['id'], $user['id'], $user['full_name'], $rating, ...$scores, $comment]);
     log_activity('review', $isNew ? 'Review submitted' : 'Review updated', $lot['name'], "$rating/5", ['lot_id' => $lot['id']], $user);
     if ($isNew) {
         notify($lot['owner_id'], 'review', "New $rating-star review", "{$user['full_name']} reviewed {$lot['name']}.", url('owner/business', ['id' => $lot['id'], 'tab' => 'reviews']));

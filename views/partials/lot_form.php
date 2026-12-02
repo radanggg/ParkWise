@@ -7,6 +7,8 @@ $is24 = $isOld ? old('is_24h') === '1' : (bool)$v('is_24h', 1);
 $plain = static fn(mixed $n) => $n === '' || $n === null ? '' : (string)(float)$n;
 $time = static fn(?string $t) => $t ? substr($t, 0, 5) : '';
 $chosen = $isOld ? (array)old('amenities', []) : ($lot['amenities'] ?? []);
+// New businesses start with cars accepted; a failed submit keeps what the owner ticked.
+$accepted = $isOld ? (array)old('vehicles', []) : ($lot ? $lot['vehicles'] : ['Car']);
 ?>
 <fieldset class="form-section"><header><h3>Business Information</h3></header><div class="form-grid">
   <?= field('name', 'Business Name', $v('name'), ['required' => true, 'class' => 'full', 'attrs' => 'minlength="3" maxlength="150"']) ?>
@@ -18,21 +20,31 @@ $chosen = $isOld ? (array)old('amenities', []) : ($lot['amenities'] ?? []);
     <div class="amenity-checks"><?php foreach (amenities() as $code => $name): ?><label class="amenity-check"><input type="checkbox" name="amenities[]" value="<?= e($code) ?>" <?= in_array($code, $chosen, true) ? 'checked' : '' ?>><span><?= icon(amenity_icon($code), 18) ?><?= e($name) ?></span></label><?php endforeach; ?></div>
   </div>
 </fieldset>
-<fieldset class="form-section"><header><h3>Location</h3><p>Select a point on the map or enter the coordinates.</p></header><div class="form-grid">
+<fieldset class="form-section"><header><h3>Location</h3><p>Click the map or drag the pin to set the coordinates.</p></header><div class="form-grid">
   <?= field('address', 'Street Address', $v('address'), ['required' => true, 'attrs' => 'minlength="5" maxlength="255"']) ?>
   <?= field('area_id', 'Barangay', $v('area_id'), ['required' => true, 'options' => ['' => 'Select barangay'] + areas(), 'hint' => 'Zamboanga City']) ?>
   <?= field('latitude', 'Latitude', $v('latitude'), ['optional' => true, 'attrs' => 'inputmode="decimal" placeholder="6.9214000"']) ?>
   <?= field('longitude', 'Longitude', $v('longitude'), ['optional' => true, 'attrs' => 'inputmode="decimal" placeholder="122.0790000"']) ?>
   </div><div class="actions"><button type="button" class="btn btn-sm" data-locate><?= icon('nav', 16) ?>Use Current Location</button><span class="muted small" data-locate-note hidden role="status"></span></div>
-  <?= map_panel([], ['picker' => true, 'class' => 'map-short']) ?></fieldset>
-<fieldset class="form-section"><header><h3>Capacity and Rates</h3><p>Each started hour is billed. Rate changes apply to new entries only.</p></header><div class="form-grid form-grid-3">
-  <?= field('total_spaces', 'Total Capacity', $v('total_spaces'), ['type' => 'number', 'required' => true, 'attrs' => 'min="1" max="10000"']) ?>
-  <?= field('initial_fee', 'Initial Fee (₱)', $plain($v('initial_fee')), ['type' => 'number', 'required' => true, 'attrs' => 'min="0" max="999999.99" step="0.01"']) ?>
-  <?= field('initial_hours', 'Initial Hours', $v('initial_hours', 1), ['type' => 'number', 'required' => true, 'attrs' => 'min="1" max="24"']) ?>
-  <?= field('hourly_rate', 'Succeeding Hourly Rate (₱)', $plain($v('hourly_rate')), ['type' => 'number', 'required' => true, 'attrs' => 'min="0" max="999999.99" step="0.01"']) ?>
-  <?= field('grace_minutes', 'Grace Period (minutes)', $v('grace_minutes', 0), ['type' => 'number', 'attrs' => 'min="0" max="120"', 'hint' => 'Enter 0 for none.']) ?>
-  <?= field('daily_max', 'Daily Maximum (₱)', $plain($v('daily_max')), ['type' => 'number', 'optional' => true, 'attrs' => 'min="0" max="999999.99" step="0.01"', 'hint' => 'Leave empty for no limit.']) ?>
-</div></fieldset>
+  <?= partial('parking_map', ['mapData' => [], 'picker' => true, 'class' => 'map-short']) ?></fieldset>
+<fieldset class="form-section"><header><h3>Vehicles, Capacity and Rates</h3><p>Each vehicle type has its own spaces and rates. Each started hour is billed. Rate changes apply to new entries only.</p></header>
+  <?php if ($er = form_error('vehicles')): ?><p class="alert alert-red" role="alert"><?= e($er) ?></p><?php endif; ?>
+  <div class="rate-cards">
+  <?php foreach (VEHICLE_CLASSES as $type): $on = in_array($type, $accepted, true); $r = $lot['rates'][$type] ?? []; $p = "rates[$type]"; ?>
+    <div class="rate-card<?= $on ? '' : ' is-off' ?>" data-rate-card>
+      <label class="rate-card-head"><input type="checkbox" name="vehicles[]" value="<?= e($type) ?>" <?= $on ? 'checked' : '' ?> data-rate-toggle><span class="rate-card-icon"><?= icon(VEHICLE_ICONS[$type], 22) ?></span><span><b>Accept <?= e(strtolower(VEHICLE_PLURALS[$type])) ?></b><small><?= $type === 'Car' ? 'Cars, SUVs, vans and pickups' : 'Motorcycles and scooters' ?></small></span></label>
+      <fieldset class="form-grid form-grid-3 rate-fields" data-rate-fields <?= $on ? '' : 'disabled' ?>><legend class="sr-only"><?= e(VEHICLE_PLURALS[$type]) ?> capacity and rates</legend>
+        <?= field("{$p}[capacity]", 'Capacity', $r['capacity'] ?? '', ['type' => 'number', 'required' => true, 'attrs' => 'min="1" max="10000"']) ?>
+        <?= field("{$p}[initial_fee]", 'Initial Fee (₱)', $plain($r['initial_fee'] ?? ''), ['type' => 'number', 'required' => true, 'attrs' => 'min="0" max="999999.99" step="0.01"']) ?>
+        <?= field("{$p}[initial_hours]", 'Initial Hours', $r['initial_hours'] ?? 1, ['type' => 'number', 'required' => true, 'attrs' => 'min="1" max="24"']) ?>
+        <?= field("{$p}[hourly_rate]", 'Succeeding Hourly Rate (₱)', $plain($r['hourly_rate'] ?? ''), ['type' => 'number', 'required' => true, 'attrs' => 'min="0" max="999999.99" step="0.01"']) ?>
+        <?= field("{$p}[daily_max]", 'Daily Maximum (₱)', $plain($r['daily_max'] ?? ''), ['type' => 'number', 'optional' => true, 'attrs' => 'min="0" max="999999.99" step="0.01"', 'hint' => 'Leave empty for no limit.']) ?>
+      </fieldset>
+    </div>
+  <?php endforeach; ?>
+  </div>
+  <div class="form-grid"><?= field('grace_minutes', 'Grace Period (minutes)', $v('grace_minutes', 0), ['type' => 'number', 'attrs' => 'min="0" max="120"', 'hint' => 'Free when leaving within this time. Applies to all vehicles. Enter 0 for none.']) ?></div>
+</fieldset>
 <fieldset class="form-section"><header><h3>Operating Hours</h3></header>
   <div class="field <?= form_error('open_days') ? 'has-error' : '' ?>"><span class="legend">Operating Days</span><div class="checks"><?php foreach (WEEK_DAYS as $d): ?><label class="check"><input type="checkbox" name="open_days[]" value="<?= $d ?>" <?= in_array($d, $days, true) ? 'checked' : '' ?>><?= $d ?></label><?php endforeach; ?></div><?php if ($er = form_error('open_days')): ?><p class="field-error"><?= e($er) ?></p><?php endif; ?></div>
   <label class="check"><input type="checkbox" name="is_24h" value="1" data-toggle-target="hoursFields" <?= $is24 ? 'checked' : '' ?>>Open 24 Hours</label>

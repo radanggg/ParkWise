@@ -16,7 +16,7 @@
     <?php if ($lot['verified'] || $lot['amenities']): ?><div class="biz-tags"><?= verified_badge($lot) ?><?= amenity_icons($lot) ?></div><?php endif; ?>
     <?= occupancy($lot) ?>
     <div class="biz-foot">
-      <span class="biz-price"><?= e(rate_short($lot)) ?></span>
+      <?= vehicle_prices($lot) ?>
       <span class="actions">
         <?php if (!empty($onMap) && $lot['has_location'] && config('maptiler_key') !== ''): ?><button type="button" class="btn btn-light btn-sm" data-show-on-map="<?= $lot['id'] ?>"><?= icon('map', 15) ?>Map</button><?php endif; ?>
         <a class="btn btn-primary btn-sm" href="<?= e(url('lot', ['id' => $lot['id']])) ?>">View Details</a>

@@ -77,6 +77,5 @@ return [
     'admin/business/decide' => ['POST', 'superadmin', 'admin_business_decide'],
     'admin/reports' => ['GET', 'superadmin', 'admin_reports'],
     'admin/report/resolve' => ['POST', 'superadmin', 'admin_report_resolve'],
-    'admin/map' => ['GET', 'superadmin', 'admin_map'],
     'admin/monitoring' => ['GET', 'superadmin', 'admin_monitoring'],
 ];

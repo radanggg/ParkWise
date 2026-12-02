@@ -19,13 +19,15 @@ function owner_businesses(): void {
             default => true,
         };
     }));
-    send_security_headers('google');
-    render('owner/businesses', ['title' => 'My Parking Businesses', 'lots' => $filtered, 'allCount' => $all, 'totals' => owner_totals(uid()),
+    send_security_headers('maptiler');
+    render('owner/businesses', maptiler_assets() + ['title' => 'My Parking Businesses', 'lots' => $filtered, 'allCount' => $all, 'totals' => owner_totals(uid()),
         'mapData' => array_map(static fn($l) => lot_map_data($l, 'owner/business'), $filtered)]);
 }
 
-const OWNER_TABS = ['overview' => 'Overview', 'transactions' => 'Transactions', 'history' => 'Activity History', 'revenue' => 'Revenue',
+const OWNER_TABS = ['overview' => 'Overview', 'transactions' => 'Transactions', 'reports' => 'Reports',
     'guards' => 'Guards', 'reviews' => 'Reviews', 'settings' => 'Settings'];
+/** Former tabs, now part of Reports. Old links keep working. */
+const OWNER_TAB_ALIASES = ['history' => 'reports', 'revenue' => 'reports'];
 
 /** A validated date range from the query string, at most 366 days. */
 function date_range(int $defaultDays): array {
@@ -42,7 +44,8 @@ function date_range(int $defaultDays): array {
 
 function owner_business(): void {
     $lot = owned_lot(query_int('id'), uid());
-    $tab = isset(OWNER_TABS[query('tab')]) ? query('tab') : 'overview';
+    $tab = OWNER_TAB_ALIASES[query('tab')] ?? query('tab');
+    $tab = isset(OWNER_TABS[$tab]) ? $tab : 'overview';
     $data = ['title' => $lot['name'], 'lot' => $lot, 'tab' => $tab];
     switch ($tab) {
         case 'overview':
@@ -54,21 +57,16 @@ function owner_business(): void {
             [$from, $params, $order] = session_filters($lot['id']);
             $data['list'] = paginate('SELECT s.*', $from, $params, $order);
             break;
-        case 'history':
-            [$from, $to] = date_range(7);
-            $days = daily_activity($lot['id'], $from, $to);
-            $data += ['from' => $from, 'to' => $to, 'days' => $days,
-                'logs' => paginate('SELECT *', "FROM activity_logs WHERE lot_id = ? AND category IN ('parking','guard','business') AND created_at >= ? AND created_at < ? + INTERVAL 1 DAY",
-                    [$lot['id'], $from, $to], 'id DESC', 25),
-                'avgSecs' => (float)db_value("SELECT AVG(TIMESTAMPDIFF(SECOND, time_in, time_out)) FROM parking_sessions WHERE lot_id = ? AND status = 'Completed' AND time_out >= ? AND time_out < ? + INTERVAL 1 DAY", [$lot['id'], $from, $to]),
-                'peak' => db_one("SELECT HOUR(time_in) h, COUNT(*) n FROM parking_sessions WHERE lot_id = ? AND status <> 'Voided' AND time_in >= ? AND time_in < ? + INTERVAL 1 DAY GROUP BY h ORDER BY n DESC, h LIMIT 1", [$lot['id'], $from, $to])];
-            break;
-        case 'revenue':
+        case 'reports':
             [$from, $to] = date_range(14);
             $data += ['from' => $from, 'to' => $to, 'days' => daily_activity($lot['id'], $from, $to),
+                'types' => type_breakdown($lot['id'], $from, $to),
+                'avgSecs' => (float)db_value("SELECT AVG(TIMESTAMPDIFF(SECOND, time_in, time_out)) FROM parking_sessions WHERE lot_id = ? AND status = 'Completed' AND time_out >= ? AND time_out < ? + INTERVAL 1 DAY", [$lot['id'], $from, $to]),
+                'peak' => db_one("SELECT HOUR(time_in) h, COUNT(*) n FROM parking_sessions WHERE lot_id = ? AND status <> 'Voided' AND time_in >= ? AND time_in < ? + INTERVAL 1 DAY GROUP BY h ORDER BY n DESC, h LIMIT 1", [$lot['id'], $from, $to]),
                 'months' => db_all("SELECT DATE_FORMAT(time_out, '%Y-%m') m, COUNT(*) n, SUM(total_amount) fees, SUM(IF(is_paid, total_amount, 0)) paid FROM parking_sessions
                     WHERE lot_id = ? AND status = 'Completed' AND time_out >= DATE_FORMAT(CURDATE(), '%Y-%m-01') - INTERVAL 11 MONTH GROUP BY m ORDER BY m DESC", [$lot['id']]),
-                'today' => lot_today($lot['id'])];
+                'logs' => paginate('SELECT *', "FROM activity_logs WHERE lot_id = ? AND category IN ('parking','guard','business') AND created_at >= ? AND created_at < ? + INTERVAL 1 DAY",
+                    [$lot['id'], $from, $to], 'id DESC', 25)];
             break;
         case 'guards':
             $data['guards'] = lot_guards($lot['id']);
@@ -80,13 +78,17 @@ function owner_business(): void {
             $data['images'] = lot_images($lot['id']);
             break;
     }
-    send_security_headers('google');
+    // Only the overview (map) and settings (location picker) tabs show a map.
+    if (in_array($tab, ['overview', 'settings'], true)) {
+        send_security_headers('maptiler');
+        $data += maptiler_assets();
+    }
     render('owner/business', $data);
 }
 
 function owner_business_new(): void {
-    send_security_headers('google');
-    render('owner/business_new', ['title' => 'Add Parking Business']);
+    send_security_headers('maptiler');
+    render('owner/business_new', maptiler_assets() + ['title' => 'Add Parking Business']);
 }
 
 function owner_business_create(): void {
@@ -122,7 +124,7 @@ function owner_business_update(): void {
         try {
             update_lot($lot['id'], $d);
         } catch (UserError $ex) {
-            $errors['total_spaces'] = $ex->getMessage();
+            $errors['vehicles'] = $ex->getMessage();
         }
     }
     if ($errors) {
@@ -240,11 +242,11 @@ function owner_export(): void {
     header('Content-Disposition: attachment; filename="parkwise-' . $lot['id'] . '-transactions.csv"');
     $out = fopen('php://output', 'w');
     fwrite($out, "\xEF\xBB\xBF");
-    fputcsv($out, ['Plate', 'Time in', 'Time out', 'Billed hours', 'Recorded fee', 'Status', 'Payment confirmed', 'Receipt', 'Entry guard', 'Exit guard'], ',', '"', '');
+    fputcsv($out, ['Plate', 'Vehicle type', 'Time in', 'Time out', 'Billed hours', 'Recorded fee', 'Status', 'Payment confirmed', 'Receipt', 'Entry guard', 'Exit guard'], ',', '"', '');
     // A leading formula character would be executed by spreadsheet programs.
     $safe = static fn(mixed $v): string => preg_match('/^[=+\-@\t\r]/', (string)$v) ? "'" . $v : (string)$v;
     foreach (db_run("SELECT s.* $from ORDER BY $order LIMIT 20000", $params) as $s) {
-        fputcsv($out, array_map($safe, [$s['plate_number'], $s['time_in'], $s['time_out'], $s['hours'], $s['total_amount'], $s['status'],
+        fputcsv($out, array_map($safe, [$s['plate_number'], $s['vehicle_type'], $s['time_in'], $s['time_out'], $s['hours'], $s['total_amount'], $s['status'],
             $s['is_paid'] ? 'Yes' : 'No', $s['receipt_no'], $s['recorded_by'], $s['recorded_out_by']]), ',', '"', '');
     }
     exit;

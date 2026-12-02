@@ -5,7 +5,7 @@
   <tbody>
   <?php foreach ($list['rows'] as $s): ?>
     <tr>
-      <td data-label="Plate"><span class="plate"><?= e($s['plate_number']) ?></span></td>
+      <td data-label="Plate"><span><span class="plate"><?= e($s['plate_number']) ?></span><small class="vehicle-tag"><?= icon(VEHICLE_ICONS[$s['vehicle_type']] ?? 'car', 14) ?><?= e($s['vehicle_type']) ?></small></span></td>
       <?php if ($mode === 'customer'): ?><td data-label="Business"><a href="<?= e(url('lot', ['id' => $s['lot_id']])) ?>"><?= e($s['lot_name']) ?></a></td><?php endif; ?>
       <td data-label="Time in" class="nowrap"><?= e(when($s['time_in'])) ?></td>
       <td data-label="Time out" class="nowrap"><?= e(when($s['time_out'])) ?></td>

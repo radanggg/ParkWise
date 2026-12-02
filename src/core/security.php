@@ -20,7 +20,7 @@ function start_secure_session(): void {
     session_start();
 }
 
-/** Must run before output. $maps ('google' or 'maptiler') adds what that map service needs. */
+/** Must run before output. $maps = 'maptiler' adds what the MapTiler map needs. */
 function send_security_headers(string $maps = ''): void {
     $script = "'self'";
     $style = "'self' 'unsafe-inline' https://fonts.googleapis.com";
@@ -31,10 +31,6 @@ function send_security_headers(string $maps = ''): void {
         $style .= ' https://unpkg.com/leaflet@1.9.4/ https://cdn.maptiler.com';
         $connect .= ' data: blob: https://api.maptiler.com https://cdn.maptiler.com';
         $extra = '; worker-src blob:; child-src blob:';
-    } elseif ($maps === 'google') {
-        $script .= " 'unsafe-eval' blob: https://*.googleapis.com https://*.gstatic.com";
-        $connect .= ' data: blob: https://*.googleapis.com https://*.gstatic.com https://*.google.com';
-        $extra = '; frame-src https://*.google.com; worker-src blob:';
     }
     header("Content-Security-Policy: default-src 'self'; script-src $script; style-src $style; "
         . "font-src 'self' https://fonts.gstatic.com; img-src 'self' data: blob: https:; connect-src $connect; "

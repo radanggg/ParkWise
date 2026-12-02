@@ -1,6 +1,10 @@
 <?php
-/** Compact result row for Find Parking. @var array $lot, bool $fav, bool $showFav */
-$tone = $lot['state'] === 'Open' ? $lot['vacancy_tone'] : $lot['state_tone'];
+/** Compact result row for Find Parking. @var array $lot, bool $fav, bool $showFav, ?string $vehicle figures for one vehicle type */
+$vehicle = $vehicle ?? null;
+$fig = $vehicle !== null ? $lot['rates'][$vehicle] : null;
+$suffix = $vehicle !== null ? "@$vehicle" : '';
+$free = $fig ? $fig['available'] : $lot['available'];
+$tone = $lot['state'] === 'Open' ? ($fig ? $fig['vacancy_tone'] : $lot['vacancy_tone']) : $lot['state_tone'];
 $href = url('lot', ['id' => $lot['id']]);
 ?>
 <article class="lot-row" data-lot-card="<?= $lot['id'] ?>" data-lat="<?= e($lot['latitude']) ?>" data-lng="<?= e($lot['longitude']) ?>">
@@ -17,9 +21,13 @@ $href = url('lot', ['id' => $lot['id']]);
     <?= amenity_icons($lot) ?>
   </div>
   <div class="lot-row-side">
-    <div class="lot-free tone-<?= e($tone) ?>"><b <?= live($lot, 'available') ?>><?= $lot['available'] ?></b><small>of <span <?= live($lot, 'total') ?>><?= $lot['total_spaces'] ?></span> free</small></div>
-    <div class="meter" role="img" aria-label="<?= $lot['pct'] ?>% occupied"><i class="tone-<?= e($lot['vacancy_tone']) ?>" <?= live($lot, 'bar') ?> style="width:<?= $lot['pct'] ?>%"></i></div>
-    <span class="biz-price"><?= e(rate_short($lot)) ?></span>
+    <div class="lot-free tone-<?= e($tone) ?>">
+      <b <?= live($lot, 'available' . $suffix) ?>><?= $free ?></b>
+      <?php if ($fig || count($lot['rates']) < 2): ?><small>of <span <?= live($lot, 'total' . $suffix) ?>><?= $fig ? $fig['capacity'] : $lot['total_spaces'] ?></span> <?= $fig ? e(strtolower($vehicle)) . ' spaces ' : '' ?>free</small>
+      <?php else: ?><small class="free-split"><?php foreach ($lot['rates'] as $t => $r): ?><span><?= icon(VEHICLE_ICONS[$t], 13) ?><b <?= live($lot, "available@$t") ?>><?= $r['available'] ?></b> <?= e(strtolower($t)) ?></span><?php endforeach; ?></small><?php endif; ?>
+    </div>
+    <div class="meter" role="img" aria-label="<?= $fig ? $fig['pct'] : $lot['pct'] ?>% occupied"><i class="tone-<?= e($fig ? $fig['vacancy_tone'] : $lot['vacancy_tone']) ?>" <?= live($lot, 'bar' . $suffix) ?> style="width:<?= $fig ? $fig['pct'] : $lot['pct'] ?>%"></i></div>
+    <?= vehicle_prices($lot, $vehicle) ?>
     <div class="lot-row-actions">
       <?php if ($lot['has_location'] && config('maptiler_key') !== ''): ?><button type="button" class="btn btn-light btn-sm btn-icon" data-show-on-map="<?= $lot['id'] ?>" title="Show on map"><?= icon('map', 16) ?><span class="sr-only">Show on map</span></button><?php endif; ?>
       <a class="btn btn-primary btn-sm" href="<?= e($href) ?>">View Details</a>

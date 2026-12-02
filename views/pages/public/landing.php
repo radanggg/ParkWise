@@ -20,9 +20,26 @@
   <div class="quick-amenities" aria-label="Find parking with">
     <span class="muted small">Popular filters:</span>
     <a class="filter-chip-link" href="<?= e(url('find', ['open' => 1])) ?>"><?= icon('clock', 15) ?>Open Now</a>
-    <?php foreach (['covered', 'cctv', 'security', 'motorcycle', 'pwd'] as $code): ?><a class="filter-chip-link" href="<?= e(url('find', ['amenity' => [$code]])) ?>"><?= icon(amenity_icon($code), 15) ?><?= e(amenities()[$code]) ?></a><?php endforeach; ?>
+    <a class="filter-chip-link" href="<?= e(url('find', ['vehicle' => 'Motorcycle'])) ?>"><?= icon('moto', 15) ?>Motorcycles</a>
+    <?php foreach (['covered', 'cctv', 'security', 'pwd'] as $code): ?><a class="filter-chip-link" href="<?= e(url('find', ['amenity' => [$code]])) ?>"><?= icon(amenity_icon($code), 15) ?><?= e(amenities()[$code]) ?></a><?php endforeach; ?>
   </div>
 </section>
+
+<?php if ($lotCount): ?>
+<section class="wrap vehicles-band" aria-labelledby="vehiclesTitle">
+  <div class="section-heading"><div><p class="eyebrow">What are you parking?</p><h2 id="vehiclesTitle">Spaces for cars and motorcycles.</h2></div><p>Each business sets separate spaces and rates for each vehicle type.</p></div>
+  <div class="vehicle-cards">
+    <?php foreach ($vehicles as $type => $v): ?>
+    <a class="vehicle-card" href="<?= e(url('find', ['vehicle' => $type])) ?>">
+      <span class="vehicle-card-icon"><?= icon(VEHICLE_ICONS[$type], 30) ?></span>
+      <span class="vehicle-card-main"><b><?= e(VEHICLE_PLURALS[$type]) ?></b><small><?= $v['lots'] ?> parking <?= $v['lots'] === 1 ? 'business' : 'businesses' ?></small></span>
+      <span class="vehicle-card-facts"><span><b><?= $v['free'] ?></b> spaces free now</span><?php if ($v['from'] !== null): ?><span>From <b><?= e(money($v['from'])) ?></b></span><?php endif; ?></span>
+      <span class="vehicle-card-cta">Find parking<?= icon('chevron', 16) ?></span>
+    </a>
+    <?php endforeach; ?>
+  </div>
+</section>
+<?php endif; ?>
 
 <?php if ($areas): ?>
 <section class="wrap areas-band" aria-labelledby="areasTitle">

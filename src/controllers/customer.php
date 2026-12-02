@@ -119,7 +119,11 @@ function customer_reviews(): void {
 function customer_review_save(): void {
     $lot = find_public_lot((int)input('lot_id')) ?? throw new HttpError(404, 'This parking business is not available.');
     try {
-        save_review($lot, current_user(), (int)input('rating'), input('comment'));
+        $categories = [];
+        foreach (REVIEW_CATEGORIES as $key => $_) {
+            $categories[$key] = input("rating_$key") === '' ? null : (int)input("rating_$key");
+        }
+        save_review($lot, current_user(), (int)input('rating'), input('comment'), $categories);
     } catch (UserError $ex) {
         back_with_errors(['review' => $ex->getMessage()], 'lot', ['id' => $lot['id']]);
     }

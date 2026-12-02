@@ -16,7 +16,7 @@ $reportOpen = form_error('topic') || form_error('details');
     <ul class="lot-hero-facts">
       <li><?= icon('star', 15) ?><?= rating($lot['rating'], $lot['review_count']) ?></li>
       <li><?= icon('clock', 15) ?><?= e(hours_label($lot)) ?></li>
-      <li><?= icon('money', 15) ?><b><?= e(rate_short($lot)) ?></b></li>
+      <?php if ($lot['vehicles']): ?><li><?= icon(VEHICLE_ICONS[$lot['vehicles'][0]], 15) ?><b><?= e(implode(' · ', array_map(static fn($t) => VEHICLE_PLURALS[$t], $lot['vehicles']))) ?></b></li><?php endif; ?>
     </ul>
   </div>
   <div class="actions">
@@ -41,12 +41,12 @@ $reportOpen = form_error('topic') || form_error('details');
         <?php if ($lot['description']): ?><p class="lot-description"><?= nl2br(e($lot['description'])) ?></p><?php endif; ?>
         <dl class="glance">
           <div><dt>Type</dt><dd><?= e($lot['lot_type']) ?></dd></div>
-          <div><dt>Rate</dt><dd><?= e(rate_short($lot)) ?></dd></div>
+          <div><dt>Vehicles</dt><dd><?= $lot['vehicles'] ? e(implode(', ', array_map(static fn($t) => VEHICLE_PLURALS[$t], $lot['vehicles']))) : '<span class="muted">Not set</span>' ?></dd></div>
+          <div><dt>Rate</dt><dd><?= vehicle_prices($lot) ?></dd></div>
           <div><dt>Hours</dt><dd><?= e(hours_label($lot)) ?></dd></div>
-          <div><dt>Capacity</dt><dd><?= $lot['total_spaces'] ?> vehicles</dd></div>
+          <div><dt>Capacity</dt><dd><?= e(implode(' · ', array_map(static fn($t, $r) => vehicle_count($r['capacity'], $t), array_keys($lot['rates']), $lot['rates']))) ?></dd></div>
           <div><dt>Security</dt><dd><?= $security ? e(implode(', ', $security)) : '<span class="muted">Not listed</span>' ?></dd></div>
           <div><dt>Covered</dt><dd><?= $has('covered') ? 'Yes' : 'No' ?></dd></div>
-          <div><dt>Motorcycles</dt><dd><?= $has('motorcycle') ? 'Dedicated parking' : 'Not listed' ?></dd></div>
           <div><dt>Barangay</dt><dd><?= e($lot['area']) ?></dd></div>
           <div><dt>Contact</dt><dd><?= $phone ?></dd></div>
           <div><dt>Managed by</dt><dd><?= e($lot['owner_name']) ?></dd></div>
@@ -58,7 +58,8 @@ $reportOpen = form_error('topic') || form_error('details');
     <section class="panel lot-section" id="rates">
       <div class="panel-head"><h2>Rates</h2></div>
       <div class="panel-body">
-        <ul class="rate-list"><?php foreach (rate_rules($lot) as $r): ?><li><?= icon('check', 16) ?><span><?= e($r) ?></span></li><?php endforeach; ?></ul>
+        <?php if (!$lot['rates']): ?><p class="muted">Rates not set.</p><?php endif; ?>
+        <div class="rate-groups"><?php foreach ($lot['rates'] as $t => $rate): ?><div class="rate-group"><h3><?= icon(VEHICLE_ICONS[$t], 18) ?><?= e(VEHICLE_PLURALS[$t]) ?><span class="muted small"><?= $rate['capacity'] ?> spaces</span></h3><ul class="rate-list"><?php foreach (rate_rules($rate) as $rule): ?><li><?= icon('check', 16) ?><span><?= e($rule) ?></span></li><?php endforeach; ?></ul></div><?php endforeach; ?></div>
         <p class="note"><?= icon('info', 16) ?>The rate at entry applies to the whole visit. Rates may change; confirm with the guard at the entrance.</p>
       </div>
     </section>
@@ -97,7 +98,10 @@ $reportOpen = form_error('topic') || form_error('details');
       <?php if ($summary['count']): ?><div class="panel-body">
         <div class="review-summary">
           <div class="review-score"><b><?= $summary['average'] !== null ? number_format($summary['average'], 1) : '–' ?></b><?= stars((int)round($summary['average'] ?? 0)) ?><small><?= $summary['count'] ?> <?= $summary['count'] === 1 ? 'review' : 'reviews' ?></small></div>
+          <div class="review-breakdown">
           <ul class="review-bars"><?php foreach ($summary['stars'] as $n => $c): ?><li><span><?= $n ?> ★</span><span class="meter"><i style="width:<?= $summary['count'] ? round($c / $summary['count'] * 100) : 0 ?>%"></i></span><span><?= $c ?></span></li><?php endforeach; ?></ul>
+          <?php if (array_filter(array_column($summary['categories'], 'count'))): ?><dl class="category-scores"><?php foreach ($summary['categories'] as $key => $c): ?><div><dt><?= e($c['label']) ?></dt><dd><?php if ($c['average'] !== null): ?><b><?= number_format($c['average'], 1) ?></b><span class="meter"><i style="width:<?= round($c['average'] / 5 * 100) ?>%"></i></span><?php else: ?><span class="muted small">Not rated</span><?php endif; ?></dd></div><?php endforeach; ?></dl><?php endif; ?>
+          </div>
         </div>
       </div><?php endif; ?>
       <?= partial('reviews', ['reviews' => $reviews]) ?>
@@ -106,7 +110,10 @@ $reportOpen = form_error('topic') || form_error('details');
         <form class="form" method="post" action="<?= e(url('customer/review')) ?>"><?= csrf_field() ?><input type="hidden" name="lot_id" value="<?= $lot['id'] ?>">
           <h3><?= $myReview ? 'Update Your Review' : 'Write a Review' ?></h3>
           <?php if ($err = form_error('review')): ?><p class="field-error" role="alert"><?= e($err) ?></p><?php endif; ?>
-          <?= star_input('rating', (int)old('rating', $myReview['rating'] ?? 0)) ?>
+          <div class="field"><span class="legend">Overall <span class="req" aria-hidden="true">*</span></span><?= star_input('rating', (int)old('rating', $myReview['rating'] ?? 0), 'Overall rating') ?></div>
+          <div class="field"><span class="legend">Scores <span class="opt">Optional</span></span>
+            <div class="category-inputs"><?php foreach (REVIEW_CATEGORIES as $key => $label): ?><div class="category-input"><span><b><?= e($label) ?></b><small><?= e(REVIEW_CATEGORY_HINTS[$key]) ?></small></span><?= star_input("rating_$key", (int)old("rating_$key", $myReview["rating_$key"] ?? 0), "$label score", 20, false) ?></div><?php endforeach; ?></div>
+          </div>
           <?= field('comment', 'Review', $myReview['comment'] ?? '', ['type' => 'textarea', 'rows' => 3, 'required' => true, 'attrs' => 'minlength="5" maxlength="1000" placeholder="Rates, security, space, ease of entry"']) ?>
           <div><button class="btn btn-primary"><?= $myReview ? 'Update Review' : 'Submit Review' ?></button></div>
         </form><?php endif; ?>
@@ -118,7 +125,7 @@ $reportOpen = form_error('topic') || form_error('details');
     <section class="panel"><div class="panel-head"><h2>Availability</h2><?= state_badge($lot) ?></div><div class="panel-body"><?= occupancy($lot, true) ?></div></section>
     <section class="panel aside-card">
       <div class="panel-body">
-        <p class="aside-price"><small>Rate</small><b><?= e(rate_short($lot)) ?></b></p>
+        <div class="aside-price"><small>Rates</small><?= vehicle_prices($lot) ?></div>
         <a class="btn btn-primary btn-block" target="_blank" rel="noopener" href="<?= e(directions_url($lot)) ?>"><?= icon('nav') ?>Get Directions</a>
         <?php if ($lot['contact_phone']): ?><a class="btn btn-block" href="tel:<?= e(preg_replace('/[^+\d]/', '', $lot['contact_phone'])) ?>"><?= icon('phone') ?>Call <?= e($lot['contact_phone']) ?></a><?php endif; ?>
       </div>

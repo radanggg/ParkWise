@@ -1,8 +1,9 @@
 <?php $counts = array_count_values(array_column($lots, 'approval_status')); ?>
-<?= page_header('Business Management', '', '<a class="btn btn-light" href="' . e(url('admin/map')) . '">' . icon('map') . 'Platform Map</a>') ?>
+<?= page_header('Business Management', count($lots) . ' ' . (count($lots) === 1 ? 'business' : 'businesses')) ?>
 <nav class="tabs" aria-label="Approval status"><?php foreach (['' => 'All', 'Pending' => 'Pending', 'Approved' => 'Approved', 'Rejected' => 'Rejected', 'Suspended' => 'Suspended'] as $k => $l): ?><a href="<?= e(url('admin/businesses', ['status' => $k, 'q' => query('q')])) ?>" <?= query('status') === $k ? 'class="active" aria-current="page"' : '' ?>><?= $l ?><?php if ($k !== '' && query('status') === '' && !empty($counts[$k])): ?> <span class="tab-count"><?= $counts[$k] ?></span><?php endif; ?></a><?php endforeach; ?></nav>
 <section class="panel"><form class="filters" method="get" action="index.php"><input type="hidden" name="r" value="admin/businesses"><input type="hidden" name="status" value="<?= e(query('status')) ?>"><div class="field grow"><label for="q">Business, Address or Owner</label><input id="q" name="q" value="<?= e(query('q')) ?>"></div><div class="filter-actions"><button class="btn btn-primary">Search</button><a class="btn" href="<?= e(url('admin/businesses')) ?>">Clear</a></div></form></section>
 <?php if (!$lots): ?><section class="panel"><?= empty_state('No results', 'Adjust the filters and try again.') ?></section><?php else: ?>
+<?= partial('parking_map', ['mapData' => $mapData, 'class' => 'map-short']) ?>
 <div class="card-grid">
   <?php foreach ($lots as $l): ?>
     <article class="biz-card">
@@ -15,7 +16,7 @@
           <li><?= icon('clock', 15) ?><span>Registered <?= e(when($l['created_at'], 'M j, Y')) ?></span></li>
         </ul>
         <?= occupancy($l) ?>
-        <div class="biz-foot"><span class="biz-price"><?= e(rate_short($l)) ?></span><a class="btn btn-<?= $l['approval_status'] === 'Pending' ? 'primary' : 'light' ?> btn-sm" href="<?= e(url('admin/business', ['id' => $l['id']])) ?>"><?= $l['approval_status'] === 'Pending' ? 'Review' : 'View' ?></a></div>
+        <div class="biz-foot"><span class="biz-price"><?= e(lot_rate_label($l)) ?></span><a class="btn btn-<?= $l['approval_status'] === 'Pending' ? 'primary' : 'light' ?> btn-sm" href="<?= e(url('admin/business', ['id' => $l['id']])) ?>"><?= $l['approval_status'] === 'Pending' ? 'Review' : 'View' ?></a></div>
       </div>
     </article>
   <?php endforeach; ?>

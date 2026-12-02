@@ -602,3 +602,72 @@ body.public { display: flex; flex-direction: column; min-height: 100vh; backgrou
   .review-summary { grid-template-columns: minmax(0, 1fr); } .review-score { border-right: 0; border-bottom: 1px solid var(--line); padding: 0 0 14px; }
   .report-resolve { flex-basis: 100%; flex-wrap: wrap; } .report-resolve .btn { flex: 1; }
 }
+
+/* ---- Vehicle types: per-type figures, prices and forms ---- */
+.find-controls { grid-template-columns: minmax(220px, 1fr) repeat(4, minmax(140px, auto)) auto; }
+.vehicle-prices { display: grid; gap: 2px; justify-items: inherit; }
+.vehicle-prices .biz-price { display: inline-flex; align-items: center; gap: 6px; } .vehicle-prices .biz-price .icon { flex: none; color: #7d93ad; }
+.vehicle-tag { display: inline-flex; align-items: center; gap: 5px; } .vehicle-tag .icon { color: #8c9bae; }
+td small.vehicle-tag { display: flex; margin-top: 3px; color: var(--muted); font-size: .78rem; }
+.free-split { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 2px 10px; } .free-split > span { display: inline-flex; align-items: center; gap: 3px; } .free-split b { color: var(--ink); }
+.type-split { display: grid; gap: 6px; margin-top: 14px; padding-top: 12px; border-top: 1px dashed var(--line); }
+.type-split li { display: grid; grid-template-columns: auto 1fr auto auto; align-items: center; gap: 8px; color: var(--text); font-size: .88rem; }
+.type-split .icon { color: var(--blue); } .type-split b { color: var(--ink); font: 800 1.05rem var(--display); font-variant-numeric: tabular-nums; } .type-split small { color: var(--muted); }
+.rate-summary { display: grid; gap: 2px; margin-bottom: 10px; } .rate-summary:last-child { margin-bottom: 0; }
+.rate-summary b { display: inline-flex; align-items: center; gap: 6px; color: var(--ink); } .rate-summary span { color: var(--text); font-size: .88rem; }
+.rate-groups { display: grid; gap: 18px; grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); }
+.rate-group h3 { display: flex; align-items: center; gap: 8px; margin-bottom: 10px; font-size: 1rem; } .rate-group h3 .icon { color: var(--blue); } .rate-group h3 .muted { margin-left: auto; font-family: var(--sans); font-weight: 600; }
+.aside-price { display: grid; gap: 4px; } .aside-price .vehicle-prices .biz-price { font-size: 1.08rem; }
+.rate-cards { display: grid; gap: 14px; }
+.rate-card { border: 1px solid var(--blue-line); border-radius: 14px; background: #fbfdff; overflow: hidden; transition: background .15s, border-color .15s; }
+.rate-card.is-off { border-color: var(--line); background: #fff; }
+.rate-card-head { display: flex; align-items: center; gap: 12px; padding: 14px 16px; cursor: pointer; }
+.rate-card-head input { width: 20px; height: 20px; flex: none; accent-color: var(--blue); }
+.rate-card-icon { width: 40px; height: 40px; flex: none; display: grid; place-items: center; border-radius: 11px; background: var(--blue-soft); color: var(--blue); }
+.rate-card.is-off .rate-card-icon { background: var(--grey-soft); color: #8c9bae; }
+.rate-card-head b { display: block; color: var(--ink); } .rate-card-head small { color: var(--muted); font-size: .82rem; }
+.rate-fields { margin: 0; padding: 4px 16px 16px; border: 0; min-width: 0; }
+.rate-fields[disabled] { display: none; }
+.vehicle-pick { display: grid; gap: 6px; margin: 0 0 4px; padding: 0; border: 0; min-width: 0; }
+.vehicle-pick legend { float: left; width: 100%; margin-bottom: 6px; padding: 0; color: var(--ink); font-weight: 700; }
+.vehicle-pick .segmented span { flex-wrap: wrap; min-height: 54px; font-size: .95rem; } .vehicle-pick .segmented small { width: 100%; color: var(--muted); font-size: .75rem; font-weight: 600; text-align: center; }
+.vehicle-pick .segmented input:disabled + span { opacity: .45; cursor: not-allowed; }
+
+/* ---- Landing: what are you parking? ---- */
+.vehicles-band { padding: 46px 0 0; }
+.vehicle-cards { display: grid; gap: 18px; grid-template-columns: repeat(auto-fit, minmax(280px, 1fr)); }
+.vehicle-card { display: grid; grid-template-columns: auto 1fr; gap: 14px 16px; align-items: center; padding: 22px; background: #fff; border: 1px solid var(--line); border-radius: 18px; box-shadow: var(--shadow-sm); color: var(--ink); transition: transform .2s var(--ease), box-shadow .2s, border-color .2s; }
+.vehicle-card:hover { transform: translateY(-3px); border-color: var(--blue-line); box-shadow: var(--shadow); text-decoration: none; }
+.vehicle-card-icon { width: 60px; height: 60px; display: grid; place-items: center; border-radius: 16px; background: var(--blue); color: #fff; box-shadow: 0 10px 22px rgba(10, 73, 136, .22); }
+.vehicle-card-main b { display: block; font: 800 1.3rem var(--display); letter-spacing: -.02em; } .vehicle-card-main small { color: var(--muted); }
+.vehicle-card-facts { grid-column: 1 / -1; display: flex; flex-wrap: wrap; gap: 6px 20px; padding: 12px 0; border-block: 1px solid #eef2f6; color: var(--text); font-size: .9rem; }
+.vehicle-card-facts b { color: var(--green); font-weight: 800; } .vehicle-card-facts span + span b { color: var(--blue); }
+.vehicle-card-cta { grid-column: 1 / -1; display: inline-flex; align-items: center; gap: 4px; color: var(--blue); font-weight: 800; font-size: .9rem; } .vehicle-card-cta .icon { transform: rotate(-90deg); }
+
+@media (max-width: 1180px) { .find-controls { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); } }
+@media (max-width: 680px) {
+  .find-controls { grid-template-columns: minmax(0, 1fr); }
+  .lot-row-side .vehicle-prices { grid-column: 1 / -1; grid-row: 3; justify-items: start; } .lot-row-side .vehicle-prices .biz-price { grid-column: auto; grid-row: auto; }
+  .free-split { justify-content: flex-start; }
+  .rate-fields { padding: 4px 14px 14px; }
+}
+
+/* ---- Review scores: Rates, Security, Space, Flood Safety ---- */
+.review-breakdown { display: grid; gap: 16px; }
+.category-scores { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px 22px; padding-top: 14px; border-top: 1px dashed var(--line); }
+.category-scores > div { display: grid; gap: 4px; } .category-scores dt { color: var(--muted); font-size: .78rem; font-weight: 700; }
+.category-scores dd { display: grid; grid-template-columns: 28px minmax(0, 1fr); align-items: center; gap: 8px; } .category-scores dd b { color: var(--ink); font-variant-numeric: tabular-nums; }
+.category-scores dd > .muted { grid-column: 1 / -1; } .category-scores .meter { margin: 0; height: 6px; } .category-scores .meter i { background: var(--blue-2); }
+.category-inputs { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
+.category-input { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 6px 12px; padding: 10px 12px; border: 1px solid var(--line); border-radius: 12px; background: #fff; }
+.category-input b { display: block; color: var(--ink); font-size: .9rem; } .category-input small { color: var(--muted); font-size: .76rem; }
+.star-input-sm { gap: 0; } .star-input-sm label:hover { transform: scale(1.12); }
+.review-scores { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 6px; }
+.review-scores li { padding: 2px 9px; border-radius: 99px; background: var(--grey-soft); color: var(--muted); font-size: .76rem; font-weight: 600; } .review-scores b { color: var(--ink); }
+@media (max-width: 680px) { .category-scores, .category-inputs { grid-template-columns: minmax(0, 1fr); } }
+
+/* ---- Map style toggle (Satellite / Streets) ---- */
+.map-style-toggle { display: flex; gap: 2px; padding: 3px; border-radius: 10px; background: #fff; box-shadow: 0 2px 10px rgba(15, 45, 80, .25); }
+.map-style-toggle button { min-height: 30px; padding: 0 12px; border: 0; border-radius: 8px; background: none; color: var(--muted); font: 700 .78rem var(--sans); cursor: pointer; }
+.map-style-toggle button:hover { color: var(--blue); } .map-style-toggle button:focus-visible { outline: 3px solid rgba(18, 99, 168, .4); }
+.map-style-toggle button.is-on { background: var(--blue); color: #fff; }

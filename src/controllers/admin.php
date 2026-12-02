@@ -22,7 +22,7 @@ function admin_dashboard(): void {
         $days[$r['d']]['exits'] = (int)$r['n'];
     }
     render('admin/dashboard', ['title' => 'Platform Overview', 'roles' => $roles, 'status' => $status, 'approval' => $approval, 'days' => $days,
-        'capacity' => (int)db_value("SELECT COALESCE(SUM(total_spaces), 0) FROM parking_lots WHERE approval_status = 'Approved'"),
+        'capacity' => (int)db_value("SELECT COALESCE(SUM(r.capacity), 0) FROM lot_rates r JOIN parking_lots l ON l.id = r.lot_id WHERE l.approval_status = 'Approved'"),
         'occupied' => (int)db_value("SELECT COUNT(*) FROM parking_sessions s JOIN parking_lots l ON l.id = s.lot_id WHERE s.status = 'Active' AND l.approval_status = 'Approved'"),
         'pendingApps' => db_all("SELECT * FROM owner_applications WHERE status = 'Pending' ORDER BY id LIMIT 5"),
         'pendingAppCount' => (int)db_value("SELECT COUNT(*) FROM owner_applications WHERE status = 'Pending'"),
@@ -207,13 +207,16 @@ function admin_businesses(): void {
         $where .= ' AND l.approval_status = ?';
         $params[] = query('status');
     }
-    render('admin/businesses', ['title' => 'Businesses', 'lots' => find_lots($where, $params, "FIELD(l.approval_status, 'Pending') DESC, l.name LIMIT 300")]);
+    $lots = find_lots($where, $params, "FIELD(l.approval_status, 'Pending') DESC, l.name LIMIT 300");
+    send_security_headers('maptiler');
+    render('admin/businesses', maptiler_assets() + ['title' => 'Businesses', 'lots' => $lots,
+        'mapData' => array_map(static fn($l) => lot_map_data($l, 'admin/business'), $lots)]);
 }
 
 function admin_business(): void {
     $lot = find_lot(query_int('id')) ?? throw new HttpError(404, 'Business not found.');
-    send_security_headers('google');
-    render('admin/business', ['title' => $lot['name'], 'lot' => $lot, 'images' => lot_images($lot['id']), 'mapData' => [lot_map_data($lot, 'admin/business')],
+    send_security_headers('maptiler');
+    render('admin/business', maptiler_assets() + ['title' => $lot['name'], 'lot' => $lot, 'images' => lot_images($lot['id']), 'mapData' => [lot_map_data($lot, 'admin/business')],
         'guardCount' => (int)db_value("SELECT COUNT(*) FROM guard_assignments WHERE lot_id = ? AND status = 'Active'", [$lot['id']]),
         'history' => db_all("SELECT r.*, u.full_name AS admin_name FROM approval_records r LEFT JOIN users u ON u.id = r.admin_id WHERE subject_type = 'business' AND subject_id = ? ORDER BY r.id DESC", [$lot['id']])]);
 }
@@ -251,13 +254,6 @@ function admin_business_decide(): void {
     redirect('admin/business', ['id' => $id]);
 }
 
-function admin_map(): void {
-    $lots = find_lots();
-    send_security_headers('google');
-    render('admin/map', ['title' => 'Platform Map', 'lots' => $lots,
-        'mapData' => array_map(static fn($l) => lot_map_data($l, 'admin/business', ['approval' => $l['approval_status']]), $lots)]);
-}
-
 function admin_monitoring(): void {
     $tab = in_array(query('tab'), ['parking', 'approvals'], true) ? query('tab') : 'logs';
     $data = ['title' => 'Monitoring', 'tab' => $tab];
@@ -285,7 +281,7 @@ function admin_monitoring(): void {
     } elseif ($tab === 'approvals') {
         $data['list'] = paginate('SELECT r.*, u.full_name AS admin_name', 'FROM approval_records r LEFT JOIN users u ON u.id = r.admin_id', [], 'r.id DESC', 30);
     } else {
-        $data['rows'] = db_all("SELECT l.id, l.name, l.total_spaces,
+        $data['rows'] = db_all("SELECT l.id, l.name, (SELECT COALESCE(SUM(r.capacity), 0) FROM lot_rates r WHERE r.lot_id = l.id) AS total_spaces,
                 (SELECT COUNT(*) FROM parking_sessions s WHERE s.lot_id = l.id AND s.status = 'Active') AS occupied,
                 (SELECT COUNT(*) FROM parking_sessions s WHERE s.lot_id = l.id AND s.status <> 'Voided' AND s.time_in >= CURDATE()) AS entries,
                 (SELECT COUNT(*) FROM parking_sessions s WHERE s.lot_id = l.id AND s.status = 'Completed' AND s.time_out >= CURDATE()) AS exits,

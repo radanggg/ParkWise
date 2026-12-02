@@ -6,17 +6,17 @@ Walk-in parking discovery and management. PHP 8.1+, MySQL/MariaDB, no framework.
 
 1. Place the project in `C:\xampp\htdocs\parkwise`. Start Apache and MySQL.
 2. Database
-   - New install: `C:\xampp\mysql\bin\mysql -u root < parkwise.sql`
-   - Existing database: back up with `mysqldump -u root parkwise > backup.sql`, then run each migration in
-     `database/migrations/` once, in order, that has not been applied yet. For example:
-     `C:\xampp\mysql\bin\mysql -u root parkwise < database/migrations/002_split_user_names.sql`
-     `C:\xampp\mysql\bin\mysql -u root parkwise < database/migrations/003_areas_amenities_reports.sql`
+   - `parkwise.sql` is the whole database in one file: every table, the 98 Zamboanga City barangays and the amenity list.
+   - Import it: `C:\xampp\mysql\bin\mysql -u root < parkwise.sql` (or phpMyAdmin > Import).
+   - To start over, back up first (`C:\xampp\mysql\bin\mysqldump -u root parkwise > backup.sql`), drop the `parkwise`
+     database, then import again. Importing does not keep existing data.
 3. If MySQL is not `root` without a password, copy `config/config.local.example.php` to `config/config.local.php` and edit it.
 4. Create the first Super Admin: `C:\xampp\php\php bin/create-admin.php "First Last" you@example.com`
    The first word becomes the first name, the last word the last name, and any words between the middle name.
    Or load demo accounts into an empty database: `C:\xampp\php\php bin/seed-demo.php`
 5. Open http://localhost/parkwise/
-6. Maps: see [docs/GOOGLE_MAPS.md](docs/GOOGLE_MAPS.md).
+6. Maps: put a MapTiler key in `config/config.local.php` as `'maptiler_key' => '...'` (free at maptiler.com).
+   Without a key, pages show a short notice instead of the map.
 
 ## Structure
 
@@ -33,14 +33,17 @@ Walk-in parking discovery and management. PHP 8.1+, MySQL/MariaDB, no framework.
 ## Rules worth knowing
 
 - Occupancy is never stored: occupied = active sessions, available = capacity - occupied.
-- Entries and exits lock the business row, so simultaneous guards cannot exceed capacity.
-- Rates are copied to each visit at entry. Every started hour is charged.
+- Each business accepts cars, motorcycles or both (`lot_rates`), each type with its own capacity and rates.
+  A full car area never takes motorcycle spaces, and the reverse.
+- Entries and exits lock the business row, so simultaneous guards cannot exceed a vehicle type's capacity.
+- The rates of the vehicle's type are copied to each visit at entry. Every started hour is charged.
 - Recorded fees are calculated at exit. Confirmed payments are those a guard marked as received.
 - A customer sees and can review visits of a plate from the moment they registered that plate.
 - Owners need an approved application, and each business needs Super Admin approval.
 - Coverage is Zamboanga City: every business belongs to one of the 98 barangays in the `areas` table.
 - Amenities come from a fixed list (`amenities`), so Find Parking can filter on them.
 - "Report incorrect info" on a business page creates a `lot_reports` row and notifies the Super Admin.
+- Reviews have a required overall rating and optional scores for Rates, Security, Space and Flood Safety.
 
 ## Tests
 

@@ -8,12 +8,25 @@ function layout_for_visitor(): string {
 }
 
 function page_landing(): void {
+    $all = find_lots(LOT_PUBLIC, [], '(rating IS NULL), rating DESC, l.name');
+    // Per vehicle type: businesses that accept it, free spaces right now, and the lowest starting fee
+    $vehicles = [];
+    foreach (VEHICLE_CLASSES as $type) {
+        $rates = array_values(array_filter(array_map(static fn(array $l) => $l['rates'][$type] ?? null, $all)));
+        $vehicles[$type] = ['lots' => count($rates), 'free' => array_sum(array_column($rates, 'available')),
+            'from' => $rates ? min(array_map(static fn(array $r) => (float)$r['initial_fee'], $rates)) : null];
+    }
     render('public/landing', [
         'title' => 'Find walk-in parking', 'landing' => true,
-        'lots' => array_slice(find_lots(LOT_PUBLIC, [], '(rating IS NULL), rating DESC, l.name'), 0, 3),
-        'areas' => public_areas(),
-        'lotCount' => (int)db_value('SELECT COUNT(*) FROM parking_lots l JOIN users u ON u.id = l.owner_id WHERE ' . LOT_PUBLIC),
+        'lots' => array_slice($all, 0, 3), 'lotCount' => count($all), 'areas' => public_areas(), 'vehicles' => $vehicles,
     ], 'public');
+}
+
+/** Map and row figures for one vehicle type. */
+function type_figures(array $lot, string $type): array {
+    $r = $lot['rates'][$type];
+    return ['total' => $r['capacity'], 'occupied' => $r['occupied'], 'available' => $r['available'], 'vacancy' => $r['vacancy'],
+        'tone' => $lot['state'] === 'Open' ? $r['vacancy_tone'] : $lot['state_tone'], 'rate' => rate_short($r), 'vehicle' => $type];
 }
 
 /** Quick filters on Find Parking: query key => label. */
@@ -44,22 +57,35 @@ function page_find(): void {
     if (query('h24') === '1') {
         $where .= ' AND l.is_24h = 1';
     }
-    if (is_numeric(query('max_rate')) && (float)query('max_rate') > 0) {
-        $where .= ' AND l.hourly_rate <= ?';
-        $params[] = (float)query('max_rate');
+    $vehicle = in_array(query('vehicle'), VEHICLE_CLASSES, true) ? query('vehicle') : null;
+    if ($vehicle) {
+        $where .= ' AND EXISTS (SELECT 1 FROM lot_rates r WHERE r.lot_id = l.id AND r.vehicle_type = ?)';
+        $params[] = $vehicle;
     }
+    $maxRate = is_numeric(query('max_rate')) && (float)query('max_rate') > 0 ? (float)query('max_rate') : null;
     $sort = query('sort');
-    $lots = find_lots($where, $params, ['rate' => 'l.hourly_rate, l.name', 'rating' => '(rating IS NULL), rating DESC, l.name'][$sort] ?? 'l.name');
-    $lots = array_values(array_filter($lots, static fn($l) => (query('space') !== '1' || $l['available'] > 0)
-        && (query('open') !== '1' || $l['state'] === 'Open')
-        && (query('rated') !== '1' || ($l['rating'] ?? 0) >= 4)));
+    $lots = find_lots($where, $params, ['rating' => '(rating IS NULL), rating DESC, l.name'][$sort] ?? 'l.name');
+    // Space and price follow the chosen vehicle type; without one, the business's main type (cars when accepted).
+    $free = static fn(array $l): int => $vehicle ? $l['rates'][$vehicle]['available'] : $l['available'];
+    $lots = array_values(array_filter($lots, static function (array $l) use ($vehicle, $maxRate, $free): bool {
+        $rate = lot_rate($l, $vehicle);
+        return $rate !== null
+            && (query('space') !== '1' || $free($l) > 0)
+            && (query('open') !== '1' || $l['state'] === 'Open')
+            && (query('rated') !== '1' || ($l['rating'] ?? 0) >= 4)
+            && ($maxRate === null || (float)$rate['hourly_rate'] <= $maxRate);
+    }));
     if ($sort === 'available') {
-        usort($lots, static fn($a, $b) => $b['available'] <=> $a['available']);
+        usort($lots, static fn($a, $b) => $free($b) <=> $free($a));
+    } elseif ($sort === 'rate') {
+        $price = static fn(array $l): array => [(float)lot_rate($l, $vehicle)['hourly_rate'], (float)lot_rate($l, $vehicle)['initial_fee']];
+        usort($lots, static fn($a, $b) => $price($a) <=> $price($b));
     }
     send_security_headers('maptiler');
     render('public/find', maptiler_assets() + [
-        'title' => 'Find Parking', 'lots' => $lots, 'areas' => public_areas(), 'amenityFilter' => selected_amenities(),
-        'favorites' => favorite_ids(), 'mapData' => array_map(static fn($l) => lot_map_data($l, 'lot'), $lots)], layout_for_visitor());
+        'title' => 'Find Parking', 'lots' => $lots, 'areas' => public_areas(), 'amenityFilter' => selected_amenities(), 'vehicle' => $vehicle,
+        'favorites' => favorite_ids(),
+        'mapData' => array_map(static fn($l) => lot_map_data($l, 'lot', $vehicle ? type_figures($l, $vehicle) : []), $lots)], layout_for_visitor());
 }
 
 /** Page variables that load Leaflet, MapTiler and the ParkWise map script. */
@@ -139,7 +165,9 @@ function api_occupancy(): void {
     $out = [];
     foreach (find_lots("l.id IN ($marks) AND ($visible)", $params) as $l) {
         $out[$l['id']] = ['total' => $l['total_spaces'], 'occupied' => $l['occupied'], 'available' => $l['available'], 'pct' => $l['pct'],
-            'state' => $l['state'], 'stateTone' => $l['state_tone'], 'vacancy' => $l['vacancy'], 'vacancyTone' => $l['vacancy_tone']];
+            'state' => $l['state'], 'stateTone' => $l['state_tone'], 'vacancy' => $l['vacancy'], 'vacancyTone' => $l['vacancy_tone'],
+            'types' => (object)array_map(static fn(array $r) => ['total' => $r['capacity'], 'occupied' => $r['occupied'], 'available' => $r['available'],
+                'pct' => $r['pct'], 'vacancy' => $r['vacancy'], 'vacancyTone' => $r['vacancy_tone']], $l['rates'])];
     }
     json_response(['lots' => (object)$out]);
 }

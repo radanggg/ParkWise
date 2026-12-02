@@ -49,7 +49,7 @@ function guard_entry(): void {
     $lotId = (int)input('lot_id');
     guard_context($lotId);
     try {
-        $s = record_entry($lotId, current_user(), input('plate'));
+        $s = record_entry($lotId, current_user(), input('plate'), input('vehicle_type', 'Car'));
         $_SESSION['guard_result'] = ['type' => 'entry', 'id' => $s['id']];
         redirect('guard/dashboard', ['lot' => $lotId]);
     } catch (UserError $ex) {

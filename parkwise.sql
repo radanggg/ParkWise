@@ -1,9 +1,11 @@
--- ParkWise schema (walk-in parking only, no seed data). Fresh installs: import this file.
--- Existing installs: run the files in database/migrations/ in order, after a backup.
+-- ParkWise database: the complete schema in one file (walk-in parking, Zamboanga City).
+-- Creates the `parkwise` database with every table, the 98 barangays and the amenity list. No accounts or demo data.
+-- Import:  C:\xampp\mysql\bin\mysql -u root < parkwise.sql
+-- To reinstall, back up and drop the old `parkwise` database first; importing does not keep existing data.
 --
--- Occupancy is never stored. It is derived:
---   occupied  = COUNT(parking_sessions WHERE status = 'Active')
---   available = parking_lots.total_spaces - occupied
+-- Occupancy is never stored. It is derived per vehicle type:
+--   occupied  = COUNT(parking_sessions WHERE status = 'Active' AND vehicle_type = <type>)
+--   available = lot_rates.capacity - occupied
 CREATE DATABASE IF NOT EXISTS parkwise CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci;
 USE parkwise;
 
@@ -73,17 +75,13 @@ CREATE TABLE parking_lots (
   area_id INT NOT NULL,
   lot_type ENUM('Parking Lot','Parking Building','Basement','Street Parking') NOT NULL DEFAULT 'Parking Lot',
   address VARCHAR(255) NOT NULL,
-  hourly_rate DECIMAL(10,2) NOT NULL DEFAULT 25.00,
-  total_spaces INT NOT NULL DEFAULT 0,
   is_closed TINYINT(1) NOT NULL DEFAULT 0,
   description TEXT DEFAULT NULL,
   contact_phone VARCHAR(40) DEFAULT NULL,
   latitude DECIMAL(10,7) DEFAULT NULL,
   longitude DECIMAL(10,7) DEFAULT NULL,
-  initial_hours INT NOT NULL DEFAULT 1,
-  initial_fee DECIMAL(10,2) NOT NULL DEFAULT 25.00,
+  -- Free minutes before any fee; applies to every vehicle type. Capacity and rates are in lot_rates.
   grace_minutes INT NOT NULL DEFAULT 0,
-  daily_max DECIMAL(10,2) DEFAULT NULL,
   is_24h TINYINT(1) NOT NULL DEFAULT 1,
   opens_at TIME DEFAULT NULL,
   closes_at TIME DEFAULT NULL,
@@ -97,8 +95,21 @@ CREATE TABLE parking_lots (
   KEY idx_lots_area (area_id),
   CONSTRAINT fk_lots_owner FOREIGN KEY (owner_id) REFERENCES users(id),
   CONSTRAINT fk_lots_area FOREIGN KEY (area_id) REFERENCES areas(id),
-  CONSTRAINT chk_capacity CHECK (total_spaces >= 0),
-  CONSTRAINT chk_rates CHECK (hourly_rate >= 0 AND initial_fee >= 0 AND initial_hours >= 1 AND grace_minutes >= 0)
+  CONSTRAINT chk_grace CHECK (grace_minutes >= 0)
+) ENGINE=InnoDB;
+
+-- Vehicle types a business accepts, each with its own capacity and rates. Copied onto each visit at entry.
+CREATE TABLE lot_rates (
+  lot_id INT NOT NULL,
+  vehicle_type ENUM('Car','Motorcycle') NOT NULL,
+  capacity INT NOT NULL,
+  initial_fee DECIMAL(10,2) NOT NULL,
+  initial_hours INT NOT NULL DEFAULT 1,
+  hourly_rate DECIMAL(10,2) NOT NULL,
+  daily_max DECIMAL(10,2) DEFAULT NULL,
+  PRIMARY KEY (lot_id, vehicle_type),
+  CONSTRAINT fk_rates_lot FOREIGN KEY (lot_id) REFERENCES parking_lots(id) ON DELETE CASCADE,
+  CONSTRAINT chk_rate_values CHECK (capacity >= 1 AND initial_fee >= 0 AND hourly_rate >= 0 AND initial_hours >= 1 AND (daily_max IS NULL OR daily_max >= 0))
 ) ENGINE=InnoDB;
 
 -- Fixed amenity checklist shown on business pages and used by the Find Parking filters
@@ -112,7 +123,7 @@ CREATE TABLE amenities (
 
 INSERT INTO amenities (code, name, sort_order) VALUES
 ('covered', 'Covered Parking', 1), ('cctv', 'CCTV', 2), ('security', 'Security Guard', 3), ('well_lit', 'Well-Lit', 4),
-('pwd', 'PWD Accessible', 5), ('motorcycle', 'Motorcycle Parking', 6), ('restroom', 'Restroom', 7), ('ev', 'EV Charging', 8);
+('pwd', 'PWD Accessible', 5), ('restroom', 'Restroom', 7), ('ev', 'EV Charging', 8);
 
 CREATE TABLE lot_amenities (
   lot_id INT NOT NULL,
@@ -180,6 +191,7 @@ CREATE TABLE parking_sessions (
   id INT AUTO_INCREMENT PRIMARY KEY,
   lot_id INT NOT NULL,
   plate_number VARCHAR(30) NOT NULL,
+  vehicle_type ENUM('Car','Motorcycle') NOT NULL DEFAULT 'Car',
   time_in DATETIME NOT NULL,
   time_out DATETIME DEFAULT NULL,
   hourly_rate DECIMAL(10,2) NOT NULL,
@@ -218,12 +230,20 @@ CREATE TABLE reviews (
   user_id INT DEFAULT NULL,
   reviewer_name VARCHAR(120) NOT NULL,
   rating INT NOT NULL,
+  -- Optional scores, 1 to 5: rates, security, space and flood safety
+  rating_rates TINYINT DEFAULT NULL,
+  rating_security TINYINT DEFAULT NULL,
+  rating_space TINYINT DEFAULT NULL,
+  rating_flooding TINYINT DEFAULT NULL,
   comment TEXT NOT NULL,
   created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
   UNIQUE KEY uq_review (lot_id, user_id),
   CONSTRAINT fk_reviews_lot FOREIGN KEY (lot_id) REFERENCES parking_lots(id) ON DELETE CASCADE,
   CONSTRAINT fk_reviews_user FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE SET NULL,
-  CONSTRAINT chk_rating CHECK (rating BETWEEN 1 AND 5)
+  CONSTRAINT chk_rating CHECK (rating BETWEEN 1 AND 5),
+  CONSTRAINT chk_category_ratings CHECK (
+    (rating_rates IS NULL OR rating_rates BETWEEN 1 AND 5) AND (rating_security IS NULL OR rating_security BETWEEN 1 AND 5)
+    AND (rating_space IS NULL OR rating_space BETWEEN 1 AND 5) AND (rating_flooding IS NULL OR rating_flooding BETWEEN 1 AND 5))
 ) ENGINE=InnoDB;
 
 CREATE TABLE owner_applications (

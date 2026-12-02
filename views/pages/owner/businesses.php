@@ -14,7 +14,7 @@
       <div class="biz-title"><h3><a href="<?= e(url('owner/business', ['id' => $l['id']])) ?>"><?= e($l['name']) ?></a></h3><?= state_badge($l) ?></div>
       <ul class="biz-meta"><li><?= icon('pin', 15) ?><span><?= e($l['address']) ?>, <?= e($l['area']) ?></span></li><li><?= icon('clock', 15) ?><span><?= e(hours_label($l)) ?></span></li></ul>
       <?= occupancy($l) ?>
-      <div class="biz-foot"><span class="biz-price"><?= e(rate_short($l)) ?></span><span class="actions"><?php if ($l['has_location'] && config('google_maps_key') !== ''): ?><button type="button" class="btn btn-light btn-sm" data-show-on-map="<?= $l['id'] ?>"><?= icon('map', 15) ?>Map</button><?php endif; ?><a class="btn btn-primary btn-sm" href="<?= e(url('owner/business', ['id' => $l['id']])) ?>">View Details</a></span></div>
+      <div class="biz-foot"><span class="biz-price"><?= e(lot_rate_label($l)) ?></span><span class="actions"><?php if ($l['has_location'] && config('maptiler_key') !== ''): ?><button type="button" class="btn btn-light btn-sm" data-show-on-map="<?= $l['id'] ?>"><?= icon('map', 15) ?>Map</button><?php endif; ?><a class="btn btn-primary btn-sm" href="<?= e(url('owner/business', ['id' => $l['id']])) ?>">View Details</a></span></div>
     </div></article><?php endforeach; ?></div>
-<section class="panel"><div class="panel-head"><h2>Locations</h2></div><div class="panel-body"><?= map_panel($mapData, ['list' => false]) ?></div></section>
+<section class="panel"><div class="panel-head"><h2>Locations</h2></div><div class="panel-body"><?= partial('parking_map', ['mapData' => $mapData]) ?></div></section>
 <?php endif; endif; ?>
