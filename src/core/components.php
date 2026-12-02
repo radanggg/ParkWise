@@ -79,7 +79,7 @@ function occupancy(array $lot, bool $large = false): string {
     return '<div class="occupancy' . ($large ? ' occupancy-lg' : '') . '">'
         . '<dl><div><dt>Available</dt><dd class="strong" ' . live($lot, 'available') . '>' . $lot['available'] . '</dd></div>'
         . '<div><dt>Occupied</dt><dd ' . live($lot, 'occupied') . '>' . $lot['occupied'] . '</dd></div>'
-        . '<div><dt>Total capacity</dt><dd ' . live($lot, 'total') . '>' . $lot['total_spaces'] . '</dd></div></dl>'
+        . '<div><dt>Total Capacity</dt><dd ' . live($lot, 'total') . '>' . $lot['total_spaces'] . '</dd></div></dl>'
         . '<div class="meter" role="img" aria-label="Occupancy rate"><i class="tone-' . e($lot['vacancy_tone']) . '" ' . live($lot, 'bar') . ' style="width:' . $lot['pct'] . '%"></i></div>'
         . '<p class="meter-label"><span><b ' . live($lot, 'pct') . '>' . $lot['pct'] . '%</b> occupied</span>' . vacancy_badge($lot) . '</p></div>';
 }
@@ -136,7 +136,7 @@ function field(string $name, string $label, mixed $value = '', array $opts = [])
         $control = '<input type="' . $type . '" ' . $common . ($isPassword || $type === 'file' ? '' : ' value="' . e($value) . '"') . '>';
     }
     return '<div class="field ' . e($opts['class'] ?? '') . ($error ? ' has-error' : '') . '"><label for="' . $id . '">' . e($label)
-        . ($req ? '' : (isset($opts['optional']) ? ' <span class="muted">(optional)</span>' : '')) . '</label>' . $control
+        . ($req ? '<span class="req" aria-hidden="true">*</span>' : (isset($opts['optional']) ? '<span class="opt">Optional</span>' : '')) . '</label>' . $control
         . ($error ? '<p class="field-error" id="' . $id . '-e">' . e($error) . '</p>' : '')
         . (!empty($opts['hint']) ? '<p class="hint">' . e($opts['hint']) . '</p>' : '') . '</div>';
 }
@@ -178,7 +178,7 @@ function column_chart(array $rows, array $series, callable $format, string $capt
         }
     }
     if ($max <= 0) {
-        return empty_state('Nothing recorded in this period');
+        return empty_state('No data for this period');
     }
     // Round the axis top up to a clean number.
     $mag = 10 ** floor(log10($max));

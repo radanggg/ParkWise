@@ -11,13 +11,13 @@ if ((int)db_value('SELECT COUNT(*) FROM users') > 0) {
 mt_srand(7);
 $pw = 'Parkwise123';
 db_transaction(function () use ($pw): void {
-    create_user('Demo Admin', 'admin@parkwise.test', '', $pw, ['superadmin']);
-    $o1 = create_user('Alex Morgan', 'owner@parkwise.test', '+63 917 222 3344', $pw, ['customer', 'owner']);
-    $o2 = create_user('Sam Rivera', 'owner2@parkwise.test', '+63 917 222 3355', $pw, ['customer', 'owner']);
-    $g1 = create_user('Chris Reyes', 'guard@parkwise.test', '+63 917 444 5566', $pw, ['guard']);
-    $g2 = create_user('Pat Santos', 'guard2@parkwise.test', '+63 917 777 8899', $pw, ['guard']);
-    $c1 = create_user('Jordan Davis', 'customer@parkwise.test', '+63 917 111 2233', $pw, ['customer']);
-    create_user('Liza Mendoza', 'customer2@parkwise.test', '', $pw, ['customer']);
+    create_user(split_name('Demo Admin'), 'admin@parkwise.test', '', $pw, ['superadmin']);
+    $o1 = create_user(split_name('Alex Morgan'), 'owner@parkwise.test', '+63 917 222 3344', $pw, ['customer', 'owner']);
+    $o2 = create_user(split_name('Sam Rivera'), 'owner2@parkwise.test', '+63 917 222 3355', $pw, ['customer', 'owner']);
+    $g1 = create_user(split_name('Chris Reyes'), 'guard@parkwise.test', '+63 917 444 5566', $pw, ['guard']);
+    $g2 = create_user(split_name('Pat Santos'), 'guard2@parkwise.test', '+63 917 777 8899', $pw, ['guard']);
+    $c1 = create_user(split_name('Jordan Davis'), 'customer@parkwise.test', '+63 917 111 2233', $pw, ['customer']);
+    create_user(split_name('Liza Mendoza'), 'customer2@parkwise.test', '', $pw, ['customer']);
     $base = ['description' => null, 'contact_phone' => '+63 63 221 0000', 'grace_minutes' => 0, 'daily_max' => null, 'initial_hours' => 1, 'is_24h' => 1,
         'opens_at' => null, 'closes_at' => null, 'open_days' => implode(',', WEEK_DAYS), 'is_closed' => 0];
     $lots = [

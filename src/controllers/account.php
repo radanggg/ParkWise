@@ -4,7 +4,7 @@ declare(strict_types=1);
 /** Login, registration, profile, notifications, receipts. */
 
 function page_login(): void {
-    render('auth/login', ['title' => 'Log in'], 'public');
+    render('auth/login', ['title' => 'Sign In'], 'public');
 }
 
 function do_login(): void {
@@ -30,34 +30,60 @@ function do_login(): void {
 }
 
 function page_register(): void {
-    render('auth/register', ['title' => 'Create account'], 'public');
+    render('auth/register', ['title' => 'Create Account'], 'public');
 }
 
 function do_register(): void {
-    [$name, $email, $phone] = [input('full_name'), strtolower(input('email')), input('phone')];
+    [$name, $email, $phone] = [name_input(), strtolower(input('email')), input('phone')];
     $password = (string)($_POST['password'] ?? '');
+    $isOwner = input('intent') === 'owner';
+    $business = input('business_name');
     $errors = person_errors($name, $email, $phone);
     if ($p = password_problem($password)) {
         $errors['password'] = $p;
     } elseif ($password !== ($_POST['password_confirm'] ?? '')) {
         $errors['password_confirm'] = 'The passwords do not match.';
     }
+    if ($isOwner) {
+        $errors += application_errors($business, $phone);
+    }
     if ($errors) {
         back_with_errors($errors, 'register');
     }
+    $stored = [];
+    if ($isOwner) {
+        [$stored, $fileErrors] = store_application_documents();
+        if ($fileErrors) {
+            back_with_errors($fileErrors, 'register');
+        }
+    }
     // The role is fixed here. Owner access is granted only through an approved application.
-    $id = create_user($name, $email, $phone, $password, ['customer']);
-    $user = db_one('SELECT * FROM users WHERE id = ?', [$id]);
+    try {
+        $user = db_transaction(function () use ($name, $email, $phone, $password, $isOwner, $business, $stored): array {
+            $id = create_user($name, $email, $phone, $password, ['customer']);
+            $user = db_one('SELECT * FROM users WHERE id = ?', [$id]);
+            log_activity('account', 'Registered', $user['full_name'], '', ['user_id' => $id], $user);
+            if ($isOwner) {
+                save_owner_application($user, $business, $phone, $stored);
+            }
+            return $user;
+        });
+    } catch (Throwable $ex) {
+        discard_documents($stored);
+        if ($ex instanceof PDOException && ($ex->errorInfo[1] ?? 0) === 1062) {
+            back_with_errors(['email' => 'An account with this email already exists.'], 'register');
+        }
+        throw $ex;
+    }
     begin_session($user);
-    log_activity('account', 'Registered', $name, '', ['user_id' => $id], $user);
-    notify($id, 'account', 'Welcome to ParkWise', 'Add your vehicle so your parking visits appear in your history.', url('customer/vehicles'));
-    flash('Your account is ready.');
-    redirect(input('intent') === 'owner' ? 'customer/apply' : 'customer/dashboard');
+    notify((int)$user['id'], 'account', 'Welcome to ParkWise', 'Register a vehicle to track your parking history.', url('customer/vehicles'));
+    flash($isOwner ? 'Account created. Application submitted for review.' : 'Account created.');
+    redirect($isOwner ? 'customer/apply' : 'customer/dashboard');
 }
 
 function do_logout(): void {
     end_session();
-    flash('You have logged out.');
+    flash('Signed out.');
     redirect('login');
 }
 
@@ -74,11 +100,11 @@ function do_switch_role(): void {
 function notification_categories(array $roles): array {
     $c = [];
     if (in_array('customer', $roles, true)) {
-        $c['parking'] = 'Entries and exits of my registered vehicles';
+        $c['parking'] = 'Vehicle entry and exit alerts';
     }
     if (in_array('owner', $roles, true)) {
-        $c['business'] = 'Capacity alerts for my businesses';
-        $c['review'] = 'New customer reviews';
+        $c['business'] = 'Capacity alerts';
+        $c['review'] = 'New reviews';
     }
     return $c;
 }
@@ -94,22 +120,23 @@ function page_profile(): void {
 
 function do_profile_save(): void {
     $user = current_user();
-    [$name, $email, $phone] = [input('full_name'), strtolower(input('email')), input('phone')];
+    [$name, $email, $phone] = [name_input(), strtolower(input('email')), input('phone')];
     $errors = person_errors($name, $email, $phone, false, uid());
     if ($email !== $user['email'] && !password_verify((string)($_POST['email_password'] ?? ''), $user['password_hash'])) {
-        $errors['email_password'] = 'Enter your current password to change your email.';
+        $errors['email_password'] = 'Current password is required to change your email address.';
     }
     if ($errors) {
         back_with_errors($errors, 'profile');
     }
-    db_run('UPDATE users SET full_name = ?, email = ?, phone = ? WHERE id = ?', [$name, $email, $phone ?: null, uid()]);
-    log_activity('account', 'Profile updated', $name, '', ['user_id' => uid()]);
-    flash('Profile saved.');
+    db_run('UPDATE users SET first_name = ?, middle_name = ?, last_name = ?, email = ?, phone = ? WHERE id = ?',
+        [$name['first'], $name['middle'] ?: null, $name['last'], $email, $phone ?: null, uid()]);
+    log_activity('account', 'Profile updated', implode(' ', array_filter($name)), '', ['user_id' => uid()]);
+    flash('Profile updated.');
     redirect('profile');
 }
 
 function page_password_change(): void {
-    render('account/password', ['title' => 'Change password'], 'public');
+    render('account/password', ['title' => 'Update Password'], 'public');
 }
 
 function do_password(): void {
@@ -132,7 +159,7 @@ function do_password(): void {
     }
     set_password(uid(), $new);
     log_activity('account', 'Password changed', $user['full_name'], '', ['user_id' => uid()]);
-    flash('Password changed. Other devices were signed out.');
+    flash('Password updated. Other sessions were signed out.');
     redirect($user['must_change_password'] ? ROLE_HOME[current_role()] : 'profile');
 }
 
@@ -146,7 +173,7 @@ function do_notification_prefs(): void {
             }
         }
     });
-    flash('Notification preferences saved.');
+    flash('Notification preferences updated.');
     redirect('profile');
 }
 

@@ -70,6 +70,25 @@
     $$('form[data-sent]').forEach((f) => { delete f.dataset.sent; $$('button', f).forEach((b) => { b.disabled = false; }); });
   });
 
+  // Create Account: business application fields follow the selected account type
+  const ownerSection = $('[data-owner-section]');
+  if (ownerSection) {
+    const phone = $('[data-owner-required]');
+    const submit = $('[data-submit-label]');
+    const sync = () => {
+      const owner = $('[data-intent][value=owner]').checked;
+      ownerSection.hidden = !owner;
+      ownerSection.disabled = !owner;
+      phone.required = owner;
+      const label = $(`label[for=${phone.id}]`);
+      label.querySelector('.req, .opt')?.remove();
+      label.insertAdjacentHTML('beforeend', owner ? '<span class="req" aria-hidden="true">*</span>' : '<span class="opt">Optional</span>');
+      submit.textContent = owner ? 'Create Account and Submit Application' : 'Create Account';
+    };
+    $$('[data-intent]').forEach((r) => r.addEventListener('change', sync));
+    sync();
+  }
+
   // Auto-submitting selects (guard business switch)
   $$('[data-autosubmit]').forEach((el) => el.addEventListener('change', () => el.form.submit()));
 

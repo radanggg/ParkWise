@@ -35,7 +35,7 @@ function guard_dashboard(): void {
             if ($checkout) {
                 $checkout['preview'] = parking_fee($checkout, time() - strtotime($checkout['time_in']));
             } else {
-                flash('That vehicle is no longer parked here.', 'warning');
+                flash('Vehicle is no longer parked at this business.', 'warning');
             }
         }
         $data += ['today' => lot_today($lot['id']), 'active' => $active, 'checkout' => $checkout,

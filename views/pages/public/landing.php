@@ -2,7 +2,7 @@
   <div class="hero-inner wrap">
     <p class="eyebrow eyebrow-light"><span class="live-dot"></span>Live availability, walk-in parking</p>
     <h1>Your space.<br><span>Your way.</span></h1>
-    <p class="hero-lead">See how many spaces are open right now at registered parking businesses. Choose one, drive in, and the guard takes care of the rest.</p>
+    <p class="hero-lead">Live availability at registered parking businesses. No reservations, just drive in.</p>
     <div class="hero-cta"><a class="btn btn-white" href="<?= e(url('find')) ?>"><?= icon('search') ?>Explore parking</a><a class="btn btn-outline-light" href="<?= e(url('register')) ?>">Join ParkWise</a></div>
     <ul class="hero-proof"><li><b>01</b>Discover nearby lots</li><li><b>02</b>Check live availability</li><li><b>03</b>Park and pay at exit</li></ul>
   </div>
@@ -22,16 +22,16 @@
 <section class="wrap featured" aria-labelledby="featuredTitle">
   <div class="section-heading"><div><p class="eyebrow">ParkWise picks</p><h2 id="featuredTitle">Parking worth knowing about.</h2></div><a class="text-link" href="<?= e(url('find')) ?>">See all on the map →</a></div>
   <?php if ($lots): ?><div class="card-grid"><?php foreach ($lots as $lot): ?><?= partial('lot_card', ['lot' => $lot, 'fav' => false, 'showFav' => false]) ?><?php endforeach; ?></div>
-  <?php else: ?><div class="panel"><?= empty_state('No parking businesses are listed yet', 'Approved businesses will appear here.') ?></div><?php endif; ?>
+  <?php else: ?><div class="panel"><?= empty_state('No parking businesses available') ?></div><?php endif; ?>
 </section>
 
 <section class="how" id="how-it-works" aria-labelledby="howTitle"><div class="wrap">
   <p class="eyebrow eyebrow-light">A simple way to park</p>
   <h2 id="howTitle">Less circling.<br><span>More living.</span></h2>
   <ol class="steps">
-    <li><span class="step-icon"><?= icon('search', 22) ?></span><h3>Check availability</h3><p>Compare open spaces, rates and hours of parking businesses near your destination.</p></li>
+    <li><span class="step-icon"><?= icon('search', 22) ?></span><h3>Check Availability</h3><p>Compare open spaces, rates and hours of parking businesses near your destination.</p></li>
     <li><span class="step-icon"><?= icon('car', 22) ?></span><h3>Drive in</h3><p>No booking needed. The guard records your plate number and time-in at the entrance.</p></li>
-    <li><span class="step-icon"><?= icon('check', 22) ?></span><h3>Pay when you leave</h3><p>The fee is calculated from your parking time and the posted rates, with a printed receipt.</p></li>
+    <li><span class="step-icon"><?= icon('check', 22) ?></span><h3>Pay When You Leave</h3><p>The fee is calculated from your parking time and the posted rates, with a printed receipt.</p></li>
   </ol>
 </div></section>
 

@@ -1,5 +1,5 @@
 <?php /** @var array $list paginated sessions, string $mode owner|guard|customer */ $mode = $mode ?? 'owner'; ?>
-<?php if (!$list['rows']): ?><?= empty_state('No records found', 'Try a different filter or date range.') ?><?php else: ?>
+<?php if (!$list['rows']): ?><?= empty_state('No records found', 'Adjust the filters and try again.') ?><?php else: ?>
 <div class="table-wrap"><table class="stackable">
   <thead><tr><th>Plate</th><?php if ($mode === 'customer'): ?><th>Business</th><?php endif; ?><th>Time in</th><th>Time out</th><th>Duration</th><th class="num">Fee</th><th>Status</th><?php if ($mode !== 'customer'): ?><th>Guard</th><?php endif; ?><th></th></tr></thead>
   <tbody>

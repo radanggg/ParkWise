@@ -176,6 +176,17 @@ input:not([type=checkbox]):not([type=radio]), select, textarea { width: 100%; mi
 textarea { resize: vertical; } input[type=file] { padding: 8px; }
 input:focus, select:focus, textarea:focus { outline: 0; border-color: #78a9d7; box-shadow: 0 0 0 3px rgba(10, 73, 136, .12); }
 .has-error input, .has-error select, .has-error textarea { border-color: var(--red-fill); }
+/* Fields in a row share label, input and message rows, so inputs line up even when a label wraps. */
+@supports (grid-template-rows: subgrid) {
+  .form-grid { row-gap: 6px; } .form-grid > .field { grid-row: span 4; grid-template-rows: subgrid; margin-bottom: 10px; }
+  .form-grid > .field > label { align-self: end; }
+}
+/* Forms in narrow panels stack their columns. */
+.panel-body { container-type: inline-size; }
+@container (max-width: 520px) { .form-grid, .form-grid-3 { grid-template-columns: minmax(0, 1fr); } }
+.field label { display: flex; flex-wrap: wrap; align-items: center; column-gap: 2px; }
+.req { margin-left: 3px; color: var(--red-fill); font-weight: 800; }
+.opt { margin-left: 8px; padding: 1px 7px; border-radius: 99px; background: var(--grey-soft); color: var(--muted); font-size: .68rem; font-weight: 700; letter-spacing: .02em; vertical-align: 1px; }
 .field-error { color: var(--red); font-size: .85rem; font-weight: 600; } .hint { color: var(--muted); font-size: .83rem; }
 .check { display: flex; align-items: center; gap: 9px; min-height: 36px; } .check input { width: 18px; height: 18px; accent-color: var(--blue); }
 .checks { display: flex; flex-wrap: wrap; gap: 4px 18px; }
@@ -387,6 +398,11 @@ body.public { display: flex; flex-direction: column; min-height: 100vh; backgrou
 .auth-aside { display: flex; flex-direction: column; justify-content: center; padding: 44px; color: #d8e8f8; background: linear-gradient(160deg, rgba(4, 24, 46, .9), rgba(10, 73, 136, .85)), #0d2846 url('https://images.unsplash.com/photo-1590674899484-d5640e854abe?auto=format&fit=crop&w=1200&q=80') center / cover; }
 .auth-aside h2 { color: #fff; font-size: 1.7rem; line-height: 1.15; letter-spacing: -.03em; } .auth-note { margin-top: auto; padding-top: 12px; color: #b8d3ee; font-size: .85rem; }
 .auth-main { display: grid; gap: 16px; align-content: center; padding: 44px; }
+.auth-split-wide { width: min(1100px, 100%); } .auth-split-wide .auth-aside { justify-content: flex-start; padding-top: 64px; }
+.register-form .doc-grid { grid-template-columns: minmax(0, 1fr); }
+.doc-upload { flex-direction: row; } .doc-upload .grow.form { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px 14px; } .doc-upload .grow.form > :first-child { grid-column: 1 / -1; }
+@container (max-width: 520px) { .doc-upload .grow.form { grid-template-columns: minmax(0, 1fr); } }
+.doc-grid { container-type: inline-size; } .register-form .legend .hint { margin-left: 6px; font-weight: 400; }
 .segmented { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; padding: 5px; border-radius: 12px; background: var(--bg); border: 1px solid var(--line); }
 .segmented label { cursor: pointer; } .segmented input { position: absolute; opacity: 0; width: 1px; height: 1px; }
 .segmented span { display: flex; align-items: center; justify-content: center; gap: 8px; min-height: 42px; border-radius: 9px; color: var(--muted); font-weight: 700; font-size: .88rem; text-align: center; }

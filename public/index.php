@@ -33,7 +33,7 @@ try {
             if ($method === 'GET') {
                 $_SESSION['return_to'] = array_filter($_GET, 'is_string');
             }
-            flash('Please log in to continue.', 'warning');
+            flash('Please sign in to continue.', 'warning');
             redirect('login');
         }
         if (isset(ROLE_LABELS[$access])) {

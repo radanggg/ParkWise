@@ -99,7 +99,7 @@ function admin_account_password(): void {
     $temp = temporary_password();
     set_password((int)$u['id'], $temp, true);
     log_activity('account', 'Password reset by administrator', $u['full_name'], '', ['user_id' => $u['id']]);
-    flash("Temporary password for {$u['email']}: $temp — it is shown only once and must be changed at next login.", 'sticky');
+    flash("Temporary password for {$u['email']}: $temp (displayed once; change required at next sign-in).", 'sticky');
     redirect('admin/account', ['id' => $u['id']]);
 }
 
@@ -185,11 +185,11 @@ function admin_application_decide(): void {
             log_activity('approval', "Owner application " . strtolower($status), "{$app['applicant_name']} · {$app['business_name']}", $reason, ['user_id' => $app['user_id']]);
             if ($app['user_id']) {
                 notify((int)$app['user_id'], 'approval', 'Owner application ' . strtolower($status),
-                    $approve ? 'You can now add your parking business. Your customer account stays available.' : $reason,
+                    $approve ? 'Owner access granted.' : $reason,
                     url($approve ? 'owner/businesses' : 'customer/apply'));
             }
         });
-        flash($approve ? 'Approved. The applicant is now an owner and keeps the customer account.' : 'Application rejected.');
+        flash($approve ? 'Application approved. Owner access granted.' : 'Application rejected.');
     } catch (UserError $ex) {
         flash($ex->getMessage(), 'error');
     }

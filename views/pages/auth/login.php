@@ -5,14 +5,13 @@
     <ul class="check-list"><li><?= icon('check', 16) ?>See open spaces before you drive</li><li><?= icon('check', 16) ?>Keep your parking history and receipts</li><li><?= icon('check', 16) ?>Manage businesses and guards in one place</li></ul>
   </div>
   <div class="auth-main">
-    <h1>Log in</h1>
-    <p class="muted">Use the email of your ParkWise account.</p>
+    <h1>Sign In</h1>
     <form class="form" method="post" action="<?= e(url('login/submit')) ?>"><?= csrf_field() ?>
-      <?= field('email', 'Email address', '', ['type' => 'email', 'required' => true, 'attrs' => 'autocomplete="username" autofocus']) ?>
+      <?= field('email', 'Email Address', '', ['type' => 'email', 'required' => true, 'attrs' => 'autocomplete="username" autofocus']) ?>
       <?= field('password', 'Password', '', ['type' => 'password', 'required' => true, 'attrs' => 'autocomplete="current-password"']) ?>
-      <button class="btn btn-primary btn-block btn-lg">Log in</button>
+      <button class="btn btn-primary btn-block btn-lg">Sign In</button>
     </form>
-    <p class="muted center">New to ParkWise? <a href="<?= e(url('register')) ?>">Create an account</a></p>
-    <p class="muted small center">Forgot your password? Ask the ParkWise administrator to reset it.</p>
+    <p class="muted center">New to ParkWise? <a href="<?= e(url('register')) ?>">Create Account</a></p>
+    <p class="muted small center">Forgot your password? Contact your administrator.</p>
   </div>
 </section>

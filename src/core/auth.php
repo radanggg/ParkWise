@@ -23,11 +23,11 @@ function current_user(): ?array {
     $idle = ($_SESSION['role'] ?? '') === 'guard' ? config('guard_idle_timeout') : config('idle_timeout');
     $reason = null;
     if (!$row || (int)$row['session_version'] !== (int)($_SESSION['session_version'] ?? 0)) {
-        $reason = 'You were signed out. Please log in again.';
+        $reason = 'Your session has ended. Please sign in again.';
     } elseif (!in_array($row['status'], LOGIN_ALLOWED, true)) {
         $reason = 'Your account is ' . strtolower($row['status']) . '. Contact the ParkWise administrator.';
     } elseif ($now - ($_SESSION['last_seen'] ?? 0) > $idle || $now - ($_SESSION['login_at'] ?? 0) > config('absolute_timeout')) {
-        $reason = 'Your session expired. Please log in again.';
+        $reason = 'Your session has expired. Please sign in again.';
     }
     $roles = $row ? user_roles((int)$row['id']) : [];
     if (!$reason && !$roles) {
@@ -126,10 +126,11 @@ function set_password(int $userId, string $password, bool $mustChange = false): 
     }
 }
 
-function create_user(string $name, string $email, string $phone, string $password, array $roles, bool $mustChange = false): int {
+/** @param array{first:string,middle:string,last:string} $name */
+function create_user(array $name, string $email, string $phone, string $password, array $roles, bool $mustChange = false): int {
     return db_transaction(function () use ($name, $email, $phone, $password, $roles, $mustChange): int {
-        db_run('INSERT INTO users (full_name, email, phone, password_hash, must_change_password) VALUES (?, ?, ?, ?, ?)',
-            [$name, $email, $phone ?: null, password_hash($password, PASSWORD_DEFAULT), (int)$mustChange]);
+        db_run('INSERT INTO users (first_name, middle_name, last_name, email, phone, password_hash, must_change_password) VALUES (?, ?, ?, ?, ?, ?, ?)',
+            [$name['first'], $name['middle'] ?: null, $name['last'], $email, $phone ?: null, password_hash($password, PASSWORD_DEFAULT), (int)$mustChange]);
         $id = (int)db()->lastInsertId();
         foreach ($roles as $role) {
             db_run('INSERT INTO user_roles (user_id, role) VALUES (?, ?)', [$id, $role]);
@@ -138,12 +139,39 @@ function create_user(string $name, string $email, string $phone, string $passwor
     });
 }
 
-/** Shared checks for name, email and phone. @return array field => message */
-function person_errors(string $name, string $email, string $phone, bool $phoneRequired = false, int $exceptUserId = 0): array {
+/** First, middle and last name from the submitted form. @return array{first:string,middle:string,last:string} */
+function name_input(): array {
+    $clean = static fn(string $k): string => (string)preg_replace('/\s+/u', ' ', input($k));
+    return ['first' => $clean('first_name'), 'middle' => $clean('middle_name'), 'last' => $clean('last_name')];
+}
+
+/** Splits a single name string (command line, imports): first word, last word, and the words between. */
+function split_name(string $full): array {
+    $parts = preg_split('/\s+/u', trim($full)) ?: [];
+    $first = array_shift($parts) ?? '';
+    $last = array_pop($parts) ?? '';
+    return ['first' => $first, 'middle' => implode(' ', $parts), 'last' => $last];
+}
+
+/** @return array field => message */
+function name_errors(array $name): array {
     $errors = [];
-    if (mb_strlen($name) < 2 || mb_strlen($name) > 120) {
-        $errors['full_name'] = 'Enter a full name (2 to 120 characters).';
+    $valid = static fn(string $v): bool => (bool)preg_match("/^\p{L}[\p{L}\p{M} .'-]*$/u", $v) && mb_strlen($v) <= 60;
+    if ($name['first'] === '' || !$valid($name['first'])) {
+        $errors['first_name'] = 'Enter a valid first name.';
     }
+    if ($name['middle'] !== '' && !$valid($name['middle'])) {
+        $errors['middle_name'] = 'Enter a valid middle name.';
+    }
+    if ($name['last'] === '' || !$valid($name['last'])) {
+        $errors['last_name'] = 'Enter a valid last name.';
+    }
+    return $errors;
+}
+
+/** Shared checks for name, email and phone. @return array field => message */
+function person_errors(array $name, string $email, string $phone, bool $phoneRequired = false, int $exceptUserId = 0): array {
+    $errors = name_errors($name);
     if (!filter_var($email, FILTER_VALIDATE_EMAIL) || strlen($email) > 160) {
         $errors['email'] = 'Enter a valid email address.';
     } elseif (db_value('SELECT id FROM users WHERE email = ? AND id <> ?', [$email, $exceptUserId])) {

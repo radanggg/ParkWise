@@ -76,7 +76,7 @@ function customer_vehicle_add(): void {
         }
         back_with_errors(['plate_number' => 'This plate number is already registered to an account.'], 'customer/vehicles');
     }
-    flash('Vehicle added. New visits with this plate will appear in your history.');
+    flash('Vehicle registered.');
     redirect('customer/vehicles');
 }
 
@@ -123,11 +123,9 @@ function customer_review_save(): void {
     } catch (UserError $ex) {
         back_with_errors(['review' => $ex->getMessage()], 'lot', ['id' => $lot['id']]);
     }
-    flash('Your review is published.');
+    flash('Review published.');
     redirect('lot', ['id' => $lot['id']]);
 }
-
-const DOCUMENT_LABELS = ['Land Title', 'Business Permit', 'Valid ID'];
 
 function latest_application(): ?array {
     return db_one('SELECT * FROM owner_applications WHERE user_id = ? ORDER BY id DESC LIMIT 1', [uid()]);
@@ -143,65 +141,32 @@ function customer_apply(): void {
 function customer_apply_submit(): void {
     $user = current_user();
     if (in_array('owner', $user['roles'], true)) {
-        throw new UserError('Your account is already an owner account.');
+        throw new UserError('Owner access is already active.');
     }
     if ((latest_application()['status'] ?? '') === 'Pending') {
-        throw new UserError('Your application is already being reviewed.');
+        throw new UserError('An application is already under review.');
     }
-    $errors = [];
-    if (mb_strlen(input('business_name')) < 3 || mb_strlen(input('business_name')) > 150) {
-        $errors['business_name'] = 'Enter the business name (3 to 150 characters).';
-    }
-    if (!preg_match('/^\+?[0-9 ()-]{7,20}$/', input('phone'))) {
-        $errors['phone'] = 'Enter a valid contact number.';
-    }
+    [$business, $phone] = [input('business_name'), input('phone')];
+    $errors = application_errors($business, $phone);
     if (!password_verify((string)($_POST['password'] ?? ''), $user['password_hash'])) {
         $errors['password'] = 'The password is incorrect.';
-    }
-    foreach (DOCUMENT_LABELS as $i => $label) {
-        if (($_FILES["doc_$i"]['error'] ?? UPLOAD_ERR_NO_FILE) === UPLOAD_ERR_NO_FILE) {
-            $errors["doc_$i"] = "Attach your $label.";
-        }
     }
     if ($errors) {
         back_with_errors($errors, 'customer/apply');
     }
-    $stored = [];
+    [$stored, $fileErrors] = store_application_documents();
+    if ($fileErrors) {
+        back_with_errors($fileErrors, 'customer/apply');
+    }
     try {
-        foreach (DOCUMENT_LABELS as $i => $label) {
-            try {
-                $stored[$i] = store_upload($_FILES["doc_$i"], DOCUMENT_DIR, DOCUMENT_TYPES, 8 * 1048576);
-            } catch (UserError $ex) {
-                $errors["doc_$i"] = $ex->getMessage();
-                throw $ex;
-            }
-        }
-        db_transaction(function () use ($user, $stored): void {
-            // Serialises double submits from the same account.
-            db_value('SELECT id FROM users WHERE id = ? FOR UPDATE', [$user['id']]);
-            if (db_value("SELECT 1 FROM owner_applications WHERE user_id = ? AND status = 'Pending'", [$user['id']])) {
-                throw new UserError('Your application is already being reviewed.');
-            }
-            db_run('INSERT INTO owner_applications (user_id, applicant_name, email, phone, business_name) VALUES (?, ?, ?, ?, ?)',
-                [$user['id'], $user['full_name'], $user['email'], input('phone'), input('business_name')]);
-            $appId = (int)db()->lastInsertId();
-            foreach (DOCUMENT_LABELS as $i => $label) {
-                $nameOnDoc = mb_substr(input("doc_name_$i"), 0, 120) ?: $user['full_name'];
-                db_run('INSERT INTO application_documents (application_id, doc_type, name_on_doc, file_path, file_name, file_size) VALUES (?, ?, ?, ?, ?, ?)',
-                    [$appId, $label, $nameOnDoc, $stored[$i]['path'], $stored[$i]['name'], $stored[$i]['size']]);
-            }
-            log_activity('approval', 'Owner application submitted', input('business_name'), '', ['user_id' => $user['id']]);
-            notify_admins('New owner application', $user['full_name'] . ' applied as an owner.', url('admin/application', ['id' => $appId]));
-        });
+        db_transaction(fn() => save_owner_application($user, $business, $phone, $stored));
     } catch (Throwable $ex) {
-        foreach ($stored as $s) {
-            @unlink(DOCUMENT_DIR . '/' . $s['path']);
-        }
+        discard_documents($stored);
         if ($ex instanceof UserError) {
-            back_with_errors($errors ?: ['business_name' => $ex->getMessage()], 'customer/apply');
+            back_with_errors(['business_name' => $ex->getMessage()], 'customer/apply');
         }
         throw $ex;
     }
-    flash('Application submitted. You will be notified after the documents are verified.');
+    flash('Application submitted for review.');
     redirect('customer/apply');
 }

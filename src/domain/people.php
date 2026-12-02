@@ -65,14 +65,14 @@ function lot_guards(int $lotId): array {
  * Assigns an existing guard by email, or creates the guard account.
  * @return string|null temporary password when an account was created
  */
-function assign_guard(int $lotId, array $owner, string $name, string $email, string $phone, string $entrance, string $shift): ?string {
+function assign_guard(int $lotId, array $owner, array $name, string $email, string $phone, string $entrance, string $shift): ?string {
     return db_transaction(function () use ($lotId, $owner, $name, $email, $phone, $entrance, $shift): ?string {
         $lot = find_lot($lotId);
         $user = db_one('SELECT * FROM users WHERE email = ?', [$email]);
         $temp = null;
         if ($user) {
             if (!in_array('guard', user_roles((int)$user['id']), true)) {
-                throw new UserError('This email belongs to an account that is not a guard. Use a different email for the guard account.');
+                throw new UserError('This email is registered to a non-guard account.');
             }
             if (!in_array($user['status'], LOGIN_ALLOWED, true)) {
                 throw new UserError('This guard account is suspended by the platform administrator.');
@@ -89,7 +89,7 @@ function assign_guard(int $lotId, array $owner, string $name, string $email, str
         db_run("INSERT INTO guard_assignments (guard_id, lot_id, entrance, shift_hours, assigned_by) VALUES (?, ?, ?, ?, ?)
                 ON DUPLICATE KEY UPDATE entrance = VALUES(entrance), shift_hours = VALUES(shift_hours), assigned_by = VALUES(assigned_by), status = 'Active'",
             [$guardId, $lotId, $entrance, $shift, $owner['id']]);
-        $guardName = $user['full_name'] ?? $name;
+        $guardName = $user['full_name'] ?? implode(' ', array_filter($name));
         log_activity('guard', 'Guard assigned', "$guardName · {$lot['name']}", '', ['user_id' => $guardId, 'lot_id' => $lotId], $owner);
         notify($guardId, 'account', 'New assignment', "You are now assigned to {$lot['name']} ($entrance, $shift).", url('guard/dashboard', ['lot' => $lotId]));
         return $temp;
@@ -111,7 +111,7 @@ function set_assignment_status(int $assignmentId, int $lotId, string $status, ar
 /** @return string|null reason the user may not review, null when allowed */
 function review_block_reason(array $lot, ?array $user): ?string {
     if (!$user) {
-        return 'Log in as a customer to write a review.';
+        return 'Sign in as a customer to write a review.';
     }
     if (!in_array('customer', $user['roles'], true)) {
         return 'Only customer accounts can write reviews.';
@@ -120,7 +120,7 @@ function review_block_reason(array $lot, ?array $user): ?string {
         return 'You cannot review your own business.';
     }
     $visited = db_value('SELECT 1 ' . customer_sessions_sql() . " AND s.lot_id = ? AND s.status = 'Completed' AND s.is_paid = 1 LIMIT 1", [$user['id'], $lot['id']]);
-    return $visited ? null : 'You can review this business after one of your registered vehicles completes a paid visit here.';
+    return $visited ? null : 'Reviews require a completed, paid visit with a registered vehicle.';
 }
 
 function user_review(int $lotId, int $userId): ?array {

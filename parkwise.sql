@@ -1,5 +1,5 @@
 -- ParkWise schema (walk-in parking only, no seed data). Fresh installs: import this file.
--- Existing installs of the earlier schema: run database/migrations/001_system_upgrade.sql instead.
+-- Existing installs: run the files in database/migrations/ in order, after a backup.
 --
 -- Occupancy is never stored. It is derived:
 --   occupied  = COUNT(parking_sessions WHERE status = 'Active')
@@ -9,7 +9,11 @@ USE parkwise;
 
 CREATE TABLE users (
   id INT AUTO_INCREMENT PRIMARY KEY,
-  full_name VARCHAR(120) NOT NULL,
+  first_name VARCHAR(60) NOT NULL,
+  middle_name VARCHAR(60) DEFAULT NULL,
+  last_name VARCHAR(60) NOT NULL,
+  -- Filled in by the database from the name parts; used wherever a name is displayed.
+  full_name VARCHAR(185) GENERATED ALWAYS AS (CONCAT_WS(' ', first_name, NULLIF(middle_name, ''), NULLIF(last_name, ''))) STORED,
   email VARCHAR(160) NOT NULL,
   phone VARCHAR(40) DEFAULT NULL,
   password_hash VARCHAR(255) NOT NULL,

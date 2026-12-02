@@ -7,10 +7,12 @@ Walk-in parking discovery and management. PHP 8.1+, MySQL/MariaDB, no framework.
 1. Place the project in `C:\xampp\htdocs\parkwise`. Start Apache and MySQL.
 2. Database
    - New install: `C:\xampp\mysql\bin\mysql -u root < parkwise.sql`
-   - Upgrading the original schema: back up with `mysqldump -u root parkwise > backup.sql`, then run once
-     `C:\xampp\mysql\bin\mysql -u root parkwise < database/migrations/001_system_upgrade.sql`
+   - Existing database: back up with `mysqldump -u root parkwise > backup.sql`, then run each migration in
+     `database/migrations/` once, in order, that has not been applied yet. For example:
+     `C:\xampp\mysql\bin\mysql -u root parkwise < database/migrations/002_split_user_names.sql`
 3. If MySQL is not `root` without a password, copy `config/config.local.example.php` to `config/config.local.php` and edit it.
-4. Create the first Super Admin: `C:\xampp\php\php bin/create-admin.php "Your Name" you@example.com`
+4. Create the first Super Admin: `C:\xampp\php\php bin/create-admin.php "First Last" you@example.com`
+   The first word becomes the first name, the last word the last name, and any words between the middle name.
    Or load demo accounts into an empty database: `C:\xampp\php\php bin/seed-demo.php`
 5. Open http://localhost/parkwise/
 6. Maps: see [docs/GOOGLE_MAPS.md](docs/GOOGLE_MAPS.md).

@@ -103,9 +103,9 @@ function owner_business_create(): void {
     notify_admins('New business registration', "{$d['name']} is waiting for approval.", url('admin/business', ['id' => $id]));
     try {
         add_lot_images($id, $files);
-        flash("{$d['name']} was submitted for approval.");
+        flash("{$d['name']} submitted for approval.");
     } catch (UserError $ex) {
-        flash("{$d['name']} was submitted for approval, but a photo was not saved. " . $ex->getMessage(), 'warning');
+        flash("{$d['name']} submitted for approval. A photo was not saved: " . $ex->getMessage(), 'warning');
     }
     redirect('owner/business', ['id' => $id]);
 }
@@ -129,7 +129,7 @@ function owner_business_update(): void {
         back_with_errors($errors, 'owner/business', $back);
     }
     log_activity('business', 'Business information updated', $d['name'], '', ['lot_id' => $lot['id']]);
-    flash('Changes saved. New rates apply to vehicles that enter from now on.');
+    flash('Business information updated.');
     redirect('owner/business', $back);
 }
 
@@ -165,7 +165,7 @@ function owner_business_toggle(): void {
     $closed = input('closed') === '1' ? 1 : 0;
     db_run('UPDATE parking_lots SET is_closed = ? WHERE id = ?', [$closed, $lot['id']]);
     log_activity('business', $closed ? 'Business temporarily closed' : 'Business reopened', $lot['name'], '', ['lot_id' => $lot['id']]);
-    flash($closed ? 'Closed. Guards cannot record new entries until you reopen. Exits still work.' : 'Reopened for new entries.');
+    flash($closed ? 'Business closed to new entries.' : 'Business reopened.');
     redirect('owner/business', ['id' => $lot['id']]);
 }
 
@@ -177,13 +177,13 @@ function owner_business_resubmit(): void {
     db_run("UPDATE parking_lots SET approval_status = 'Pending' WHERE id = ?", [$lot['id']]);
     log_activity('business', 'Business resubmitted', $lot['name'], '', ['lot_id' => $lot['id']]);
     notify_admins('Business resubmitted', "{$lot['name']} is waiting for approval.", url('admin/business', ['id' => $lot['id']]));
-    flash('Resubmitted for approval.');
+    flash('Submitted for approval.');
     redirect('owner/business', ['id' => $lot['id']]);
 }
 
 function owner_guard_assign(): void {
     $lot = posted_lot();
-    [$name, $email, $phone] = [input('full_name'), strtolower(input('email')), input('phone')];
+    [$name, $email, $phone] = [name_input(), strtolower(input('email')), input('phone')];
     $errors = [];
     $exists = (bool)db_value('SELECT 1 FROM users WHERE email = ?', [$email]);
     $personErrors = person_errors($name, $email, $phone);
@@ -208,8 +208,8 @@ function owner_guard_assign(): void {
         back_with_errors($errors, 'owner/business', ['id' => $lot['id'], 'tab' => 'guards']);
     }
     flash($temp
-        ? "Guard account created. Email: $email — temporary password: $temp — share it now, it is shown only once. The guard must change it at first login."
-        : 'Existing guard assigned to this business.', $temp ? 'sticky' : 'success');
+        ? "Guard account created for $email. Temporary password: $temp (displayed once; change required at first sign-in)."
+        : 'Guard assigned.', $temp ? 'sticky' : 'success');
     redirect('owner/business', ['id' => $lot['id'], 'tab' => 'guards']);
 }
 
@@ -217,7 +217,7 @@ function owner_guard_update(): void {
     $lot = posted_lot();
     $status = ['suspend' => 'Suspended', 'reinstate' => 'Active', 'remove' => 'Removed'][input('do')] ?? throw new HttpError(400, 'Unknown action.');
     set_assignment_status((int)input('assignment_id'), $lot['id'], $status, current_user());
-    flash('Assignment updated. Other businesses of this guard are not affected.');
+    flash('Guard assignment updated.');
     redirect('owner/business', ['id' => $lot['id'], 'tab' => 'guards']);
 }
 
@@ -225,7 +225,7 @@ function owner_session_void(): void {
     $lot = posted_lot();
     try {
         void_session((int)input('session_id'), $lot['id'], current_user(), input('reason'));
-        flash('Entry voided. Occupancy was updated.');
+        flash('Entry voided.');
     } catch (UserError $ex) {
         flash($ex->getMessage(), 'error');
     }

@@ -1,8 +1,8 @@
 <?php $counts = array_count_values(array_column($lots, 'approval_status')); ?>
-<?= page_header('Businesses', 'Review registrations and monitor every parking business on the platform.', '<a class="btn btn-light" href="' . e(url('admin/map')) . '">' . icon('map') . 'Platform map</a>') ?>
+<?= page_header('Business Management', '', '<a class="btn btn-light" href="' . e(url('admin/map')) . '">' . icon('map') . 'Platform Map</a>') ?>
 <nav class="tabs" aria-label="Approval status"><?php foreach (['' => 'All', 'Pending' => 'Pending', 'Approved' => 'Approved', 'Rejected' => 'Rejected', 'Suspended' => 'Suspended'] as $k => $l): ?><a href="<?= e(url('admin/businesses', ['status' => $k, 'q' => query('q')])) ?>" <?= query('status') === $k ? 'class="active" aria-current="page"' : '' ?>><?= $l ?><?php if ($k !== '' && query('status') === '' && !empty($counts[$k])): ?> <span class="tab-count"><?= $counts[$k] ?></span><?php endif; ?></a><?php endforeach; ?></nav>
-<section class="panel"><form class="filters" method="get" action="index.php"><input type="hidden" name="r" value="admin/businesses"><input type="hidden" name="status" value="<?= e(query('status')) ?>"><div class="field grow"><label for="q">Business, address or owner</label><input id="q" name="q" value="<?= e(query('q')) ?>"></div><div class="filter-actions"><button class="btn btn-primary">Search</button><a class="btn" href="<?= e(url('admin/businesses')) ?>">Clear</a></div></form></section>
-<?php if (!$lots): ?><section class="panel"><?= empty_state('No businesses match', 'Try another status or search.') ?></section><?php else: ?>
+<section class="panel"><form class="filters" method="get" action="index.php"><input type="hidden" name="r" value="admin/businesses"><input type="hidden" name="status" value="<?= e(query('status')) ?>"><div class="field grow"><label for="q">Business, Address or Owner</label><input id="q" name="q" value="<?= e(query('q')) ?>"></div><div class="filter-actions"><button class="btn btn-primary">Search</button><a class="btn" href="<?= e(url('admin/businesses')) ?>">Clear</a></div></form></section>
+<?php if (!$lots): ?><section class="panel"><?= empty_state('No results', 'Adjust the filters and try again.') ?></section><?php else: ?>
 <div class="card-grid">
   <?php foreach ($lots as $l): ?>
     <article class="biz-card">

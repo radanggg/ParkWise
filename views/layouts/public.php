@@ -7,10 +7,10 @@
     <a class="hide-sm" href="<?= e(url('find')) ?>">Find Parking</a>
     <?php if ($isLanding): ?><a class="hide-md" href="#how-it-works">How it works</a><?php endif; ?>
     <?php if ($me): ?>
-      <a class="btn btn-primary btn-sm" href="<?= e(url(ROLE_HOME[current_role()])) ?>">Open dashboard</a>
+      <a class="btn btn-primary btn-sm" href="<?= e(url(ROLE_HOME[current_role()])) ?>">Open Dashboard</a>
     <?php else: ?>
-      <a href="<?= e(url('login')) ?>">Log in</a>
-      <a class="btn btn-primary btn-sm" href="<?= e(url('register')) ?>">Create account</a>
+      <a href="<?= e(url('login')) ?>">Sign In</a>
+      <a class="btn btn-primary btn-sm" href="<?= e(url('register')) ?>">Create Account</a>
     <?php endif; ?>
   </nav>
 </div></header>
