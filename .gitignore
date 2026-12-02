@@ -1,5 +1,9 @@
 /config/config.local.php
+
+/storage/backups/
+
 /storage/documents/*
 !/storage/documents/.gitkeep
+
 /public/uploads/lots/*
 !/public/uploads/lots/.gitkeep
