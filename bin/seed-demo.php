@@ -12,12 +12,10 @@ mt_srand(7);
 $pw = 'Parkwise123';
 db_transaction(function () use ($pw): void {
     create_user(split_name('Demo Admin'), 'admin@parkwise.test', '', $pw, ['superadmin']);
-    $o1 = create_user(split_name('Alex Morgan'), 'owner@parkwise.test', '+63 917 222 3344', $pw, ['customer', 'owner']);
-    $o2 = create_user(split_name('Sam Rivera'), 'owner2@parkwise.test', '+63 917 222 3355', $pw, ['customer', 'owner']);
+    $o1 = create_user(split_name('Alex Morgan'), 'owner@parkwise.test', '+63 917 222 3344', $pw, ['owner']);
+    $o2 = create_user(split_name('Sam Rivera'), 'owner2@parkwise.test', '+63 917 222 3355', $pw, ['owner']);
     $g1 = create_user(split_name('Chris Reyes'), 'guard@parkwise.test', '+63 917 444 5566', $pw, ['guard']);
     $g2 = create_user(split_name('Pat Santos'), 'guard2@parkwise.test', '+63 917 777 8899', $pw, ['guard']);
-    $c1 = create_user(split_name('Jordan Davis'), 'customer@parkwise.test', '+63 917 111 2233', $pw, ['customer']);
-    create_user(split_name('Liza Mendoza'), 'customer2@parkwise.test', '', $pw, ['customer']);
     $base = ['description' => null, 'contact_phone' => '+63 62 991 0000', 'grace_minutes' => 0, 'is_24h' => 1,
         'opens_at' => null, 'closes_at' => null, 'open_days' => implode(',', WEEK_DAYS), 'is_closed' => 0];
     $area = static fn(string $name): int => (int)db_value('SELECT id FROM areas WHERE name = ?', [$name]);
@@ -39,7 +37,6 @@ db_transaction(function () use ($pw): void {
     foreach ([[$g1, $lots[0], $o1], [$g1, $lots[1], $o1], [$g1, $lots[3], $o2], [$g2, $lots[0], $o1]] as $a) {
         db_run('INSERT INTO guard_assignments (guard_id, lot_id, assigned_by) VALUES (?, ?, ?)', $a);
     }
-    db_run("INSERT INTO vehicles (user_id, make_model, plate_number, plate_key, is_default, created_at) VALUES (?, 'Toyota Vios', 'ABC 1234', 'ABC1234', 1, NOW() - INTERVAL 40 DAY)", [$c1]);
     $visit = static function (int $lotId, string $plate, int $in, ?int $out, bool $paid, string $type = 'Car') use ($g1): void {
         $r = db_one('SELECT r.*, l.grace_minutes FROM lot_rates r JOIN parking_lots l ON l.id = r.lot_id WHERE r.lot_id = ? AND r.vehicle_type = ?', [$lotId, $type]);
         $fee = $out ? parking_fee($r, $out - $in) : null;
@@ -78,4 +75,4 @@ db_transaction(function () use ($pw): void {
     }
     db_run("UPDATE parking_sessions SET receipt_no = CONCAT('PW-', DATE_FORMAT(paid_at, '%Y%m%d'), '-', LPAD(id, 6, '0')) WHERE is_paid = 1");
 });
-echo "Demo data loaded. Every password is: $pw\nadmin@parkwise.test, owner@parkwise.test, owner2@parkwise.test, guard@parkwise.test, guard2@parkwise.test, customer@parkwise.test, customer2@parkwise.test\n";
+echo "Demo data loaded. Every password is: $pw\nadmin@parkwise.test, owner@parkwise.test, owner2@parkwise.test, guard@parkwise.test, guard2@parkwise.test\nDrivers need no account. Paid visit of ABC 1234 at Pilar Street Parking has a receipt for trying reviews\n";

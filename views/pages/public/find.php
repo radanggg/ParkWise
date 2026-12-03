@@ -1,6 +1,6 @@
 <?php
 $toggleIcons = ['open' => 'clock', 'h24' => 'calendar', 'space' => 'car', 'rated' => 'star'];
-$filtered = query('q') !== '' || query('area') !== '' || query('max_rate') !== '' || $vehicle || $amenityFilter
+$filtered = query('q') !== '' || query('area') !== '' || query('max_rate') !== '' || $vehicle || $amenityFilter || query('saved') === '1'
     || array_filter(array_keys(FIND_TOGGLES), static fn($k) => query($k) === '1');
 ?>
 <?= page_header('Find Parking', 'Live availability in Zamboanga City', '<button type="button" class="btn" data-locate>' . icon('nav') . 'Use My Location</button>') ?>
@@ -17,6 +17,7 @@ $filtered = query('q') !== '' || query('area') !== '' || query('max_rate') !== '
     <button class="btn btn-primary">Search</button>
   </div>
   <div class="chip-row" role="group" aria-label="Filters">
+    <label class="filter-chip"><input type="checkbox" name="saved" value="1" <?= query('saved') === '1' ? 'checked' : '' ?>><span><?= icon('heart', 15) ?>Saved<span data-saved-count></span></span></label><input type="hidden" name="ids" value="<?= e(query('ids')) ?>" data-saved-ids>
     <?php foreach (FIND_TOGGLES as $k => $label): ?><label class="filter-chip"><input type="checkbox" name="<?= $k ?>" value="1" <?= query($k) === '1' ? 'checked' : '' ?>><span><?= icon($toggleIcons[$k], 15) ?><?= e($label) ?></span></label><?php endforeach; ?>
     <span class="chip-divider" aria-hidden="true"></span>
     <?php foreach (amenities() as $code => $name): ?><label class="filter-chip"><input type="checkbox" name="amenity[]" value="<?= e($code) ?>" <?= in_array($code, $amenityFilter, true) ? 'checked' : '' ?>><span><?= icon(amenity_icon($code), 15) ?><?= e($name) ?></span></label><?php endforeach; ?>
@@ -33,8 +34,9 @@ $filtered = query('q') !== '' || query('area') !== '' || query('max_rate') !== '
 
 <div class="find-layout" data-find-layout>
   <section class="find-results" aria-label="Results">
-    <?php if (!$lots): ?><div class="panel"><?= empty_state('No results', 'Remove a filter or search another barangay.', $filtered ? '<a class="btn" href="' . e(url('find')) . '">Clear Filters</a>' : '') ?></div>
-    <?php else: ?><div class="lot-list" data-distance-list="<?= query('sort') === '' ? 'sort' : 'label' ?>"><?php foreach ($lots as $lot): ?><?= partial('lot_row', ['lot' => $lot, 'fav' => in_array($lot['id'], $favorites, true), 'showFav' => current_role() === 'customer', 'vehicle' => $vehicle]) ?><?php endforeach; ?></div><?php endif; ?>
+    <?php if (!$lots && query('saved') === '1' && query('ids') === ''): ?><div class="panel"><?= empty_state('No saved parking yet', 'Tap the heart on a parking business to save it on this device.') ?></div>
+    <?php elseif (!$lots): ?><div class="panel"><?= empty_state('No results', 'Remove a filter or search another barangay.', $filtered ? '<a class="btn" href="' . e(url('find')) . '">Clear Filters</a>' : '') ?></div>
+    <?php else: ?><div class="lot-list" data-distance-list="<?= query('sort') === '' ? 'sort' : 'label' ?>"><?php foreach ($lots as $lot): ?><?= partial('lot_row', ['lot' => $lot, 'vehicle' => $vehicle]) ?><?php endforeach; ?></div><?php endif; ?>
   </section>
   <section class="find-map" aria-label="Parking map">
     <?= partial('parking_map', ['mapData' => $mapData]) ?>

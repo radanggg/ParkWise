@@ -1,5 +1,7 @@
 -- ParkWise database: the complete schema in one file (walk-in parking, Zamboanga City).
 -- Creates the `parkwise` database with every table, the 98 barangays and the amenity list. No accounts or demo data.
+-- Accounts exist only for parking business owners (and owner applicants), guards and the Super Admin.
+-- Drivers need no account: they browse, save parking in their browser, and review a visit with its receipt number.
 -- Import:  C:\xampp\mysql\bin\mysql -u root < parkwise.sql
 -- To reinstall, back up and drop the old `parkwise` database first; importing does not keep existing data.
 --
@@ -30,7 +32,8 @@ CREATE TABLE users (
 
 CREATE TABLE user_roles (
   user_id INT NOT NULL,
-  role ENUM('customer','owner','guard','superadmin') NOT NULL,
+  -- applicant: registered a business, waiting for Super Admin approval; becomes owner when approved
+  role ENUM('applicant','owner','guard','superadmin') NOT NULL,
   PRIMARY KEY (user_id, role),
   FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE
 ) ENGINE=InnoDB;
@@ -144,29 +147,7 @@ CREATE TABLE lot_images (
   CONSTRAINT fk_images_lot FOREIGN KEY (lot_id) REFERENCES parking_lots(id) ON DELETE CASCADE
 ) ENGINE=InnoDB;
 
-CREATE TABLE vehicles (
-  id INT AUTO_INCREMENT PRIMARY KEY,
-  user_id INT NOT NULL,
-  make_model VARCHAR(100) NOT NULL,
-  plate_number VARCHAR(30) NOT NULL,
-  vehicle_type VARCHAR(40) NOT NULL DEFAULT 'Sedan',
-  color VARCHAR(40) DEFAULT 'Silver',
-  is_default TINYINT(1) NOT NULL DEFAULT 0,
-  created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
-  plate_key VARCHAR(20) NOT NULL,
-  UNIQUE KEY uq_vehicle_plate (plate_key),
-  KEY user_id (user_id),
-  FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE
-) ENGINE=InnoDB;
 
-CREATE TABLE favorites (
-  user_id INT NOT NULL,
-  lot_id INT NOT NULL,
-  PRIMARY KEY (user_id, lot_id),
-  KEY lot_id (lot_id),
-  FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE,
-  FOREIGN KEY (lot_id) REFERENCES parking_lots(id) ON DELETE CASCADE
-) ENGINE=InnoDB;
 
 -- Many-to-many: a guard can work for several businesses, including businesses of different owners.
 CREATE TABLE guard_assignments (
@@ -227,7 +208,8 @@ CREATE TABLE parking_sessions (
 CREATE TABLE reviews (
   id INT AUTO_INCREMENT PRIMARY KEY,
   lot_id INT NOT NULL,
-  user_id INT DEFAULT NULL,
+  -- The paid visit being reviewed: drivers prove it with the receipt number and plate number
+  session_id INT NOT NULL,
   reviewer_name VARCHAR(120) NOT NULL,
   rating INT NOT NULL,
   -- Optional scores, 1 to 5: rates, security, space and flood safety
@@ -237,9 +219,10 @@ CREATE TABLE reviews (
   rating_flooding TINYINT DEFAULT NULL,
   comment TEXT NOT NULL,
   created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
-  UNIQUE KEY uq_review (lot_id, user_id),
+  UNIQUE KEY uq_review_session (session_id),
+  KEY idx_reviews_lot (lot_id),
   CONSTRAINT fk_reviews_lot FOREIGN KEY (lot_id) REFERENCES parking_lots(id) ON DELETE CASCADE,
-  CONSTRAINT fk_reviews_user FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE SET NULL,
+  CONSTRAINT fk_reviews_session FOREIGN KEY (session_id) REFERENCES parking_sessions(id) ON DELETE CASCADE,
   CONSTRAINT chk_rating CHECK (rating BETWEEN 1 AND 5),
   CONSTRAINT chk_category_ratings CHECK (
     (rating_rates IS NULL OR rating_rates BETWEEN 1 AND 5) AND (rating_security IS NULL OR rating_security BETWEEN 1 AND 5)
@@ -291,7 +274,7 @@ CREATE TABLE approval_records (
 CREATE TABLE notifications (
   id INT AUTO_INCREMENT PRIMARY KEY,
   user_id INT NOT NULL,
-  category ENUM('account','approval','parking','business','review') NOT NULL,
+  category ENUM('account','approval','business','review') NOT NULL,
   title VARCHAR(160) NOT NULL,
   body VARCHAR(400) DEFAULT NULL,
   link VARCHAR(255) DEFAULT NULL,
@@ -304,7 +287,7 @@ CREATE TABLE notifications (
 -- A row means the user switched that category off.
 CREATE TABLE notification_opt_outs (
   user_id INT NOT NULL,
-  category ENUM('parking','business','review') NOT NULL,
+  category ENUM('business','review') NOT NULL,
   PRIMARY KEY (user_id, category),
   CONSTRAINT fk_optout_user FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE
 ) ENGINE=InnoDB;
@@ -325,12 +308,12 @@ CREATE TABLE activity_logs (
   KEY idx_logs_lot (lot_id)
 ) ENGINE=InnoDB;
 
--- Corrections sent by customers about a business's details
+-- Corrections anyone can send about a business's details (no account needed)
 CREATE TABLE lot_reports (
   id INT AUTO_INCREMENT PRIMARY KEY,
   lot_id INT NOT NULL,
-  user_id INT DEFAULT NULL,
   reporter_name VARCHAR(185) NOT NULL,
+  ip_address VARCHAR(45) NOT NULL DEFAULT '',
   topic ENUM('Rates','Hours','Location','Amenities','Contact','Closed','Other') NOT NULL,
   details TEXT NOT NULL,
   status ENUM('Open','Resolved') NOT NULL DEFAULT 'Open',
@@ -340,7 +323,7 @@ CREATE TABLE lot_reports (
   created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
   KEY idx_reports_status (status, created_at),
   KEY idx_reports_lot (lot_id),
+  KEY idx_reports_ip (ip_address, created_at),
   CONSTRAINT fk_reports_lot FOREIGN KEY (lot_id) REFERENCES parking_lots(id) ON DELETE CASCADE,
-  CONSTRAINT fk_reports_user FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE SET NULL,
   CONSTRAINT fk_reports_admin FOREIGN KEY (resolved_by) REFERENCES users(id) ON DELETE SET NULL
 ) ENGINE=InnoDB;

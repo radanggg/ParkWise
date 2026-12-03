@@ -70,24 +70,32 @@
     $$('form[data-sent]').forEach((f) => { delete f.dataset.sent; $$('button', f).forEach((b) => { b.disabled = false; }); });
   });
 
-  // Create Account: business application fields follow the selected account type
-  const ownerSection = $('[data-owner-section]');
-  if (ownerSection) {
-    const phone = $('[data-owner-required]');
-    const submit = $('[data-submit-label]');
-    const sync = () => {
-      const owner = $('[data-intent][value=owner]').checked;
-      ownerSection.hidden = !owner;
-      ownerSection.disabled = !owner;
-      phone.required = owner;
-      const label = $(`label[for=${phone.id}]`);
-      label.querySelector('.req, .opt')?.remove();
-      label.insertAdjacentHTML('beforeend', owner ? '<span class="req" aria-hidden="true">*</span>' : '<span class="opt">Optional</span>');
-      submit.textContent = owner ? 'Create Account and Submit Application' : 'Create Account';
-    };
-    $$('[data-intent]').forEach((r) => r.addEventListener('change', sync));
-    sync();
-  }
+  // Saved parking: kept in this browser, no account needed. Hearts carry data-save="<business id>".
+  const SAVED_KEY = 'pw_saved';
+  let saved = new Set();
+  try { saved = new Set(JSON.parse(localStorage.getItem(SAVED_KEY) || '[]').map(String)); } catch { /* storage blocked or corrupt: start empty */ }
+  const paintSaved = () => {
+    $$('[data-save]').forEach((b) => {
+      const on = saved.has(b.dataset.save);
+      b.classList.toggle('is-saved', on);
+      b.setAttribute('aria-pressed', String(on));
+      b.title = on ? 'Remove from saved' : 'Save';
+      const label = $('[data-save-label]', b);
+      if (label) label.textContent = on ? 'Saved' : 'Save';
+    });
+    // Find Parking's "Saved" filter sends the saved ids along with the search
+    $$('[data-saved-ids]').forEach((i) => { i.value = [...saved].join(','); });
+    $$('[data-saved-count]').forEach((n) => { n.textContent = saved.size ? ` (${saved.size})` : ''; });
+  };
+  document.addEventListener('click', (e) => {
+    const b = e.target.closest('[data-save]');
+    if (!b) return;
+    e.preventDefault();
+    if (saved.has(b.dataset.save)) saved.delete(b.dataset.save); else saved.add(b.dataset.save);
+    try { localStorage.setItem(SAVED_KEY, JSON.stringify([...saved])); } catch { /* keep for this page only */ }
+    paintSaved();
+  });
+  paintSaved();
 
   // Find Parking: chips and dropdowns apply at once; typing still needs Enter or Search
   $$('form[data-auto-filter]').forEach((form) => form.addEventListener('change', (e) => {
@@ -199,7 +207,7 @@
     setInterval(refresh, 20000);
   }
 
-  // Distance from the customer: label each card and optionally sort by it
+  // Distance from the driver: label each card and optionally sort by it
   const toRad = (d) => d * Math.PI / 180;
   const km = (a, b) => {
     const h = Math.sin(toRad(b.lat - a.lat) / 2) ** 2 + Math.cos(toRad(a.lat)) * Math.cos(toRad(b.lat)) * Math.sin(toRad(b.lng - a.lng) / 2) ** 2;

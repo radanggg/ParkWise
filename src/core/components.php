@@ -286,11 +286,8 @@ function navigation(string $role): array {
     $item = static fn(string $route, string $label, string $icon, array $params = [], int $badge = 0): array
         => compact('route', 'label', 'icon', 'params', 'badge');
     $groups = match ($role) {
-        'customer' => [
-            ['Overview', [$item('customer/dashboard', 'Dashboard', 'grid')]],
-            ['Discover', [$item('find', 'Find Parking', 'search'), $item('customer/favorites', 'Saved Parking', 'heart')]],
-            ['My activity', [$item('customer/vehicles', 'My Vehicles', 'car'), $item('customer/history', 'Parking History', 'clock'), $item('customer/reviews', 'My Reviews', 'star')]],
-            ['For owners', in_array('owner', current_user()['roles'], true) ? [] : [$item('customer/apply', 'Become an Owner', 'building')]],
+        'applicant' => [
+            ['Owner application', [$item('apply', 'My Application', 'file')]],
         ],
         'owner' => [
             ['Overview', [$item('owner/businesses', 'My Parking Businesses', 'grid'), $item('owner/business/new', 'Add Parking Business', 'plus')]],
@@ -341,7 +338,7 @@ function navigation(string $role): array {
 
 /** Which menu entry is highlighted for pages that are not in the menu themselves. */
 function nav_parent(string $route): string {
-    return ['lot' => 'find', 'owner/business' => 'owner/businesses', 'admin/business' => 'admin/businesses', 'admin/account' => 'admin/accounts',
+    return ['owner/business' => 'owner/businesses', 'admin/business' => 'admin/businesses', 'admin/account' => 'admin/accounts',
         'admin/application' => 'admin/applications'][$route] ?? $route;
 }
 

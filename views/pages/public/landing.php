@@ -3,7 +3,7 @@
     <p class="eyebrow eyebrow-light"><span class="live-dot"></span>Live availability · Zamboanga City</p>
     <h1>Your space.<br><span>Your way.</span></h1>
     <p class="hero-lead">Live availability at registered parking businesses. No reservations, just drive in.</p>
-    <div class="hero-cta"><a class="btn btn-white" href="<?= e(url('find')) ?>"><?= icon('search') ?>Explore parking</a><a class="btn btn-outline-light" href="<?= e(url('register')) ?>">Join ParkWise</a></div>
+    <div class="hero-cta"><a class="btn btn-white" href="<?= e(url('find')) ?>"><?= icon('search') ?>Explore parking</a><a class="btn btn-outline-light" href="<?= e(url('register')) ?>">List Your Parking</a></div>
     <ul class="hero-proof"><li><b><?= $lotCount ?></b>Verified parking <?= $lotCount === 1 ? 'business' : 'businesses' ?></li><li><b><?= count($areas) ?></b><?= count($areas) === 1 ? 'Barangay' : 'Barangays' ?> covered</li><li><b>Live</b>Space counts from the gate</li></ul>
   </div>
 </section>
@@ -52,7 +52,7 @@
 
 <section class="wrap featured" aria-labelledby="featuredTitle">
   <div class="section-heading"><div><p class="eyebrow">ParkWise picks</p><h2 id="featuredTitle">Parking worth knowing about.</h2></div><a class="text-link" href="<?= e(url('find')) ?>">See all on the map →</a></div>
-  <?php if ($lots): ?><div class="card-grid"><?php foreach ($lots as $lot): ?><?= partial('lot_card', ['lot' => $lot, 'fav' => false, 'showFav' => false]) ?><?php endforeach; ?></div>
+  <?php if ($lots): ?><div class="card-grid"><?php foreach ($lots as $lot): ?><?= partial('lot_card', ['lot' => $lot]) ?><?php endforeach; ?></div>
   <?php else: ?><div class="panel"><?= empty_state('No parking businesses available') ?></div><?php endif; ?>
 </section>
 
@@ -66,4 +66,4 @@
   </ol>
 </div></section>
 
-<section class="wrap owner-cta"><div><p class="eyebrow">Own a parking business?</p><h2>Bring your parking business to ParkWise.</h2><p>Manage all your locations, guards, vehicle records and revenue in one place.</p></div><a class="btn btn-primary btn-lg" href="<?= e(url('register', ['intent' => 'owner'])) ?>">Apply as an owner →</a></section>
+<section class="wrap owner-cta"><div><p class="eyebrow">Own a parking business?</p><h2>Bring your parking business to ParkWise.</h2><p>Manage all your locations, guards, vehicle records and revenue in one place.</p></div><a class="btn btn-primary btn-lg" href="<?= e(url('register')) ?>">Apply as an owner →</a></section>

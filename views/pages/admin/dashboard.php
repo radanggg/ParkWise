@@ -1,10 +1,10 @@
 <?= page_header('Platform Overview') ?>
 <?= stats([
-  ['Customers', (string)($roles['customer'] ?? 0), 'Registered drivers', '', 'user'],
+  ['Visits Today', (string)$visitsToday, 'Vehicle entries on the platform', '', 'car'],
   ['Business Owners', (string)($roles['owner'] ?? 0), 'Verified owners', '', 'building'],
   ['Parking Guards', (string)($roles['guard'] ?? 0), 'Guard accounts', '', 'shield'],
   ['Registered Businesses', (string)array_sum($approval), 'All approval states', '', 'grid'],
-  ['Approved Businesses', (string)($approval['Approved'] ?? 0), 'Visible to customers', '', 'check'],
+  ['Approved Businesses', (string)($approval['Approved'] ?? 0), 'Visible to drivers', '', 'check'],
   ['Pending Approvals', (string)(($approval['Pending'] ?? 0) + $pendingAppCount), $pendingAppCount . ' owners, ' . ($approval['Pending'] ?? 0) . ' businesses', '', 'file'],
   ['Active Accounts', (string)(($status['Active'] ?? 0) + ($status['Warned'] ?? 0)), ($status['Warned'] ?? 0) . ' with a warning', '', 'users'],
   ['Suspended Accounts', (string)(($status['Suspended'] ?? 0) + ($status['Revoked'] ?? 0)), ($status['Revoked'] ?? 0) . ' revoked', '', 'x'],

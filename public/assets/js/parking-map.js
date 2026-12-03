@@ -173,7 +173,7 @@
     if (marker.isPopupOpen()) marker.getPopup().update();
   }));
 
-  // Customer position: one marker that moves, and a circle for its accuracy
+  // Driver position: one marker that moves, and a circle for its accuracy
   let me = null;
   let circle = null;
   document.addEventListener('parkwise:location', ({ detail }) => {
@@ -184,7 +184,7 @@
     }
     me.setLatLng(point);
     circle.setLatLng(point).setRadius(detail.accuracy);
-    // Show the customer together with the three nearest businesses.
+    // Show the driver together with the three nearest businesses.
     const nearest = points().sort((a, b) => point.distanceTo(a) - point.distanceTo(b)).slice(0, 3);
     map.fitBounds(L.latLngBounds([point, ...nearest]), { padding: [48, 48], maxZoom: 16 });
   });

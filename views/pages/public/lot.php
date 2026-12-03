@@ -21,7 +21,7 @@ $reportOpen = form_error('topic') || form_error('details');
   </div>
   <div class="actions">
     <a class="btn btn-primary" target="_blank" rel="noopener" href="<?= e(directions_url($lot)) ?>"><?= icon('nav') ?>Get Directions</a>
-    <?php if (current_role() === 'customer'): ?><?= action_button('customer/favorite', ['lot_id' => $lot['id'], 'back' => 'lot'], icon('heart') . ($isFavorite ? 'Saved' : 'Save'), 'btn' . ($isFavorite ? ' is-saved' : '')) ?><?php endif; ?>
+    <button type="button" class="btn save-btn" data-save="<?= $lot['id'] ?>" aria-pressed="false" title="Save"><?= icon('heart') ?><span data-save-label>Save</span></button>
   </div>
 </header>
 
@@ -105,19 +105,28 @@ $reportOpen = form_error('topic') || form_error('details');
         </div>
       </div><?php endif; ?>
       <?= partial('reviews', ['reviews' => $reviews]) ?>
+      <?php if (!$isOwnLot): ?>
       <div class="panel-foot review-form-wrap">
-        <?php if ($blockReason): ?><p class="muted small"><?= icon('info', 15) ?> <?= e($blockReason) ?></p><?php else: ?>
-        <form class="form" method="post" action="<?= e(url('customer/review')) ?>"><?= csrf_field() ?><input type="hidden" name="lot_id" value="<?= $lot['id'] ?>">
-          <h3><?= $myReview ? 'Update Your Review' : 'Write a Review' ?></h3>
-          <?php if ($err = form_error('review')): ?><p class="field-error" role="alert"><?= e($err) ?></p><?php endif; ?>
-          <div class="field"><span class="legend">Overall <span class="req" aria-hidden="true">*</span></span><?= star_input('rating', (int)old('rating', $myReview['rating'] ?? 0), 'Overall rating') ?></div>
-          <div class="field"><span class="legend">Scores <span class="opt">Optional</span></span>
-            <div class="category-inputs"><?php foreach (REVIEW_CATEGORIES as $key => $label): ?><div class="category-input"><span><b><?= e($label) ?></b><small><?= e(REVIEW_CATEGORY_HINTS[$key]) ?></small></span><?= star_input("rating_$key", (int)old("rating_$key", $myReview["rating_$key"] ?? 0), "$label score", 20, false) ?></div><?php endforeach; ?></div>
-          </div>
-          <?= field('comment', 'Review', $myReview['comment'] ?? '', ['type' => 'textarea', 'rows' => 3, 'required' => true, 'attrs' => 'minlength="5" maxlength="1000" placeholder="Rates, security, space, ease of entry"']) ?>
-          <div><button class="btn btn-primary"><?= $myReview ? 'Update Review' : 'Submit Review' ?></button></div>
-        </form><?php endif; ?>
+        <details class="review-compose" <?= form_error('review') ? 'open' : '' ?>>
+          <summary class="btn btn-primary"><?= icon('star', 16) ?>Rate Your Visit</summary>
+          <form class="form" method="post" action="<?= e(url('review')) ?>"><?= csrf_field() ?><input type="hidden" name="lot_id" value="<?= $lot['id'] ?>">
+            <p class="note"><?= icon('info', 16) ?>Use the receipt number and plate number from your parking receipt. One review per paid visit; sending again with the same receipt updates it.</p>
+            <?php if ($err = form_error('review')): ?><p class="alert alert-red" role="alert"><span><?= e($err) ?></span></p><?php endif; ?>
+            <div class="form-grid">
+              <?= field('receipt_no', 'Receipt Number', '', ['required' => true, 'attrs' => 'maxlength="40" placeholder="PW-20261202-000123" autocomplete="off" autocapitalize="characters"']) ?>
+              <?= field('plate', 'Plate Number', '', ['required' => true, 'attrs' => 'maxlength="15" placeholder="ABC 1234" autocomplete="off" autocapitalize="characters"']) ?>
+            </div>
+            <?= field('reviewer_name', 'Your Name', '', ['optional' => true, 'attrs' => 'maxlength="60" autocomplete="name"', 'hint' => 'Shown with your review. Leave empty to post as "Verified driver".']) ?>
+            <div class="field"><span class="legend">Overall <span class="req" aria-hidden="true">*</span></span><?= star_input('rating', (int)old('rating', 0), 'Overall rating') ?></div>
+            <div class="field"><span class="legend">Scores <span class="opt">Optional</span></span>
+              <div class="category-inputs"><?php foreach (REVIEW_CATEGORIES as $key => $label): ?><div class="category-input"><span><b><?= e($label) ?></b><small><?= e(REVIEW_CATEGORY_HINTS[$key]) ?></small></span><?= star_input("rating_$key", (int)old("rating_$key", 0), "$label score", 20, false) ?></div><?php endforeach; ?></div>
+            </div>
+            <?= field('comment', 'Review', '', ['type' => 'textarea', 'rows' => 3, 'required' => true, 'attrs' => 'minlength="5" maxlength="1000" placeholder="Rates, security, space, ease of entry"']) ?>
+            <div><button class="btn btn-primary">Post Review</button></div>
+          </form>
+        </details>
       </div>
+      <?php endif; ?>
     </section>
   </div>
 
@@ -130,8 +139,7 @@ $reportOpen = form_error('topic') || form_error('details');
         <?php if ($lot['contact_phone']): ?><a class="btn btn-block" href="tel:<?= e(preg_replace('/[^+\d]/', '', $lot['contact_phone'])) ?>"><?= icon('phone') ?>Call <?= e($lot['contact_phone']) ?></a><?php endif; ?>
       </div>
       <div class="panel-foot aside-report">
-        <?php if ($canReport): ?><button type="button" class="link-btn" data-open="reportDialog"><?= icon('flag', 15) ?>Report Incorrect Info</button>
-        <?php elseif (!current_user()): ?><a href="<?= e(url('login')) ?>"><?= icon('flag', 15) ?>Sign in to report incorrect info</a><?php endif; ?>
+        <?php if (!$isOwnLot): ?><button type="button" class="link-btn" data-open="reportDialog"><?= icon('flag', 15) ?>Report Incorrect Info</button><?php endif; ?>
       </div>
     </section>
   </aside>
@@ -140,17 +148,18 @@ $reportOpen = form_error('topic') || form_error('details');
 <?php if ($nearby): ?>
 <section class="nearby" aria-labelledby="nearbyTitle">
   <div class="section-row"><h2 id="nearbyTitle">More Parking Nearby</h2><a class="text-link" href="<?= e(url('find', ['area' => $lot['area_id']])) ?>">All in <?= e($lot['area']) ?> →</a></div>
-  <div class="card-grid"><?php foreach ($nearby as $n): ?><?= partial('lot_card', ['lot' => $n, 'fav' => false, 'showFav' => false]) ?><?php endforeach; ?></div>
+  <div class="card-grid"><?php foreach ($nearby as $n): ?><?= partial('lot_card', ['lot' => $n]) ?><?php endforeach; ?></div>
 </section>
 <?php endif; ?>
 
-<?php if ($canReport): ?>
+<?php if (!$isOwnLot): ?>
 <dialog id="reportDialog" class="modal" <?= $reportOpen ? 'data-autoopen' : '' ?> aria-labelledby="reportTitle">
   <div class="modal-head"><h2 id="reportTitle">Report Incorrect Info</h2><button type="button" class="icon-btn" data-close aria-label="Close"><?= icon('x') ?></button></div>
   <form class="form" method="post" action="<?= e(url('lot/report')) ?>"><?= csrf_field() ?><input type="hidden" name="lot_id" value="<?= $lot['id'] ?>">
     <p class="muted"><?= e($lot['name']) ?></p>
     <?= field('topic', 'What is incorrect?', '', ['required' => true, 'options' => ['' => 'Select'] + array_combine(REPORT_TOPICS, array_map(static fn($t) => $t === 'Closed' ? 'Permanently closed' : $t, REPORT_TOPICS))]) ?>
     <?= field('details', 'Correction', '', ['type' => 'textarea', 'rows' => 4, 'required' => true, 'attrs' => 'minlength="10" maxlength="1000" placeholder="Example: The rate is now ₱30 for the first 2 hours."']) ?>
+    <?= field('reporter_name', 'Your Name', '', ['optional' => true, 'attrs' => 'maxlength="60" autocomplete="name"']) ?>
     <div class="actions form-actions"><button type="button" class="btn" data-close>Cancel</button><button class="btn btn-primary">Send Report</button></div>
   </form>
 </dialog>

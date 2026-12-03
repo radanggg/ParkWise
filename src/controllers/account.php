@@ -30,13 +30,13 @@ function do_login(): void {
 }
 
 function page_register(): void {
-    render('auth/register', ['title' => 'Create Account'], 'public');
+    render('auth/register', ['title' => 'Register Your Business'], 'public');
 }
 
+/** Creates an applicant account together with its owner application. Owner access comes only with approval. */
 function do_register(): void {
     [$name, $email, $phone] = [name_input(), strtolower(input('email')), input('phone')];
     $password = (string)($_POST['password'] ?? '');
-    $isOwner = input('intent') === 'owner';
     $business = input('business_name');
     $errors = person_errors($name, $email, $phone);
     if ($p = password_problem($password)) {
@@ -44,28 +44,20 @@ function do_register(): void {
     } elseif ($password !== ($_POST['password_confirm'] ?? '')) {
         $errors['password_confirm'] = 'The passwords do not match.';
     }
-    if ($isOwner) {
-        $errors += application_errors($business, $phone);
-    }
+    $errors += application_errors($business, $phone);
     if ($errors) {
         back_with_errors($errors, 'register');
     }
-    $stored = [];
-    if ($isOwner) {
-        [$stored, $fileErrors] = store_application_documents();
-        if ($fileErrors) {
-            back_with_errors($fileErrors, 'register');
-        }
+    [$stored, $fileErrors] = store_application_documents();
+    if ($fileErrors) {
+        back_with_errors($fileErrors, 'register');
     }
-    // The role is fixed here. Owner access is granted only through an approved application.
     try {
-        $user = db_transaction(function () use ($name, $email, $phone, $password, $isOwner, $business, $stored): array {
-            $id = create_user($name, $email, $phone, $password, ['customer']);
+        $user = db_transaction(function () use ($name, $email, $phone, $password, $business, $stored): array {
+            $id = create_user($name, $email, $phone, $password, ['applicant']);
             $user = db_one('SELECT * FROM users WHERE id = ?', [$id]);
             log_activity('account', 'Registered', $user['full_name'], '', ['user_id' => $id], $user);
-            if ($isOwner) {
-                save_owner_application($user, $business, $phone, $stored);
-            }
+            save_owner_application($user, $business, $phone, $stored);
             return $user;
         });
     } catch (Throwable $ex) {
@@ -76,9 +68,9 @@ function do_register(): void {
         throw $ex;
     }
     begin_session($user);
-    notify((int)$user['id'], 'account', 'Welcome to ParkWise', 'Register a vehicle to track your parking history.', url('customer/vehicles'));
-    flash($isOwner ? 'Account created. Application submitted for review.' : 'Account created.');
-    redirect($isOwner ? 'customer/apply' : 'customer/dashboard');
+    notify((int)$user['id'], 'account', 'Welcome to ParkWise', 'Your application is with the Super Admin. You will be notified when it is reviewed.', url('apply'));
+    flash('Account created. Application submitted for review.');
+    redirect('apply');
 }
 
 function do_logout(): void {
@@ -99,9 +91,6 @@ function do_switch_role(): void {
 /** Categories each role can receive and switch off. */
 function notification_categories(array $roles): array {
     $c = [];
-    if (in_array('customer', $roles, true)) {
-        $c['parking'] = 'Vehicle entry and exit alerts';
-    }
     if (in_array('owner', $roles, true)) {
         $c['business'] = 'Capacity alerts';
         $c['review'] = 'New reviews';
@@ -195,18 +184,34 @@ function do_notifications_read(): void {
     redirect('notifications');
 }
 
-/** Visible to the customer whose plate it is, guards assigned to the lot, and the lot's owner. */
+/** Staff view: the lot's owner, guards assigned to the lot, and the Super Admin. Drivers use Find My Receipt. */
 function page_receipt(): void {
     $s = find_session(query_int('id'));
     $allowed = $s && $s['is_paid'] && (
         db_value('SELECT 1 FROM parking_lots WHERE id = ? AND owner_id = ?', [$s['lot_id'], uid()])
         || db_value("SELECT 1 FROM guard_assignments WHERE lot_id = ? AND guard_id = ? AND status = 'Active'", [$s['lot_id'], uid()])
-        || db_value('SELECT 1 ' . customer_sessions_sql() . ' AND s.id = ?', [uid(), $s['id']])
+        || in_array('superadmin', current_user()['roles'], true)
     );
     if (!$allowed) {
         throw new HttpError(404, 'This receipt does not exist or is not available to your account.');
     }
     render('account/receipt', ['title' => 'Receipt ' . $s['receipt_no'], 's' => $s]);
+}
+
+/** Drivers find their receipt with the receipt number and plate number printed on it. Failed tries are rate-limited. */
+function page_receipt_find(): void {
+    [$receipt, $plate] = [query('receipt'), query('plate')];
+    $visit = null;
+    $error = null;
+    if ($receipt !== '' || $plate !== '') {
+        if (attempts_exceeded('receipt', REVIEW_MAX_FAILED)) {
+            $error = 'Too many attempts. Try again in 15 minutes.';
+        } elseif (!($visit = find_paid_visit($receipt, $plate))) {
+            record_attempt('receipt');
+            $error = 'No paid visit matches that receipt number and plate number.';
+        }
+    }
+    render('public/receipt_find', ['title' => 'Find My Receipt', 's' => $visit, 'error' => $error], 'public');
 }
 
 /** Application documents live outside the web root and are only streamed to the applicant or a Super Admin. */

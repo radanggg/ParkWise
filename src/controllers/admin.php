@@ -21,7 +21,8 @@ function admin_dashboard(): void {
     foreach (db_all("SELECT DATE(time_out) d, COUNT(*) n FROM parking_sessions WHERE status = 'Completed' AND time_out >= ? GROUP BY d", [$from]) as $r) {
         $days[$r['d']]['exits'] = (int)$r['n'];
     }
-    render('admin/dashboard', ['title' => 'Platform Overview', 'roles' => $roles, 'status' => $status, 'approval' => $approval, 'days' => $days,
+    render('admin/dashboard', ['title' => 'Platform Overview', 'roles' => $roles,
+        'visitsToday' => (int)db_value("SELECT COUNT(*) FROM parking_sessions WHERE status <> 'Voided' AND time_in >= CURDATE()"), 'status' => $status, 'approval' => $approval, 'days' => $days,
         'capacity' => (int)db_value("SELECT COALESCE(SUM(r.capacity), 0) FROM lot_rates r JOIN parking_lots l ON l.id = r.lot_id WHERE l.approval_status = 'Approved'"),
         'occupied' => (int)db_value("SELECT COUNT(*) FROM parking_sessions s JOIN parking_lots l ON l.id = s.lot_id WHERE s.status = 'Active' AND l.approval_status = 'Approved'"),
         'pendingApps' => db_all("SELECT * FROM owner_applications WHERE status = 'Pending' ORDER BY id LIMIT 5"),
@@ -177,6 +178,7 @@ function admin_application_decide(): void {
                     throw new UserError('The applicant no longer has an account.');
                 }
                 db_run("INSERT IGNORE INTO user_roles (user_id, role) VALUES (?, 'owner')", [$app['user_id']]);
+                db_run("DELETE FROM user_roles WHERE user_id = ? AND role = 'applicant'", [$app['user_id']]);
             }
             $status = $approve ? 'Approved' : 'Rejected';
             db_run('UPDATE owner_applications SET status = ?, rejection_reason = ? WHERE id = ?', [$status, $approve ? null : $reason, $id]);
@@ -186,7 +188,7 @@ function admin_application_decide(): void {
             if ($app['user_id']) {
                 notify((int)$app['user_id'], 'approval', 'Owner application ' . strtolower($status),
                     $approve ? 'Owner access granted.' : $reason,
-                    url($approve ? 'owner/businesses' : 'customer/apply'));
+                    url($approve ? 'owner/businesses' : 'apply'));
             }
         });
         flash($approve ? 'Application approved. Owner access granted.' : 'Application rejected.');
@@ -291,7 +293,7 @@ function admin_monitoring(): void {
     render('admin/monitoring', $data);
 }
 
-/** Corrections reported by customers about a business's details. */
+/** Corrections anyone reported about a business's details. */
 function admin_reports(): void {
     $status = in_array(query('status'), ['Open', 'Resolved', 'all'], true) ? query('status') : 'Open';
     render('admin/reports', ['title' => 'Information Reports', 'status' => $status, 'list' => paginate(
@@ -308,9 +310,6 @@ function admin_report_resolve(): void {
     if ($report['status'] === 'Open') {
         db_run("UPDATE lot_reports SET status = 'Resolved', resolution_note = ?, resolved_by = ?, resolved_at = NOW() WHERE id = ? AND status = 'Open'", [$note ?: null, uid(), $id]);
         log_activity('business', 'Information report resolved', $report['lot_name'], $note, ['lot_id' => $report['lot_id']]);
-        if ($report['user_id']) {
-            notify((int)$report['user_id'], 'business', 'Report resolved', "Your report about {$report['lot_name']} was reviewed." . ($note ? " $note" : ''), url('lot', ['id' => $report['lot_id']]));
-        }
         flash('Report resolved.');
     }
     redirect('admin/reports');

@@ -103,7 +103,6 @@ function record_entry(int $lotId, array $guard, string $plateInput, string $type
                 [$lotId, $plate, $type, $key, $guard['full_name'], $guard['id'], ...array_map(static fn($f) => $rate[$f], RATE_FIELDS)]);
             $id = (int)db()->lastInsertId();
             log_activity('parking', 'Vehicle entry', "$plate · {$lot['name']}", $type, ['lot_id' => $lotId], $guard);
-            notify_vehicle_owner($key, 'Vehicle entry recorded', "$plate entered {$lot['name']}.", url('customer/history'));
             if (active_count($lotId, $type) >= (int)$rate['capacity']) {
                 notify((int)$lot['owner_id'], 'business', "{$lot['name']}: " . strtolower($type) . ' spaces full', "All {$rate['capacity']} " . strtolower($type) . ' spaces are occupied.', url('owner/business', ['id' => $lotId]));
             }
@@ -138,7 +137,6 @@ function record_exit(int $sessionId, int $lotId, array $guard, bool $paid): arra
             mark_paid($sessionId);
         }
         log_activity('parking', 'Vehicle exit', "{$s['plate_number']} · {$lot['name']}", money($fee['amount']), ['lot_id' => $lotId], $guard);
-        notify_vehicle_owner($s['plate_key'], 'Vehicle exit recorded', "{$s['plate_number']} left {$lot['name']}. Fee: " . money($fee['amount']) . '.', url('customer/history'));
     });
     return find_session($sessionId);
 }
@@ -244,8 +242,7 @@ function lot_today(int $lotId): array {
     return daily_activity($lotId, date('Y-m-d'), date('Y-m-d'))[date('Y-m-d')];
 }
 
-/** Customers see visits of their registered plates from the moment the plate was registered. */
-function customer_sessions_sql(): string {
-    return 'FROM parking_sessions s JOIN vehicles v ON v.plate_key = s.plate_key AND s.time_in >= v.created_at
-            JOIN parking_lots l ON l.id = s.lot_id WHERE v.user_id = ? AND s.status <> \'Voided\'';
+function find_session_by_receipt(string $receiptNo): ?array {
+    return db_one('SELECT s.*, l.name AS lot_name, l.address AS lot_address FROM parking_sessions s JOIN parking_lots l ON l.id = s.lot_id
+        WHERE s.receipt_no = ? AND s.is_paid = 1', [$receiptNo]);
 }

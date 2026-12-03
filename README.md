@@ -1,6 +1,6 @@
 # ParkWise
 
-Walk-in parking discovery and management. PHP 8.1+, MySQL/MariaDB, no framework.
+Walk-in parking discovery and management for Zamboanga City. PHP 8.1+, MySQL/MariaDB, no framework.
 
 ## Run with XAMPP
 
@@ -38,7 +38,9 @@ Walk-in parking discovery and management. PHP 8.1+, MySQL/MariaDB, no framework.
 - Entries and exits lock the business row, so simultaneous guards cannot exceed a vehicle type's capacity.
 - The rates of the vehicle's type are copied to each visit at entry. Every started hour is charged.
 - Recorded fees are calculated at exit. Confirmed payments are those a guard marked as received.
-- A customer sees and can review visits of a plate from the moment they registered that plate.
+- Drivers never need an account. They browse, save parking in their browser, look up a receipt, and review a paid visit
+  with its receipt number and plate number (one review per visit). Failed receipt checks are rate-limited per IP.
+- Accounts: owners (an applicant until the Super Admin approves the application), guards (created by owners) and the Super Admin.
 - Owners need an approved application, and each business needs Super Admin approval.
 - Coverage is Zamboanga City: every business belongs to one of the 98 barangays in the `areas` table.
 - Amenities come from a fixed list (`amenities`), so Find Parking can filter on them.

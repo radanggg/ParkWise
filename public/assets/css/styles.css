@@ -671,3 +671,11 @@ td small.vehicle-tag { display: flex; margin-top: 3px; color: var(--muted); font
 .map-style-toggle button { min-height: 30px; padding: 0 12px; border: 0; border-radius: 8px; background: none; color: var(--muted); font: 700 .78rem var(--sans); cursor: pointer; }
 .map-style-toggle button:hover { color: var(--blue); } .map-style-toggle button:focus-visible { outline: 3px solid rgba(18, 99, 168, .4); }
 .map-style-toggle button.is-on { background: var(--blue); color: #fff; }
+
+/* ---- Driver features without an account: saved parking, reviews by receipt ---- */
+.save-btn.is-saved { color: var(--red); border-color: #f3c6c6; } .save-btn.is-saved svg { fill: currentColor; }
+.review-compose > summary { list-style: none; display: inline-flex; cursor: pointer; } .review-compose > summary::-webkit-details-marker { display: none; }
+.review-compose[open] > summary { margin-bottom: 16px; } .review-compose .form { gap: 14px; } .review-compose .note { margin-top: 0; }
+.review-cta { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 10px; } .review-cta .icon { color: #e3a008; vertical-align: -3px; }
+.auth-aside-note { margin-top: 18px; color: #d8e8f8; font-size: .88rem; } .auth-aside-note a { color: #fff; font-weight: 700; text-decoration: underline; }
+.footer-links { display: inline-flex; flex-wrap: wrap; gap: 8px 20px; }

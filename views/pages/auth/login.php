@@ -11,7 +11,7 @@
       <?= field('password', 'Password', '', ['type' => 'password', 'required' => true, 'attrs' => 'autocomplete="current-password"']) ?>
       <button class="btn btn-primary btn-block btn-lg">Sign In</button>
     </form>
-    <p class="muted center">New to ParkWise? <a href="<?= e(url('register')) ?>">Create Account</a></p>
+    <p class="muted center">Own a parking business? <a href="<?= e(url('register')) ?>">Register Your Business</a></p>
     <p class="muted small center">Forgot your password? Contact your administrator.</p>
   </div>
 </section>

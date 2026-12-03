@@ -1,9 +1,9 @@
-<?php /** @var array $lot, bool $fav, bool $showFav, bool $onMap, string $back */ ?>
+<?php /** @var array $lot. The heart saves the business in this browser; no account needed. */ ?>
 <article class="biz-card" data-lot-card="<?= $lot['id'] ?>" data-lat="<?= e($lot['latitude']) ?>" data-lng="<?= e($lot['longitude']) ?>">
   <div class="biz-photo<?= $lot['cover'] ? '' : ' is-empty' ?>">
     <img src="<?= e($lot['image']) ?>" alt="<?= e($lot['name']) ?>" loading="lazy">
     <span class="photo-chip tone-<?= e($lot['state'] === 'Open' ? $lot['vacancy_tone'] : $lot['state_tone']) ?>"><b <?= live($lot, 'available') ?>><?= $lot['available'] ?></b> free<span class="chip-vacancy"> · </span><span class="chip-vacancy" <?= live($lot, 'vacancy') ?>><?= e($lot['vacancy']) ?></span></span>
-    <?php if (!empty($showFav)): ?><?= action_button('customer/favorite', ['lot_id' => $lot['id'], 'back' => $back ?? 'find'], icon('heart', 17) . '<span class="sr-only">' . ($fav ? 'Remove from saved' : 'Save') . '</span>', 'fav-btn' . ($fav ? ' is-saved' : '')) ?><?php endif; ?>
+    <button type="button" class="fav-btn" data-save="<?= $lot['id'] ?>" aria-pressed="false" title="Save"><?= icon('heart', 17) ?><span class="sr-only">Save</span></button>
   </div>
   <div class="biz-body">
     <div class="biz-title"><h3><a href="<?= e(url('lot', ['id' => $lot['id']])) ?>"><?= e($lot['name']) ?></a></h3><?= state_badge($lot) ?></div>

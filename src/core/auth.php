@@ -1,10 +1,14 @@
 <?php
 declare(strict_types=1);
 
-const ROLE_LABELS = ['customer' => 'Customer', 'owner' => 'Parking Business Owner', 'guard' => 'Parking Guard', 'superadmin' => 'Super Admin'];
-const ROLE_HOME = ['customer' => 'customer/dashboard', 'owner' => 'owner/businesses', 'guard' => 'guard/dashboard', 'superadmin' => 'admin/dashboard'];
+/**
+ * Accounts exist only for people who run the platform. Drivers browse without an account.
+ * An applicant registered a business and waits for Super Admin approval; approval turns the account into an owner.
+ */
+const ROLE_LABELS = ['applicant' => 'Owner Applicant', 'owner' => 'Parking Business Owner', 'guard' => 'Parking Guard', 'superadmin' => 'Super Admin'];
+const ROLE_HOME = ['applicant' => 'apply', 'owner' => 'owner/businesses', 'guard' => 'guard/dashboard', 'superadmin' => 'admin/dashboard'];
 /** When an account has several roles, the first match opens after login. */
-const ROLE_PRIORITY = ['superadmin', 'owner', 'guard', 'customer'];
+const ROLE_PRIORITY = ['superadmin', 'owner', 'guard', 'applicant'];
 const LOGIN_ALLOWED = ['Active', 'Warned'];
 
 /** The signed-in user, re-read from the database on every request so suspensions and role changes apply at once. */
@@ -59,7 +63,7 @@ function default_role(array $roles): string {
             return $r;
         }
     }
-    return 'customer';
+    return $roles[0] ?? 'applicant';
 }
 
 function current_role(): ?string {
@@ -94,7 +98,7 @@ function attempt_login(string $email, string $password, string $ip): array {
     db_run('DELETE FROM login_attempts WHERE attempted_at < NOW() - INTERVAL 1 DAY');
     $recent = 'attempted_at > NOW() - INTERVAL 15 MINUTE';
     $byEmail = (int)db_value("SELECT COUNT(*) FROM login_attempts WHERE email = ? AND ip_address = ? AND $recent", [$email, $ip]);
-    $byIp = (int)db_value("SELECT COUNT(*) FROM login_attempts WHERE ip_address = ? AND $recent", [$ip]);
+    $byIp = (int)db_value("SELECT COUNT(*) FROM login_attempts WHERE ip_address = ? AND email NOT LIKE '#%' AND $recent", [$ip]);
     if ($byEmail >= LOGIN_MAX_PER_EMAIL || $byIp >= LOGIN_MAX_PER_IP) {
         throw new UserError('Too many failed attempts. Try again in 15 minutes.');
     }

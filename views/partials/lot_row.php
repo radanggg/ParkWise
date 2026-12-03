@@ -1,5 +1,5 @@
 <?php
-/** Compact result row for Find Parking. @var array $lot, bool $fav, bool $showFav, ?string $vehicle figures for one vehicle type */
+/** Compact result row for Find Parking. @var array $lot, ?string $vehicle figures for one vehicle type. Save keeps it in this browser. */
 $vehicle = $vehicle ?? null;
 $fig = $vehicle !== null ? $lot['rates'][$vehicle] : null;
 $suffix = $vehicle !== null ? "@$vehicle" : '';
@@ -14,7 +14,7 @@ $href = url('lot', ['id' => $lot['id']]);
   <div class="lot-row-body">
     <div class="lot-row-title">
       <h3><a href="<?= e($href) ?>"><?= e($lot['name']) ?></a></h3>
-      <?php if (!empty($showFav)): ?><?= action_button('customer/favorite', ['lot_id' => $lot['id'], 'back' => 'find'], icon('heart', 17) . '<span class="sr-only">' . ($fav ? 'Remove from saved' : 'Save') . '</span>', 'fav-btn fav-inline' . ($fav ? ' is-saved' : '')) ?><?php endif; ?>
+      <button type="button" class="fav-btn fav-inline" data-save="<?= $lot['id'] ?>" aria-pressed="false" title="Save"><?= icon('heart', 17) ?><span class="sr-only">Save</span></button>
     </div>
     <p class="lot-row-sub"><?= verified_badge($lot) ?><span><?= icon('building', 14) ?><?= e($lot['lot_type']) ?></span><span><?= icon('pin', 14) ?><?= e($lot['area']) ?></span><span hidden><?= icon('nav', 14) ?><b data-distance></b></span></p>
     <p class="lot-row-sub"><?= state_badge($lot) ?><span><?= icon('clock', 14) ?><?= e(hours_label($lot)) ?></span><?php if ($lot['rating'] !== null): ?><span class="rating">★ <?= number_format($lot['rating'], 1) ?> <span class="muted">(<?= $lot['review_count'] ?>)</span></span><?php endif; ?></p>
