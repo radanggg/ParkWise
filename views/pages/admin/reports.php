@@ -1,0 +1,25 @@
+<?= page_header('Information Reports') ?>
+<nav class="tabs"><?php foreach (['Open' => 'Open', 'Resolved' => 'Resolved', 'all' => 'All'] as $k => $l): ?><a href="<?= e(url('admin/reports', ['status' => $k])) ?>" <?= $status === $k ? 'class="active"' : '' ?>><?= $l ?></a><?php endforeach; ?></nav>
+<section class="panel">
+  <?php if (!$list['rows']): ?><?= empty_state('No reports') ?><?php else: ?>
+  <ul class="report-list">
+    <?php foreach ($list['rows'] as $r): ?>
+    <li class="report-item">
+      <div class="report-main">
+        <div class="report-title"><a class="strong" href="<?= e(url('admin/business', ['id' => $r['lot_id']])) ?>"><?= e($r['lot_name']) ?></a><?= badge($r['topic'], 'blue') ?><?= status_badge($r['status'] === 'Open' ? 'Pending' : 'Completed') ?></div>
+        <p><?= nl2br(e($r['details'])) ?></p>
+        <small class="muted"><?= e($r['reporter_name']) ?> · <?= e(when($r['created_at'])) ?></small>
+        <?php if ($r['status'] === 'Resolved'): ?><small class="muted">Resolved by <?= e($r['admin_name'] ?? 'Super Admin') ?> · <?= e(when($r['resolved_at'])) ?><?= $r['resolution_note'] ? ' · ' . e($r['resolution_note']) : '' ?></small><?php endif; ?>
+      </div>
+      <?php if ($r['status'] === 'Open'): ?>
+      <form class="report-resolve" method="post" action="<?= e(url('admin/report/resolve')) ?>"><?= csrf_field() ?><input type="hidden" name="id" value="<?= $r['id'] ?>">
+        <label class="sr-only" for="note-<?= $r['id'] ?>">Resolution Note</label>
+        <input id="note-<?= $r['id'] ?>" name="note" maxlength="500" placeholder="Resolution note (optional)">
+        <button class="btn btn-primary btn-sm"><?= icon('check', 16) ?>Mark Resolved</button>
+      </form>
+      <?php endif; ?>
+    </li>
+    <?php endforeach; ?>
+  </ul>
+  <?= pager($list) ?><?php endif; ?>
+</section>

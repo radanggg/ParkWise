@@ -34,6 +34,18 @@ function icon(string $name, int $size = 18): string {
         'download' => '<path d="M12 3v12M7 10l5 5 5-5M4 21h16"/>',
         'money' => '<rect x="2" y="6" width="20" height="12" rx="2"/><circle cx="12" cy="12" r="2.5"/><path d="M6 12h.01M18 12h.01"/>',
         'gauge' => '<path d="M12 14l4-4"/><path d="M3.3 19a10 10 0 1 1 17.4 0"/>',
+        'roof' => '<path d="M3 11 12 4l9 7"/><path d="M5 9.5V20h14V9.5M9 20v-5h6v5"/>',
+        'cctv' => '<path d="M3 7.5 14.5 4l2 5.5L5 13Z"/><path d="m16.5 9.5 3 1-1 3-2.8-1M8 12.5 9.5 17H4M4 14v6"/>',
+        'bulb' => '<path d="M9 18h6M10 21h4"/><path d="M12 3a6 6 0 0 0-3.6 10.8c.7.6 1.1 1.3 1.1 2.2h5c0-.9.4-1.6 1.1-2.2A6 6 0 0 0 12 3Z"/>',
+        'accessible' => '<circle cx="13" cy="4" r="2"/><path d="M12 7.5V13h5l2.5 6"/><path d="M9 9.8a5.5 5.5 0 1 0 6.6 7.7"/>',
+        'moto' => '<circle cx="5.5" cy="16.5" r="3.5"/><circle cx="18.5" cy="16.5" r="3.5"/><path d="m5.5 16.5 4-6.5h4.5l4.5 6.5M14 10l-2.5-4H9M15.5 6H18"/>',
+        'restroom' => '<circle cx="7" cy="4.5" r="1.8"/><circle cx="17" cy="4.5" r="1.8"/><path d="M5 8.5h4v6H8V21H6v-6.5H5ZM12 3v18M15.5 8.5h3l1.5 7h-2V21h-2v-5.5h-2Z"/>',
+        'bolt' => '<path d="M13 2 4 14h7l-1 8 9-12h-7Z"/>',
+        'verified' => '<path d="m8.5 12 2.5 2.5 4.5-5"/><path d="M12 2.5 14.4 4.4l3.1-.2.8 3 2.6 1.7-1.1 2.9 1.1 2.9-2.6 1.7-.8 3-3.1-.2L12 21.5l-2.4-1.9-3.1.2-.8-3L3.1 15l1.1-2.9-1.1-2.9 2.6-1.7.8-3 3.1.2Z"/>',
+        'flag' => '<path d="M5 22V3.5M5 4h12l-2.5 4.5L17 13H5"/>',
+        'calendar' => '<rect x="3" y="5" width="18" height="16" rx="2"/><path d="M16 3v4M8 3v4M3 10h18"/>',
+        'info' => '<circle cx="12" cy="12" r="9"/><path d="M12 11v5M12 8h.01"/>',
+        'sliders' => '<path d="M4 6h10M18 6h2M4 12h4M12 12h8M4 18h12M20 18h0"/><circle cx="16" cy="6" r="2"/><circle cx="10" cy="12" r="2"/><circle cx="18" cy="18" r="2"/>',
         'phone' => '<path d="M22 16.9v3a2 2 0 0 1-2.2 2A19.8 19.8 0 0 1 2.1 4.2 2 2 0 0 1 4.1 2h3a2 2 0 0 1 2 1.7c.1 1 .4 1.9.7 2.8a2 2 0 0 1-.5 2.1L8.1 9.9a16 16 0 0 0 6 6l1.3-1.3a2 2 0 0 1 2.1-.4c.9.3 1.8.6 2.8.7a2 2 0 0 1 1.7 2Z"/>',
     ];
     return '<svg class="icon" width="' . $size . '" height="' . $size . '" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">' . ($paths[$name] ?? '') . '</svg>';
@@ -79,9 +91,50 @@ function occupancy(array $lot, bool $large = false): string {
     return '<div class="occupancy' . ($large ? ' occupancy-lg' : '') . '">'
         . '<dl><div><dt>Available</dt><dd class="strong" ' . live($lot, 'available') . '>' . $lot['available'] . '</dd></div>'
         . '<div><dt>Occupied</dt><dd ' . live($lot, 'occupied') . '>' . $lot['occupied'] . '</dd></div>'
-        . '<div><dt>Total capacity</dt><dd ' . live($lot, 'total') . '>' . $lot['total_spaces'] . '</dd></div></dl>'
+        . '<div><dt>Total Capacity</dt><dd ' . live($lot, 'total') . '>' . $lot['total_spaces'] . '</dd></div></dl>'
         . '<div class="meter" role="img" aria-label="Occupancy rate"><i class="tone-' . e($lot['vacancy_tone']) . '" ' . live($lot, 'bar') . ' style="width:' . $lot['pct'] . '%"></i></div>'
-        . '<p class="meter-label"><span><b ' . live($lot, 'pct') . '>' . $lot['pct'] . '%</b> occupied</span>' . vacancy_badge($lot) . '</p></div>';
+        . '<p class="meter-label"><span><b ' . live($lot, 'pct') . '>' . $lot['pct'] . '%</b> occupied</span>' . vacancy_badge($lot) . '</p>'
+        . type_split($lot) . '</div>';
+}
+
+/** Free spaces per vehicle type, shown when a business accepts more than one type. */
+function type_split(array $lot): string {
+    if (count($lot['rates'] ?? []) < 2) {
+        return '';
+    }
+    $out = '<ul class="type-split" aria-label="Free spaces by vehicle type">';
+    foreach ($lot['rates'] as $type => $r) {
+        $out .= '<li>' . icon(VEHICLE_ICONS[$type], 16) . '<span>' . e(VEHICLE_PLURALS[$type]) . '</span><b ' . live($lot, "available@$type") . '>' . $r['available']
+            . '</b><small>of ' . $r['capacity'] . ' free</small></li>';
+    }
+    return $out . '</ul>';
+}
+
+/** Price per accepted vehicle type, or for one type only. */
+function vehicle_prices(array $lot, ?string $only = null): string {
+    $types = $only !== null ? [$only] : $lot['vehicles'];
+    if (!$types) {
+        return '<span class="biz-price">Rates not set</span>';
+    }
+    $out = '<span class="vehicle-prices">';
+    foreach ($types as $type) {
+        $out .= '<span class="biz-price" title="' . e(VEHICLE_PLURALS[$type]) . '">' . icon(VEHICLE_ICONS[$type], 15)
+            . '<span class="sr-only">' . e(VEHICLE_PLURALS[$type]) . ': </span>' . e(rate_short($lot['rates'][$type])) . '</span>';
+    }
+    return $out . '</span>';
+}
+
+/** Capacity and pricing rules per vehicle type, for detail lists. */
+function rate_summary(array $lot): string {
+    if (!$lot['rates']) {
+        return '<span class="muted">Rates not set</span>';
+    }
+    $out = '';
+    foreach ($lot['rates'] as $type => $r) {
+        $out .= '<div class="rate-summary"><b>' . icon(VEHICLE_ICONS[$type], 15) . e(VEHICLE_PLURALS[$type]) . ' · ' . $r['capacity'] . ' spaces</b>'
+            . implode('', array_map(static fn($rule) => '<span>' . e($rule) . '</span>', rate_rules($r))) . '</div>';
+    }
+    return $out;
 }
 
 /** One row of key figures. @param array<int,array{0:string,1:string,2?:string,3?:string}> $items label, value, note, attributes of the value */
@@ -136,7 +189,7 @@ function field(string $name, string $label, mixed $value = '', array $opts = [])
         $control = '<input type="' . $type . '" ' . $common . ($isPassword || $type === 'file' ? '' : ' value="' . e($value) . '"') . '>';
     }
     return '<div class="field ' . e($opts['class'] ?? '') . ($error ? ' has-error' : '') . '"><label for="' . $id . '">' . e($label)
-        . ($req ? '' : (isset($opts['optional']) ? ' <span class="muted">(optional)</span>' : '')) . '</label>' . $control
+        . ($req ? '<span class="req" aria-hidden="true">*</span>' : (isset($opts['optional']) ? '<span class="opt">Optional</span>' : '')) . '</label>' . $control
         . ($error ? '<p class="field-error" id="' . $id . '-e">' . e($error) . '</p>' : '')
         . (!empty($opts['hint']) ? '<p class="hint">' . e($opts['hint']) . '</p>' : '') . '</div>';
 }
@@ -178,7 +231,7 @@ function column_chart(array $rows, array $series, callable $format, string $capt
         }
     }
     if ($max <= 0) {
-        return empty_state('Nothing recorded in this period');
+        return empty_state('No data for this period');
     }
     // Round the axis top up to a clean number.
     $mag = 10 ** floor(log10($max));
@@ -219,15 +272,6 @@ function column_chart(array $rows, array $series, callable $format, string $capt
     return $out . '</div></div><figcaption class="sr-only">' . e($caption) . '</figcaption></figure>';
 }
 
-/** Map container. maps.js reads the JSON; without a key or on failure it shows the location list instead. */
-function map_panel(array $data, array $opts = []): string {
-    $config = ['key' => (string)config('google_maps_key'), 'mapId' => (string)config('google_maps_map_id'), 'center' => config('map_center'), 'lots' => $data,
-        'picker' => !empty($opts['picker']), 'list' => $opts['list'] ?? true];
-    $canSeeSetup = in_array(current_role(), ['superadmin', 'owner'], true);
-    return '<div class="map-panel ' . e($opts['class'] ?? '') . '" data-map data-setup="' . ($canSeeSetup ? '1' : '') . '"><div class="map-canvas" aria-label="Map"></div>'
-        . '<div class="map-fallback" hidden></div><script type="application/json">' . json_embed($config) . '</script></div>';
-}
-
 function directions_url(array $lot): string {
     $dest = $lot['has_location'] ? $lot['latitude'] . ',' . $lot['longitude'] : $lot['name'] . ', ' . $lot['address'];
     return 'https://www.google.com/maps/dir/?' . http_build_query(['api' => 1, 'destination' => $dest]);
@@ -242,11 +286,8 @@ function navigation(string $role): array {
     $item = static fn(string $route, string $label, string $icon, array $params = [], int $badge = 0): array
         => compact('route', 'label', 'icon', 'params', 'badge');
     $groups = match ($role) {
-        'customer' => [
-            ['Overview', [$item('customer/dashboard', 'Dashboard', 'grid')]],
-            ['Discover', [$item('find', 'Find Parking', 'search'), $item('customer/favorites', 'Saved Parking', 'heart')]],
-            ['My activity', [$item('customer/vehicles', 'My Vehicles', 'car'), $item('customer/history', 'Parking History', 'clock'), $item('customer/reviews', 'My Reviews', 'star')]],
-            ['For owners', in_array('owner', current_user()['roles'], true) ? [] : [$item('customer/apply', 'Become an Owner', 'building')]],
+        'applicant' => [
+            ['Owner application', [$item('apply', 'My Application', 'file')]],
         ],
         'owner' => [
             ['Overview', [$item('owner/businesses', 'My Parking Businesses', 'grid'), $item('owner/business/new', 'Add Parking Business', 'plus')]],
@@ -262,8 +303,9 @@ function navigation(string $role): array {
             ['Overview', [$item('admin/dashboard', 'Overview', 'grid')]],
             ['Approvals', [
                 $item('admin/applications', 'Owner Applications', 'file', [], (int)db_value("SELECT COUNT(*) FROM owner_applications WHERE status = 'Pending'")),
-                $item('admin/businesses', 'Businesses', 'building', [], (int)db_value("SELECT COUNT(*) FROM parking_lots WHERE approval_status = 'Pending'"))]],
-            ['Platform', [$item('admin/accounts', 'Accounts', 'users'), $item('admin/map', 'Platform Map', 'map'), $item('admin/monitoring', 'Monitoring', 'chart')]],
+                $item('admin/businesses', 'Businesses', 'building', [], (int)db_value("SELECT COUNT(*) FROM parking_lots WHERE approval_status = 'Pending'")),
+                $item('admin/reports', 'Information Reports', 'flag', [], (int)db_value("SELECT COUNT(*) FROM lot_reports WHERE status = 'Open'"))]],
+            ['Platform', [$item('admin/accounts', 'Accounts', 'users'), $item('admin/monitoring', 'Monitoring', 'chart')]],
         ],
     };
     // The most specific matching entry is highlighted: route and all its parameters must match.
@@ -296,6 +338,46 @@ function navigation(string $role): array {
 
 /** Which menu entry is highlighted for pages that are not in the menu themselves. */
 function nav_parent(string $route): string {
-    return ['lot' => 'find', 'owner/business' => 'owner/businesses', 'admin/business' => 'admin/businesses', 'admin/account' => 'admin/accounts',
+    return ['owner/business' => 'owner/businesses', 'admin/business' => 'admin/businesses', 'admin/account' => 'admin/accounts',
         'admin/application' => 'admin/applications'][$route] ?? $route;
+}
+
+/** "Verified" mark for businesses approved by the Super Admin. */
+function verified_badge(array $lot): string {
+    return !empty($lot['verified']) ? '<span class="verified" title="Documents and details checked by ParkWise">' . icon('verified', 15) . 'Verified</span>' : '';
+}
+
+/** Small amenity icons for cards; the rest is summarised as "+n". */
+function amenity_icons(array $lot, int $max = 4): string {
+    if (!$lot['amenities']) {
+        return '';
+    }
+    $names = amenities();
+    $out = '<ul class="amenity-icons" aria-label="Amenities">';
+    foreach (array_slice($lot['amenities'], 0, $max) as $code) {
+        $out .= '<li title="' . e($names[$code] ?? $code) . '">' . icon(amenity_icon($code), 15) . '<span class="sr-only">' . e($names[$code] ?? $code) . '</span></li>';
+    }
+    $more = count($lot['amenities']) - $max;
+    return $out . ($more > 0 ? '<li class="more" title="' . e(implode(', ', array_map(static fn($c) => $names[$c] ?? $c, array_slice($lot['amenities'], $max)))) . '">+' . $more . '</li>' : '') . '</ul>';
+}
+
+/** Star rating picker: five radio buttons styled as stars. Works without JavaScript. */
+function star_input(string $name, int $value, string $legend = 'Rating', int $size = 28, bool $required = true): string {
+    $out = '<fieldset class="star-input' . ($size < 28 ? ' star-input-sm' : '') . '"><legend class="sr-only">' . e($legend) . '</legend>';
+    foreach ([5, 4, 3, 2, 1] as $n) {
+        $out .= '<input type="radio" id="' . e("$name-$n") . '" name="' . e($name) . '" value="' . $n . '"' . ($n === $value ? ' checked' : '') . ($required ? ' required' : '') . '>'
+            . '<label for="' . e("$name-$n") . '" title="' . $n . ' of 5">' . icon('star', $size) . '<span class="sr-only">' . $n . ' of 5</span></label>';
+    }
+    return $out . '</fieldset>';
+}
+
+/** A review's category scores, e.g. "Rates 4 · Security 5". Empty when none were given. */
+function review_scores(array $review): string {
+    $parts = [];
+    foreach (REVIEW_CATEGORIES as $key => $label) {
+        if (($review["rating_$key"] ?? null) !== null) {
+            $parts[] = '<li>' . e($label) . ' <b>' . (int)$review["rating_$key"] . '</b><span class="sr-only"> of 5</span></li>';
+        }
+    }
+    return $parts ? '<ul class="review-scores" aria-label="Scores">' . implode('', $parts) . '</ul>' : '';
 }

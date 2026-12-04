@@ -71,12 +71,21 @@ function form_state(): array {
     return $state;
 }
 
+/** A submitted value after a failed validation. Accepts nested names such as "rates[Car][capacity]". */
 function old(string $key, mixed $default = ''): mixed {
-    return form_state()['old'][$key] ?? $default;
+    $value = form_state()['old'];
+    foreach (preg_split('/[\[\]]+/', $key, -1, PREG_SPLIT_NO_EMPTY) as $part) {
+        if (!is_array($value) || !array_key_exists($part, $value)) {
+            return $default;
+        }
+        $value = $value[$part];
+    }
+    return $value;
 }
 
+/** Error for a field. "open_days[]" finds the error stored under "open_days". */
 function form_error(string $key): ?string {
-    return form_state()['errors'][rtrim($key, '[]')] ?? null;
+    return form_state()['errors'][preg_replace('/\[\]$/', '', $key)] ?? null;
 }
 
 function render(string $template, array $data = [], string $layout = 'app'): void {

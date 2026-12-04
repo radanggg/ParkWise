@@ -1,53 +1,93 @@
 <?php
 declare(strict_types=1);
 
-/** Pages anyone can open: landing, parking discovery, business details. */
-
-function layout_for_visitor(): string {
-    return current_role() === 'customer' ? 'app' : 'public';
-}
+/** Pages anyone can open: landing, parking discovery, business details. Drivers never need an account. */
 
 function page_landing(): void {
+    $all = find_lots(LOT_PUBLIC, [], '(rating IS NULL), rating DESC, l.name');
+    // Per vehicle type: businesses that accept it, free spaces right now, and the lowest starting fee
+    $vehicles = [];
+    foreach (VEHICLE_CLASSES as $type) {
+        $rates = array_values(array_filter(array_map(static fn(array $l) => $l['rates'][$type] ?? null, $all)));
+        $vehicles[$type] = ['lots' => count($rates), 'free' => array_sum(array_column($rates, 'available')),
+            'from' => $rates ? min(array_map(static fn(array $r) => (float)$r['initial_fee'], $rates)) : null];
+    }
     render('public/landing', [
         'title' => 'Find walk-in parking', 'landing' => true,
-        'lots' => array_slice(find_lots(LOT_PUBLIC, [], '(rating IS NULL), rating DESC, l.name'), 0, 3),
-        'areas' => public_areas(),
+        'lots' => array_slice($all, 0, 3), 'lotCount' => count($all), 'areas' => public_areas(), 'vehicles' => $vehicles,
     ], 'public');
 }
 
-function public_areas(): array {
-    return array_column(db_all('SELECT DISTINCT l.area FROM parking_lots l JOIN users u ON u.id = l.owner_id WHERE ' . LOT_PUBLIC . ' ORDER BY l.area'), 'area');
+/** Map and row figures for one vehicle type. */
+function type_figures(array $lot, string $type): array {
+    $r = $lot['rates'][$type];
+    return ['total' => $r['capacity'], 'occupied' => $r['occupied'], 'available' => $r['available'], 'vacancy' => $r['vacancy'],
+        'tone' => $lot['state'] === 'Open' ? $r['vacancy_tone'] : $lot['state_tone'], 'rate' => rate_short($r), 'vehicle' => $type];
+}
+
+/** Quick filters on Find Parking: query key => label. */
+const FIND_TOGGLES = ['open' => 'Open Now', 'h24' => 'Open 24 Hours', 'space' => 'Has Space', 'rated' => '4★ and Up'];
+const RATE_LIMITS = [20, 30, 50];
+const REPORT_TOPICS = ['Rates', 'Hours', 'Location', 'Amenities', 'Contact', 'Closed', 'Other'];
+const REPORTS_PER_HOUR = 5;
+
+/** Amenity codes selected in the query string. */
+function selected_amenities(): array {
+    return array_values(array_intersect(array_keys(amenities()), array_filter((array)($_GET['amenity'] ?? []), 'is_string')));
 }
 
 function page_find(): void {
     $where = LOT_PUBLIC;
     $params = [];
     if (($q = query('q')) !== '') {
-        $where .= ' AND (l.name LIKE ? OR l.address LIKE ? OR l.area LIKE ? OR l.amenities LIKE ?)';
-        array_push($params, like($q), like($q), like($q), like($q));
+        $where .= ' AND (l.name LIKE ? OR l.address LIKE ? OR a.name LIKE ?)';
+        array_push($params, like($q), like($q), like($q));
     }
-    if (($area = query('area')) !== '') {
-        $where .= ' AND l.area = ?';
+    if ($area = query_int('area')) {
+        $where .= ' AND l.area_id = ?';
         $params[] = $area;
     }
-    if (is_numeric(query('max_rate')) && (float)query('max_rate') > 0) {
-        $where .= ' AND l.hourly_rate <= ?';
-        $params[] = (float)query('max_rate');
+    foreach (selected_amenities() as $code) {
+        $where .= ' AND EXISTS (SELECT 1 FROM lot_amenities la JOIN amenities am ON am.id = la.amenity_id WHERE la.lot_id = l.id AND am.code = ?)';
+        $params[] = $code;
     }
+    // Saved parking lives in the visitor's browser; the page sends the saved ids along.
+    if (query('saved') === '1') {
+        $ids = array_slice(array_values(array_unique(array_filter(array_map('intval', explode(',', query('ids')))))), 0, 100);
+        $where .= $ids ? ' AND l.id IN (' . implode(',', array_fill(0, count($ids), '?')) . ')' : ' AND 1 = 0';
+        array_push($params, ...$ids);
+    }
+    if (query('h24') === '1') {
+        $where .= ' AND l.is_24h = 1';
+    }
+    $vehicle = in_array(query('vehicle'), VEHICLE_CLASSES, true) ? query('vehicle') : null;
+    if ($vehicle) {
+        $where .= ' AND EXISTS (SELECT 1 FROM lot_rates r WHERE r.lot_id = l.id AND r.vehicle_type = ?)';
+        $params[] = $vehicle;
+    }
+    $maxRate = is_numeric(query('max_rate')) && (float)query('max_rate') > 0 ? (float)query('max_rate') : null;
     $sort = query('sort');
-    $lots = find_lots($where, $params, ['rate' => 'l.hourly_rate, l.name', 'rating' => '(rating IS NULL), rating DESC, l.name'][$sort] ?? 'l.name');
-    $min = query_int('min_available');
-    $minRating = (float)query('min_rating');
-    $lots = array_values(array_filter($lots, static fn($l) => $l['available'] >= $min
-        && (query('open') !== '1' || $l['state'] === 'Open')
-        && ($minRating <= 0 || ($l['rating'] ?? 0) >= $minRating)));
+    $lots = find_lots($where, $params, ['rating' => '(rating IS NULL), rating DESC, l.name'][$sort] ?? 'l.name');
+    // Space and price follow the chosen vehicle type; without one, the business's main type (cars when accepted).
+    $free = static fn(array $l): int => $vehicle ? $l['rates'][$vehicle]['available'] : $l['available'];
+    $lots = array_values(array_filter($lots, static function (array $l) use ($vehicle, $maxRate, $free): bool {
+        $rate = lot_rate($l, $vehicle);
+        return $rate !== null
+            && (query('space') !== '1' || $free($l) > 0)
+            && (query('open') !== '1' || $l['state'] === 'Open')
+            && (query('rated') !== '1' || ($l['rating'] ?? 0) >= 4)
+            && ($maxRate === null || (float)$rate['hourly_rate'] <= $maxRate);
+    }));
     if ($sort === 'available') {
-        usort($lots, static fn($a, $b) => $b['available'] <=> $a['available']);
+        usort($lots, static fn($a, $b) => $free($b) <=> $free($a));
+    } elseif ($sort === 'rate') {
+        $price = static fn(array $l): array => [(float)lot_rate($l, $vehicle)['hourly_rate'], (float)lot_rate($l, $vehicle)['initial_fee']];
+        usort($lots, static fn($a, $b) => $price($a) <=> $price($b));
     }
     send_security_headers('maptiler');
     render('public/find', maptiler_assets() + [
-        'title' => 'Find Parking', 'lots' => $lots, 'areas' => public_areas(),
-        'favorites' => favorite_ids(), 'mapData' => array_map(static fn($l) => lot_map_data($l, 'lot'), $lots)], layout_for_visitor());
+        'title' => 'Find Parking', 'lots' => $lots, 'areas' => public_areas(), 'amenityFilter' => selected_amenities(), 'vehicle' => $vehicle,
+        'mapData' => array_map(static fn($l) => lot_map_data($l, 'lot', $vehicle ? type_figures($l, $vehicle) : []), $lots)], 'public');
 }
 
 /** Page variables that load Leaflet, MapTiler and the ParkWise map script. */
@@ -61,22 +101,67 @@ function maptiler_assets(): array {
     ];
 }
 
-function favorite_ids(): array {
-    return current_user() ? array_map('intval', array_column(db_all('SELECT lot_id FROM favorites WHERE user_id = ?', [uid()]), 'lot_id')) : [];
-}
-
 function page_lot(): void {
     $lot = find_public_lot(query_int('id')) ?? throw new HttpError(404, 'This parking business is not available.');
     $user = current_user();
     $reviews = lot_reviews($lot['id']);
-    send_security_headers('google');
-    render('public/lot', [
+    send_security_headers('maptiler');
+    render('public/lot', maptiler_assets() + [
         'title' => $lot['name'], 'lot' => $lot, 'images' => lot_images($lot['id']), 'reviews' => $reviews,
-        'blockReason' => review_block_reason($lot, $user),
-        'myReview' => $user ? user_review($lot['id'], uid()) : null,
-        'isFavorite' => in_array($lot['id'], favorite_ids(), true),
         'mapData' => [lot_map_data($lot, 'lot')],
-    ], layout_for_visitor());
+        'summary' => rating_breakdown($reviews), 'nearby' => nearby_lots($lot),
+        // Anyone can report or review, except the business's own owner.
+        'isOwnLot' => $user !== null && $lot['owner_id'] === (int)$user['id'],
+    ], 'public');
+}
+
+/** A driver reviews a paid visit with the receipt number and plate number from the receipt. */
+function do_review(): void {
+    $lot = find_public_lot((int)input('lot_id')) ?? throw new HttpError(404, 'This parking business is not available.');
+    $categories = [];
+    foreach (REVIEW_CATEGORIES as $key => $_) {
+        $categories[$key] = input("rating_$key") === '' ? null : (int)input("rating_$key");
+    }
+    try {
+        save_receipt_review($lot, input('receipt_no'), input('plate'), input('reviewer_name'), (int)input('rating'), input('comment'), $categories);
+    } catch (UserError $ex) {
+        back_with_errors(['review' => $ex->getMessage()], 'lot', ['id' => $lot['id']]);
+    }
+    flash('Review published. Thank you.');
+    redirect('lot', ['id' => $lot['id']]);
+}
+
+/** "Report incorrect info": open to anyone. Limited per IP address so the Super Admin is not flooded. */
+function do_lot_report(): void {
+    $lot = find_public_lot((int)input('lot_id')) ?? throw new HttpError(404, 'This parking business is not available.');
+    $user = current_user();
+    $topic = input('topic');
+    $details = input('details');
+    $name = mb_substr(trim(input('reporter_name')), 0, 60);
+    $back = ['id' => $lot['id']];
+    if ($user && $lot['owner_id'] === (int)$user['id']) {
+        throw new UserError('Update your own business from its Settings tab.');
+    }
+    if (!in_array($topic, REPORT_TOPICS, true)) {
+        back_with_errors(['topic' => 'Select what is incorrect.'], 'lot', $back);
+    }
+    if (mb_strlen($details) < 10 || mb_strlen($details) > 1000) {
+        back_with_errors(['details' => 'Describe the correction in 10 to 1000 characters.'], 'lot', $back);
+    }
+    if (db_value("SELECT 1 FROM lot_reports WHERE lot_id = ? AND ip_address = ? AND status = 'Open'", [$lot['id'], client_ip()])) {
+        flash('A report from you about this business is already waiting for review.', 'error');
+        redirect('lot', $back);
+    }
+    if ((int)db_value('SELECT COUNT(*) FROM lot_reports WHERE ip_address = ? AND created_at > NOW() - INTERVAL 1 HOUR', [client_ip()]) >= REPORTS_PER_HOUR) {
+        flash('Too many reports in a short time. Try again later.', 'error');
+        redirect('lot', $back);
+    }
+    $name = $name !== '' ? $name : ($user['full_name'] ?? 'Visitor');
+    db_run('INSERT INTO lot_reports (lot_id, reporter_name, ip_address, topic, details) VALUES (?, ?, ?, ?, ?)', [$lot['id'], $name, client_ip(), $topic, $details]);
+    log_activity('business', 'Information reported', $lot['name'], $topic, ['lot_id' => $lot['id']], $user ?? ['full_name' => $name, 'id' => null]);
+    notify_admins('Business information reported', "{$lot['name']} · $topic", url('admin/reports'));
+    flash('Report sent. Thank you.');
+    redirect('lot', $back);
 }
 
 /** Live figures. Public lots for everyone; plus lots the signed-in user owns, guards, or administers. */
@@ -98,7 +183,9 @@ function api_occupancy(): void {
     $out = [];
     foreach (find_lots("l.id IN ($marks) AND ($visible)", $params) as $l) {
         $out[$l['id']] = ['total' => $l['total_spaces'], 'occupied' => $l['occupied'], 'available' => $l['available'], 'pct' => $l['pct'],
-            'state' => $l['state'], 'stateTone' => $l['state_tone'], 'vacancy' => $l['vacancy'], 'vacancyTone' => $l['vacancy_tone']];
+            'state' => $l['state'], 'stateTone' => $l['state_tone'], 'vacancy' => $l['vacancy'], 'vacancyTone' => $l['vacancy_tone'],
+            'types' => (object)array_map(static fn(array $r) => ['total' => $r['capacity'], 'occupied' => $r['occupied'], 'available' => $r['available'],
+                'pct' => $r['pct'], 'vacancy' => $r['vacancy'], 'vacancyTone' => $r['vacancy_tone']], $l['rates'])];
     }
     json_response(['lots' => (object)$out]);
 }

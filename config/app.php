@@ -16,12 +16,10 @@ function config(string $key, mixed $default = null): mixed {
             'db_name' => 'parkwise',
             'db_user' => 'root',
             'db_pass' => '',
-            // Google Maps JavaScript API. Empty key = maps show a setup notice and a location list.
-            'google_maps_key' => '',
-            'google_maps_map_id' => 'DEMO_MAP_ID',
-            // MapTiler key for the Find Parking map.
+            // MapTiler key for every map (Find Parking, dashboards, business pages, the location picker).
+            // Empty key = maps show a short notice and the pages still work.
             'maptiler_key' => '',
-            'map_center' => ['lat' => 8.2280, 'lng' => 124.2452], // Iligan City
+            'map_center' => ['lat' => 6.9214, 'lng' => 122.0790], // Zamboanga City
             // Session lifetimes in seconds.
             'idle_timeout' => 1800,
             'guard_idle_timeout' => 28800,
@@ -32,7 +30,7 @@ function config(string $key, mixed $default = null): mixed {
             $config = array_replace($config, (array)require $local);
         }
         foreach (['db_host' => 'PARKWISE_DB_HOST', 'db_name' => 'PARKWISE_DB_NAME', 'db_user' => 'PARKWISE_DB_USER',
-                  'db_pass' => 'PARKWISE_DB_PASS', 'google_maps_key' => 'PARKWISE_MAPS_KEY'] as $k => $env) {
+                  'db_pass' => 'PARKWISE_DB_PASS', 'maptiler_key' => 'PARKWISE_MAPTILER_KEY'] as $k => $env) {
             $v = getenv($env);
             if ($v !== false && $v !== '') {
                 $config[$k] = $v;

@@ -29,7 +29,7 @@ require __DIR__ . '/head.php';
   </nav>
   <div class="sidebar-foot">
     <a class="side-profile" href="<?= e(url('profile')) ?>" title="My profile"><span class="avatar"><?= e(initials($me['full_name'])) ?></span><span class="nav-label"><b><?= e($me['full_name']) ?></b><small><?= e(ROLE_LABELS[$role]) ?></small></span></a>
-    <form method="post" action="<?= e(url('logout')) ?>"><?= csrf_field() ?><button class="side-logout" title="Log out"><span class="nav-ico"><?= icon('out') ?></span><span class="nav-label">Log out</span></button></form>
+    <form method="post" action="<?= e(url('logout')) ?>"><?= csrf_field() ?><button class="side-logout" title="Sign out"><span class="nav-ico"><?= icon('out') ?></span><span class="nav-label">Sign Out</span></button></form>
   </div>
 </aside>
 <div class="scrim" data-toggle-nav></div>
@@ -44,12 +44,12 @@ require __DIR__ . '/head.php';
       <summary><span class="avatar avatar-sm"><?= e(initials($me['full_name'])) ?></span><span class="menu-name"><b><?= e($me['full_name']) ?></b><small><?= e(ROLE_LABELS[$role]) ?></small></span><?= icon('chevron', 16) ?></summary>
       <div class="menu-panel">
         <div class="menu-who"><b><?= e($me['full_name']) ?></b><small><?= e($me['email']) ?></small></div><hr>
-        <?php if ($otherRoles): ?><p class="menu-caption">Switch account</p><?php endif; ?>
+        <?php if ($otherRoles): ?><p class="menu-caption">Switch Account</p><?php endif; ?>
         <?php foreach ($otherRoles as $r): ?>
           <form method="post" action="<?= e(url('role/switch')) ?>"><?= csrf_field() ?><input type="hidden" name="role" value="<?= e($r) ?>"><button><?= icon('users') ?><?= e(ROLE_LABELS[$r]) ?></button></form>
         <?php endforeach; ?>
         <?php if ($otherRoles): ?><hr><?php endif; ?>
-        <form method="post" action="<?= e(url('logout')) ?>"><?= csrf_field() ?><button class="danger"><?= icon('out') ?>Log out</button></form>
+        <form method="post" action="<?= e(url('logout')) ?>"><?= csrf_field() ?><button class="danger"><?= icon('out') ?>Sign Out</button></form>
       </div>
     </details>
   </header>

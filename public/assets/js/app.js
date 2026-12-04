@@ -70,6 +70,73 @@
     $$('form[data-sent]').forEach((f) => { delete f.dataset.sent; $$('button', f).forEach((b) => { b.disabled = false; }); });
   });
 
+  // Saved parking: kept in this browser, no account needed. Hearts carry data-save="<business id>".
+  const SAVED_KEY = 'pw_saved';
+  let saved = new Set();
+  try { saved = new Set(JSON.parse(localStorage.getItem(SAVED_KEY) || '[]').map(String)); } catch { /* storage blocked or corrupt: start empty */ }
+  const paintSaved = () => {
+    $$('[data-save]').forEach((b) => {
+      const on = saved.has(b.dataset.save);
+      b.classList.toggle('is-saved', on);
+      b.setAttribute('aria-pressed', String(on));
+      b.title = on ? 'Remove from saved' : 'Save';
+      const label = $('[data-save-label]', b);
+      if (label) label.textContent = on ? 'Saved' : 'Save';
+    });
+    // Find Parking's "Saved" filter sends the saved ids along with the search
+    $$('[data-saved-ids]').forEach((i) => { i.value = [...saved].join(','); });
+    $$('[data-saved-count]').forEach((n) => { n.textContent = saved.size ? ` (${saved.size})` : ''; });
+  };
+  document.addEventListener('click', (e) => {
+    const b = e.target.closest('[data-save]');
+    if (!b) return;
+    e.preventDefault();
+    if (saved.has(b.dataset.save)) saved.delete(b.dataset.save); else saved.add(b.dataset.save);
+    try { localStorage.setItem(SAVED_KEY, JSON.stringify([...saved])); } catch { /* keep for this page only */ }
+    paintSaved();
+  });
+  paintSaved();
+
+  // Find Parking: chips and dropdowns apply at once; typing still needs Enter or Search
+  $$('form[data-auto-filter]').forEach((form) => form.addEventListener('change', (e) => {
+    if (e.target.matches('input[type=checkbox], select')) form.requestSubmit();
+  }));
+
+  // Find Parking on small screens: one view at a time, list or map
+  const findLayout = $('[data-find-layout]');
+  const showView = (view) => {
+    if (!findLayout) return;
+    findLayout.classList.toggle('show-map', view === 'map');
+    $$('[data-find-view]').forEach((b) => { const on = b.dataset.findView === view; b.classList.toggle('is-on', on); b.setAttribute('aria-pressed', String(on)); });
+  };
+  document.addEventListener('click', (e) => {
+    const b = e.target.closest('[data-find-view]');
+    if (b) showView(b.dataset.findView);
+    if (e.target.closest('[data-show-on-map]') && window.matchMedia('(max-width: 1080px)').matches) showView('map');
+  });
+
+  // Business page: highlight the section in view
+  const sectionNav = $('[data-section-nav]');
+  if (sectionNav && 'IntersectionObserver' in window) {
+    const links = new Map($$('a', sectionNav).map((a) => [a.hash.slice(1), a]));
+    const seen = new Set();
+    const io = new IntersectionObserver((entries) => {
+      entries.forEach((en) => (en.isIntersecting ? seen.add(en.target.id) : seen.delete(en.target.id)));
+      const first = [...links.keys()].find((id) => seen.has(id));
+      links.forEach((a, id) => a.classList.toggle('active', id === first));
+    }, { rootMargin: '-150px 0px -45% 0px' });
+    links.forEach((_, id) => { const s = document.getElementById(id); if (s) io.observe(s); });
+  }
+
+  // Business form: a vehicle type's capacity and rates apply only when the type is accepted
+  $$('[data-rate-toggle]').forEach((box) => {
+    const card = box.closest('[data-rate-card]');
+    const fields = $('[data-rate-fields]', card);
+    const sync = () => { fields.disabled = !box.checked; card.classList.toggle('is-off', !box.checked); };
+    box.addEventListener('change', () => { sync(); if (box.checked) $('input', fields)?.focus(); });
+    sync();
+  });
+
   // Auto-submitting selects (guard business switch)
   $$('[data-autosubmit]').forEach((el) => el.addEventListener('change', () => el.form.submit()));
 
@@ -124,8 +191,10 @@
         if (!res.ok) return;
         const { lots } = await res.json();
         liveNodes.forEach((n) => {
-          const [id, field] = n.dataset.live.split(':');
-          const lot = lots[id];
+          // "5:available" is the whole business, "5:available@Motorcycle" one vehicle type
+          const [id, spec] = n.dataset.live.split(':');
+          const [field, type] = spec.split('@');
+          const lot = type ? lots[id]?.types?.[type] : lots[id];
           if (!lot) return;
           if (field === 'bar') { n.style.width = `${lot.pct}%`; n.className = `tone-${lot.vacancyTone}`; }
           else if (field === 'pct') n.textContent = `${lot.pct}%`;
@@ -138,7 +207,7 @@
     setInterval(refresh, 20000);
   }
 
-  // Distance from the customer: label each card and optionally sort by it
+  // Distance from the driver: label each card and optionally sort by it
   const toRad = (d) => d * Math.PI / 180;
   const km = (a, b) => {
     const h = Math.sin(toRad(b.lat - a.lat) / 2) ** 2 + Math.cos(toRad(a.lat)) * Math.cos(toRad(b.lat)) * Math.sin(toRad(b.lng - a.lng) / 2) ** 2;

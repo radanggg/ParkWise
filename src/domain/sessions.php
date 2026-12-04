@@ -59,8 +59,10 @@ function rate_short(array $r): string {
     return $first . ' first ' . (int)$r['initial_hours'] . ((int)$r['initial_hours'] === 1 ? ' hr' : ' hrs') . ', then ' . $next . '/hr';
 }
 
-function active_count(int $lotId): int {
-    return (int)db_value("SELECT COUNT(*) FROM parking_sessions WHERE lot_id = ? AND status = 'Active'", [$lotId]);
+function active_count(int $lotId, ?string $type = null): int {
+    return (int)($type === null
+        ? db_value("SELECT COUNT(*) FROM parking_sessions WHERE lot_id = ? AND status = 'Active'", [$lotId])
+        : db_value("SELECT COUNT(*) FROM parking_sessions WHERE lot_id = ? AND status = 'Active' AND vehicle_type = ?", [$lotId, $type]));
 }
 
 function lock_lot(int $lotId): array {
@@ -69,11 +71,14 @@ function lock_lot(int $lotId): array {
 }
 
 /** @return array the new session */
-function record_entry(int $lotId, array $guard, string $plateInput): array {
+function record_entry(int $lotId, array $guard, string $plateInput, string $type = 'Car'): array {
     $plate = clean_plate($plateInput);
     $key = plate_key($plate);
+    if (!in_array($type, VEHICLE_CLASSES, true)) {
+        throw new UserError('Select the vehicle type.');
+    }
     try {
-        $id = db_transaction(function () use ($lotId, $guard, $plate, $key): int {
+        $id = db_transaction(function () use ($lotId, $guard, $plate, $key, $type): int {
             $lot = lock_lot($lotId);
             require_active_assignment((int)$guard['id'], $lotId);
             if ($lot['approval_status'] !== 'Approved' || !in_array($lot['owner_status'], LOGIN_ALLOWED, true)) {
@@ -85,18 +90,21 @@ function record_entry(int $lotId, array $guard, string $plateInput): array {
             if (db_value("SELECT id FROM parking_sessions WHERE lot_id = ? AND plate_key = ? AND status = 'Active'", [$lotId, $key])) {
                 throw new UserError("$plate is already parked here. Record its exit first.");
             }
-            if (active_count($lotId) >= (int)$lot['total_spaces']) {
-                throw new UserError('The parking facility is full. No more vehicles can enter.');
+            $plural = strtolower(VEHICLE_PLURALS[$type]);
+            $rate = db_one('SELECT * FROM lot_rates WHERE lot_id = ? AND vehicle_type = ?', [$lotId, $type])
+                ?? throw new UserError("This parking business does not accept $plural.");
+            $rate['grace_minutes'] = $lot['grace_minutes'];
+            if (active_count($lotId, $type) >= (int)$rate['capacity']) {
+                throw new UserError("No " . strtolower($type) . " spaces left. The facility is full for $plural.");
             }
             $cols = implode(', ', RATE_FIELDS);
-            db_run("INSERT INTO parking_sessions (lot_id, plate_number, plate_key, time_in, recorded_by, guard_in_id, $cols)
-                    VALUES (?, ?, ?, NOW(), ?, ?, ?, ?, ?, ?, ?)",
-                [$lotId, $plate, $key, $guard['full_name'], $guard['id'], ...array_map(static fn($f) => $lot[$f], RATE_FIELDS)]);
+            db_run("INSERT INTO parking_sessions (lot_id, plate_number, vehicle_type, plate_key, time_in, recorded_by, guard_in_id, $cols)
+                    VALUES (?, ?, ?, ?, NOW(), ?, ?, ?, ?, ?, ?, ?)",
+                [$lotId, $plate, $type, $key, $guard['full_name'], $guard['id'], ...array_map(static fn($f) => $rate[$f], RATE_FIELDS)]);
             $id = (int)db()->lastInsertId();
-            log_activity('parking', 'Vehicle entry', "$plate · {$lot['name']}", '', ['lot_id' => $lotId], $guard);
-            notify_vehicle_owner($key, 'Vehicle entry recorded', "$plate entered {$lot['name']}.", url('customer/history'));
-            if (active_count($lotId) >= (int)$lot['total_spaces']) {
-                notify((int)$lot['owner_id'], 'business', "{$lot['name']} is full", 'All spaces are occupied.', url('owner/business', ['id' => $lotId]));
+            log_activity('parking', 'Vehicle entry', "$plate · {$lot['name']}", $type, ['lot_id' => $lotId], $guard);
+            if (active_count($lotId, $type) >= (int)$rate['capacity']) {
+                notify((int)$lot['owner_id'], 'business', "{$lot['name']}: " . strtolower($type) . ' spaces full', "All {$rate['capacity']} " . strtolower($type) . ' spaces are occupied.', url('owner/business', ['id' => $lotId]));
             }
             return $id;
         });
@@ -129,7 +137,6 @@ function record_exit(int $sessionId, int $lotId, array $guard, bool $paid): arra
             mark_paid($sessionId);
         }
         log_activity('parking', 'Vehicle exit', "{$s['plate_number']} · {$lot['name']}", money($fee['amount']), ['lot_id' => $lotId], $guard);
-        notify_vehicle_owner($s['plate_key'], 'Vehicle exit recorded', "{$s['plate_number']} left {$lot['name']}. Fee: " . money($fee['amount']) . '.', url('customer/history'));
     });
     return find_session($sessionId);
 }
@@ -184,6 +191,10 @@ function session_filters(int $lotId): array {
         $where .= ' AND s.plate_key LIKE ?';
         $params[] = like($q);
     }
+    if (in_array($vt = query('vehicle'), VEHICLE_CLASSES, true)) {
+        $where .= ' AND s.vehicle_type = ?';
+        $params[] = $vt;
+    }
     if (in_array($st = query('status'), ['Active', 'Completed', 'Voided'], true)) {
         $where .= ' AND s.status = ?';
         $params[] = $st;
@@ -220,12 +231,18 @@ function daily_activity(int $lotId, string $from, string $to): array {
     return $days;
 }
 
+/** Completed visits and fees per vehicle type for a date range (by exit date). */
+function type_breakdown(int $lotId, string $from, string $to): array {
+    return db_all("SELECT vehicle_type, COUNT(*) AS visits, SUM(total_amount) AS fees, SUM(IF(is_paid, total_amount, 0)) AS paid
+        FROM parking_sessions WHERE lot_id = ? AND status = 'Completed' AND time_out >= ? AND time_out < ? + INTERVAL 1 DAY
+        GROUP BY vehicle_type ORDER BY vehicle_type", [$lotId, $from, $to]);
+}
+
 function lot_today(int $lotId): array {
     return daily_activity($lotId, date('Y-m-d'), date('Y-m-d'))[date('Y-m-d')];
 }
 
-/** Customers see visits of their registered plates from the moment the plate was registered. */
-function customer_sessions_sql(): string {
-    return 'FROM parking_sessions s JOIN vehicles v ON v.plate_key = s.plate_key AND s.time_in >= v.created_at
-            JOIN parking_lots l ON l.id = s.lot_id WHERE v.user_id = ? AND s.status <> \'Voided\'';
+function find_session_by_receipt(string $receiptNo): ?array {
+    return db_one('SELECT s.*, l.name AS lot_name, l.address AS lot_address FROM parking_sessions s JOIN parking_lots l ON l.id = s.lot_id
+        WHERE s.receipt_no = ? AND s.is_paid = 1', [$receiptNo]);
 }

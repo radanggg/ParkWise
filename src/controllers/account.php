@@ -4,7 +4,7 @@ declare(strict_types=1);
 /** Login, registration, profile, notifications, receipts. */
 
 function page_login(): void {
-    render('auth/login', ['title' => 'Log in'], 'public');
+    render('auth/login', ['title' => 'Sign In'], 'public');
 }
 
 function do_login(): void {
@@ -30,34 +30,52 @@ function do_login(): void {
 }
 
 function page_register(): void {
-    render('auth/register', ['title' => 'Create account'], 'public');
+    render('auth/register', ['title' => 'Register Your Business'], 'public');
 }
 
+/** Creates an applicant account together with its owner application. Owner access comes only with approval. */
 function do_register(): void {
-    [$name, $email, $phone] = [input('full_name'), strtolower(input('email')), input('phone')];
+    [$name, $email, $phone] = [name_input(), strtolower(input('email')), input('phone')];
     $password = (string)($_POST['password'] ?? '');
+    $business = input('business_name');
     $errors = person_errors($name, $email, $phone);
     if ($p = password_problem($password)) {
         $errors['password'] = $p;
     } elseif ($password !== ($_POST['password_confirm'] ?? '')) {
         $errors['password_confirm'] = 'The passwords do not match.';
     }
+    $errors += application_errors($business, $phone);
     if ($errors) {
         back_with_errors($errors, 'register');
     }
-    // The role is fixed here. Owner access is granted only through an approved application.
-    $id = create_user($name, $email, $phone, $password, ['customer']);
-    $user = db_one('SELECT * FROM users WHERE id = ?', [$id]);
+    [$stored, $fileErrors] = store_application_documents();
+    if ($fileErrors) {
+        back_with_errors($fileErrors, 'register');
+    }
+    try {
+        $user = db_transaction(function () use ($name, $email, $phone, $password, $business, $stored): array {
+            $id = create_user($name, $email, $phone, $password, ['applicant']);
+            $user = db_one('SELECT * FROM users WHERE id = ?', [$id]);
+            log_activity('account', 'Registered', $user['full_name'], '', ['user_id' => $id], $user);
+            save_owner_application($user, $business, $phone, $stored);
+            return $user;
+        });
+    } catch (Throwable $ex) {
+        discard_documents($stored);
+        if ($ex instanceof PDOException && ($ex->errorInfo[1] ?? 0) === 1062) {
+            back_with_errors(['email' => 'An account with this email already exists.'], 'register');
+        }
+        throw $ex;
+    }
     begin_session($user);
-    log_activity('account', 'Registered', $name, '', ['user_id' => $id], $user);
-    notify($id, 'account', 'Welcome to ParkWise', 'Add your vehicle so your parking visits appear in your history.', url('customer/vehicles'));
-    flash('Your account is ready.');
-    redirect(input('intent') === 'owner' ? 'customer/apply' : 'customer/dashboard');
+    notify((int)$user['id'], 'account', 'Welcome to ParkWise', 'Your application is with the Super Admin. You will be notified when it is reviewed.', url('apply'));
+    flash('Account created. Application submitted for review.');
+    redirect('apply');
 }
 
 function do_logout(): void {
     end_session();
-    flash('You have logged out.');
+    flash('Signed out.');
     redirect('login');
 }
 
@@ -73,12 +91,9 @@ function do_switch_role(): void {
 /** Categories each role can receive and switch off. */
 function notification_categories(array $roles): array {
     $c = [];
-    if (in_array('customer', $roles, true)) {
-        $c['parking'] = 'Entries and exits of my registered vehicles';
-    }
     if (in_array('owner', $roles, true)) {
-        $c['business'] = 'Capacity alerts for my businesses';
-        $c['review'] = 'New customer reviews';
+        $c['business'] = 'Capacity alerts';
+        $c['review'] = 'New reviews';
     }
     return $c;
 }
@@ -94,22 +109,23 @@ function page_profile(): void {
 
 function do_profile_save(): void {
     $user = current_user();
-    [$name, $email, $phone] = [input('full_name'), strtolower(input('email')), input('phone')];
+    [$name, $email, $phone] = [name_input(), strtolower(input('email')), input('phone')];
     $errors = person_errors($name, $email, $phone, false, uid());
     if ($email !== $user['email'] && !password_verify((string)($_POST['email_password'] ?? ''), $user['password_hash'])) {
-        $errors['email_password'] = 'Enter your current password to change your email.';
+        $errors['email_password'] = 'Current password is required to change your email address.';
     }
     if ($errors) {
         back_with_errors($errors, 'profile');
     }
-    db_run('UPDATE users SET full_name = ?, email = ?, phone = ? WHERE id = ?', [$name, $email, $phone ?: null, uid()]);
-    log_activity('account', 'Profile updated', $name, '', ['user_id' => uid()]);
-    flash('Profile saved.');
+    db_run('UPDATE users SET first_name = ?, middle_name = ?, last_name = ?, email = ?, phone = ? WHERE id = ?',
+        [$name['first'], $name['middle'] ?: null, $name['last'], $email, $phone ?: null, uid()]);
+    log_activity('account', 'Profile updated', implode(' ', array_filter($name)), '', ['user_id' => uid()]);
+    flash('Profile updated.');
     redirect('profile');
 }
 
 function page_password_change(): void {
-    render('account/password', ['title' => 'Change password'], 'public');
+    render('account/password', ['title' => 'Update Password'], 'public');
 }
 
 function do_password(): void {
@@ -132,7 +148,7 @@ function do_password(): void {
     }
     set_password(uid(), $new);
     log_activity('account', 'Password changed', $user['full_name'], '', ['user_id' => uid()]);
-    flash('Password changed. Other devices were signed out.');
+    flash('Password updated. Other sessions were signed out.');
     redirect($user['must_change_password'] ? ROLE_HOME[current_role()] : 'profile');
 }
 
@@ -146,7 +162,7 @@ function do_notification_prefs(): void {
             }
         }
     });
-    flash('Notification preferences saved.');
+    flash('Notification preferences updated.');
     redirect('profile');
 }
 
@@ -168,18 +184,34 @@ function do_notifications_read(): void {
     redirect('notifications');
 }
 
-/** Visible to the customer whose plate it is, guards assigned to the lot, and the lot's owner. */
+/** Staff view: the lot's owner, guards assigned to the lot, and the Super Admin. Drivers use Find My Receipt. */
 function page_receipt(): void {
     $s = find_session(query_int('id'));
     $allowed = $s && $s['is_paid'] && (
         db_value('SELECT 1 FROM parking_lots WHERE id = ? AND owner_id = ?', [$s['lot_id'], uid()])
         || db_value("SELECT 1 FROM guard_assignments WHERE lot_id = ? AND guard_id = ? AND status = 'Active'", [$s['lot_id'], uid()])
-        || db_value('SELECT 1 ' . customer_sessions_sql() . ' AND s.id = ?', [uid(), $s['id']])
+        || in_array('superadmin', current_user()['roles'], true)
     );
     if (!$allowed) {
         throw new HttpError(404, 'This receipt does not exist or is not available to your account.');
     }
     render('account/receipt', ['title' => 'Receipt ' . $s['receipt_no'], 's' => $s]);
+}
+
+/** Drivers find their receipt with the receipt number and plate number printed on it. Failed tries are rate-limited. */
+function page_receipt_find(): void {
+    [$receipt, $plate] = [query('receipt'), query('plate')];
+    $visit = null;
+    $error = null;
+    if ($receipt !== '' || $plate !== '') {
+        if (attempts_exceeded('receipt', REVIEW_MAX_FAILED)) {
+            $error = 'Too many attempts. Try again in 15 minutes.';
+        } elseif (!($visit = find_paid_visit($receipt, $plate))) {
+            record_attempt('receipt');
+            $error = 'No paid visit matches that receipt number and plate number.';
+        }
+    }
+    render('public/receipt_find', ['title' => 'Find My Receipt', 's' => $visit, 'error' => $error], 'public');
 }
 
 /** Application documents live outside the web root and are only streamed to the applicant or a Super Admin. */

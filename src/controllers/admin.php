@@ -21,8 +21,9 @@ function admin_dashboard(): void {
     foreach (db_all("SELECT DATE(time_out) d, COUNT(*) n FROM parking_sessions WHERE status = 'Completed' AND time_out >= ? GROUP BY d", [$from]) as $r) {
         $days[$r['d']]['exits'] = (int)$r['n'];
     }
-    render('admin/dashboard', ['title' => 'Platform Overview', 'roles' => $roles, 'status' => $status, 'approval' => $approval, 'days' => $days,
-        'capacity' => (int)db_value("SELECT COALESCE(SUM(total_spaces), 0) FROM parking_lots WHERE approval_status = 'Approved'"),
+    render('admin/dashboard', ['title' => 'Platform Overview', 'roles' => $roles,
+        'visitsToday' => (int)db_value("SELECT COUNT(*) FROM parking_sessions WHERE status <> 'Voided' AND time_in >= CURDATE()"), 'status' => $status, 'approval' => $approval, 'days' => $days,
+        'capacity' => (int)db_value("SELECT COALESCE(SUM(r.capacity), 0) FROM lot_rates r JOIN parking_lots l ON l.id = r.lot_id WHERE l.approval_status = 'Approved'"),
         'occupied' => (int)db_value("SELECT COUNT(*) FROM parking_sessions s JOIN parking_lots l ON l.id = s.lot_id WHERE s.status = 'Active' AND l.approval_status = 'Approved'"),
         'pendingApps' => db_all("SELECT * FROM owner_applications WHERE status = 'Pending' ORDER BY id LIMIT 5"),
         'pendingAppCount' => (int)db_value("SELECT COUNT(*) FROM owner_applications WHERE status = 'Pending'"),
@@ -99,7 +100,7 @@ function admin_account_password(): void {
     $temp = temporary_password();
     set_password((int)$u['id'], $temp, true);
     log_activity('account', 'Password reset by administrator', $u['full_name'], '', ['user_id' => $u['id']]);
-    flash("Temporary password for {$u['email']}: $temp — it is shown only once and must be changed at next login.", 'sticky');
+    flash("Temporary password for {$u['email']}: $temp (displayed once; change required at next sign-in).", 'sticky');
     redirect('admin/account', ['id' => $u['id']]);
 }
 
@@ -177,6 +178,7 @@ function admin_application_decide(): void {
                     throw new UserError('The applicant no longer has an account.');
                 }
                 db_run("INSERT IGNORE INTO user_roles (user_id, role) VALUES (?, 'owner')", [$app['user_id']]);
+                db_run("DELETE FROM user_roles WHERE user_id = ? AND role = 'applicant'", [$app['user_id']]);
             }
             $status = $approve ? 'Approved' : 'Rejected';
             db_run('UPDATE owner_applications SET status = ?, rejection_reason = ? WHERE id = ?', [$status, $approve ? null : $reason, $id]);
@@ -185,11 +187,11 @@ function admin_application_decide(): void {
             log_activity('approval', "Owner application " . strtolower($status), "{$app['applicant_name']} · {$app['business_name']}", $reason, ['user_id' => $app['user_id']]);
             if ($app['user_id']) {
                 notify((int)$app['user_id'], 'approval', 'Owner application ' . strtolower($status),
-                    $approve ? 'You can now add your parking business. Your customer account stays available.' : $reason,
-                    url($approve ? 'owner/businesses' : 'customer/apply'));
+                    $approve ? 'Owner access granted.' : $reason,
+                    url($approve ? 'owner/businesses' : 'apply'));
             }
         });
-        flash($approve ? 'Approved. The applicant is now an owner and keeps the customer account.' : 'Application rejected.');
+        flash($approve ? 'Application approved. Owner access granted.' : 'Application rejected.');
     } catch (UserError $ex) {
         flash($ex->getMessage(), 'error');
     }
@@ -200,20 +202,23 @@ function admin_businesses(): void {
     $where = '1=1';
     $params = [];
     if (($q = query('q')) !== '') {
-        $where .= ' AND (l.name LIKE ? OR l.area LIKE ? OR l.address LIKE ? OR u.full_name LIKE ?)';
+        $where .= ' AND (l.name LIKE ? OR a.name LIKE ? OR l.address LIKE ? OR u.full_name LIKE ?)';
         array_push($params, like($q), like($q), like($q), like($q));
     }
     if (in_array(query('status'), ['Pending', 'Approved', 'Rejected', 'Suspended'], true)) {
         $where .= ' AND l.approval_status = ?';
         $params[] = query('status');
     }
-    render('admin/businesses', ['title' => 'Businesses', 'lots' => find_lots($where, $params, "FIELD(l.approval_status, 'Pending') DESC, l.name LIMIT 300")]);
+    $lots = find_lots($where, $params, "FIELD(l.approval_status, 'Pending') DESC, l.name LIMIT 300");
+    send_security_headers('maptiler');
+    render('admin/businesses', maptiler_assets() + ['title' => 'Businesses', 'lots' => $lots,
+        'mapData' => array_map(static fn($l) => lot_map_data($l, 'admin/business'), $lots)]);
 }
 
 function admin_business(): void {
     $lot = find_lot(query_int('id')) ?? throw new HttpError(404, 'Business not found.');
-    send_security_headers('google');
-    render('admin/business', ['title' => $lot['name'], 'lot' => $lot, 'images' => lot_images($lot['id']), 'mapData' => [lot_map_data($lot, 'admin/business')],
+    send_security_headers('maptiler');
+    render('admin/business', maptiler_assets() + ['title' => $lot['name'], 'lot' => $lot, 'images' => lot_images($lot['id']), 'mapData' => [lot_map_data($lot, 'admin/business')],
         'guardCount' => (int)db_value("SELECT COUNT(*) FROM guard_assignments WHERE lot_id = ? AND status = 'Active'", [$lot['id']]),
         'history' => db_all("SELECT r.*, u.full_name AS admin_name FROM approval_records r LEFT JOIN users u ON u.id = r.admin_id WHERE subject_type = 'business' AND subject_id = ? ORDER BY r.id DESC", [$lot['id']])]);
 }
@@ -251,13 +256,6 @@ function admin_business_decide(): void {
     redirect('admin/business', ['id' => $id]);
 }
 
-function admin_map(): void {
-    $lots = find_lots();
-    send_security_headers('google');
-    render('admin/map', ['title' => 'Platform Map', 'lots' => $lots,
-        'mapData' => array_map(static fn($l) => lot_map_data($l, 'admin/business', ['approval' => $l['approval_status']]), $lots)]);
-}
-
 function admin_monitoring(): void {
     $tab = in_array(query('tab'), ['parking', 'approvals'], true) ? query('tab') : 'logs';
     $data = ['title' => 'Monitoring', 'tab' => $tab];
@@ -285,7 +283,7 @@ function admin_monitoring(): void {
     } elseif ($tab === 'approvals') {
         $data['list'] = paginate('SELECT r.*, u.full_name AS admin_name', 'FROM approval_records r LEFT JOIN users u ON u.id = r.admin_id', [], 'r.id DESC', 30);
     } else {
-        $data['rows'] = db_all("SELECT l.id, l.name, l.total_spaces,
+        $data['rows'] = db_all("SELECT l.id, l.name, (SELECT COALESCE(SUM(r.capacity), 0) FROM lot_rates r WHERE r.lot_id = l.id) AS total_spaces,
                 (SELECT COUNT(*) FROM parking_sessions s WHERE s.lot_id = l.id AND s.status = 'Active') AS occupied,
                 (SELECT COUNT(*) FROM parking_sessions s WHERE s.lot_id = l.id AND s.status <> 'Voided' AND s.time_in >= CURDATE()) AS entries,
                 (SELECT COUNT(*) FROM parking_sessions s WHERE s.lot_id = l.id AND s.status = 'Completed' AND s.time_out >= CURDATE()) AS exits,
@@ -293,4 +291,26 @@ function admin_monitoring(): void {
             FROM parking_lots l WHERE l.approval_status IN ('Approved','Suspended') ORDER BY entries7 DESC, l.name");
     }
     render('admin/monitoring', $data);
+}
+
+/** Corrections anyone reported about a business's details. */
+function admin_reports(): void {
+    $status = in_array(query('status'), ['Open', 'Resolved', 'all'], true) ? query('status') : 'Open';
+    render('admin/reports', ['title' => 'Information Reports', 'status' => $status, 'list' => paginate(
+        'SELECT r.*, l.name AS lot_name, u.full_name AS admin_name',
+        'FROM lot_reports r JOIN parking_lots l ON l.id = r.lot_id LEFT JOIN users u ON u.id = r.resolved_by' . ($status !== 'all' ? ' WHERE r.status = ?' : ''),
+        $status !== 'all' ? [$status] : [], 'r.id DESC')]);
+}
+
+function admin_report_resolve(): void {
+    $id = (int)input('id');
+    $note = mb_substr(input('note'), 0, 500);
+    $report = db_one('SELECT r.*, l.name AS lot_name FROM lot_reports r JOIN parking_lots l ON l.id = r.lot_id WHERE r.id = ?', [$id])
+        ?? throw new HttpError(404, 'Report not found.');
+    if ($report['status'] === 'Open') {
+        db_run("UPDATE lot_reports SET status = 'Resolved', resolution_note = ?, resolved_by = ?, resolved_at = NOW() WHERE id = ? AND status = 'Open'", [$note ?: null, uid(), $id]);
+        log_activity('business', 'Information report resolved', $report['lot_name'], $note, ['lot_id' => $report['lot_id']]);
+        flash('Report resolved.');
+    }
+    redirect('admin/reports');
 }

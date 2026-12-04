@@ -26,12 +26,6 @@ function notify_admins(string $title, string $body, string $link): void {
     }
 }
 
-function notify_vehicle_owner(string $plateKey, string $title, string $body, string $link): void {
-    if ($userId = db_value('SELECT user_id FROM vehicles WHERE plate_key = ?', [$plateKey])) {
-        notify((int)$userId, 'parking', $title, $body, $link);
-    }
-}
-
 function unread_count(int $userId): int {
     return (int)db_value('SELECT COUNT(*) FROM notifications WHERE user_id = ? AND is_read = 0', [$userId]);
 }
@@ -65,14 +59,14 @@ function lot_guards(int $lotId): array {
  * Assigns an existing guard by email, or creates the guard account.
  * @return string|null temporary password when an account was created
  */
-function assign_guard(int $lotId, array $owner, string $name, string $email, string $phone, string $entrance, string $shift): ?string {
+function assign_guard(int $lotId, array $owner, array $name, string $email, string $phone, string $entrance, string $shift): ?string {
     return db_transaction(function () use ($lotId, $owner, $name, $email, $phone, $entrance, $shift): ?string {
         $lot = find_lot($lotId);
         $user = db_one('SELECT * FROM users WHERE email = ?', [$email]);
         $temp = null;
         if ($user) {
             if (!in_array('guard', user_roles((int)$user['id']), true)) {
-                throw new UserError('This email belongs to an account that is not a guard. Use a different email for the guard account.');
+                throw new UserError('This email is registered to a non-guard account.');
             }
             if (!in_array($user['status'], LOGIN_ALLOWED, true)) {
                 throw new UserError('This guard account is suspended by the platform administrator.');
@@ -89,7 +83,7 @@ function assign_guard(int $lotId, array $owner, string $name, string $email, str
         db_run("INSERT INTO guard_assignments (guard_id, lot_id, entrance, shift_hours, assigned_by) VALUES (?, ?, ?, ?, ?)
                 ON DUPLICATE KEY UPDATE entrance = VALUES(entrance), shift_hours = VALUES(shift_hours), assigned_by = VALUES(assigned_by), status = 'Active'",
             [$guardId, $lotId, $entrance, $shift, $owner['id']]);
-        $guardName = $user['full_name'] ?? $name;
+        $guardName = $user['full_name'] ?? implode(' ', array_filter($name));
         log_activity('guard', 'Guard assigned', "$guardName · {$lot['name']}", '', ['user_id' => $guardId, 'lot_id' => $lotId], $owner);
         notify($guardId, 'account', 'New assignment', "You are now assigned to {$lot['name']} ($entrance, $shift).", url('guard/dashboard', ['lot' => $lotId]));
         return $temp;
@@ -108,29 +102,44 @@ function set_assignment_status(int $assignmentId, int $lotId, string $status, ar
 
 // ---- Reviews ----
 
-/** @return string|null reason the user may not review, null when allowed */
-function review_block_reason(array $lot, ?array $user): ?string {
-    if (!$user) {
-        return 'Log in as a customer to write a review.';
-    }
-    if (!in_array('customer', $user['roles'], true)) {
-        return 'Only customer accounts can write reviews.';
-    }
-    if ($lot['owner_id'] === (int)$user['id']) {
-        return 'You cannot review your own business.';
-    }
-    $visited = db_value('SELECT 1 ' . customer_sessions_sql() . " AND s.lot_id = ? AND s.status = 'Completed' AND s.is_paid = 1 LIMIT 1", [$user['id'], $lot['id']]);
-    return $visited ? null : 'You can review this business after one of your registered vehicles completes a paid visit here.';
+/** Optional review scores: key => label. Stored in reviews.rating_<key>. Higher is better for every category. */
+const REVIEW_CATEGORIES = ['rates' => 'Rates', 'security' => 'Security', 'space' => 'Space', 'flooding' => 'Flood Safety'];
+const REVIEW_CATEGORY_HINTS = ['rates' => 'Fair for the time parked', 'security' => 'Guards, CCTV and lighting', 'space' => 'Room to park and turn',
+    'flooding' => 'Stays dry in heavy rain'];
+const REVIEW_MAX_FAILED = 10;
+
+/** Receipt numbers are typed by hand: ignore spaces and letter case. */
+function normalize_receipt(string $receiptNo): string {
+    return strtoupper(preg_replace('/\s+/', '', $receiptNo));
 }
 
-function user_review(int $lotId, int $userId): ?array {
-    return db_one('SELECT * FROM reviews WHERE lot_id = ? AND user_id = ?', [$lotId, $userId]);
+/** A paid visit matching a receipt number and plate number, or null. */
+function find_paid_visit(string $receiptNo, string $plate, ?int $lotId = null): ?array {
+    $receiptNo = normalize_receipt($receiptNo);
+    $key = plate_key($plate);
+    if ($receiptNo === '' || $key === '') {
+        return null;
+    }
+    $visit = find_session_by_receipt($receiptNo);
+    return $visit && $visit['plate_key'] === $key && ($lotId === null || (int)$visit['lot_id'] === $lotId) ? $visit : null;
 }
 
-/** One review per customer per business. Submitting again updates it. */
-function save_review(array $lot, array $user, int $rating, string $comment): void {
-    if ($reason = review_block_reason($lot, $user)) {
-        throw new UserError($reason);
+/**
+ * Drivers review without an account: the receipt number and plate number of a paid visit prove the visit.
+ * One review per visit; sending again with the same receipt updates it. Failed matches are rate-limited.
+ * @param array $categories key => 1..5, or null when not rated
+ */
+function save_receipt_review(array $lot, string $receiptNo, string $plate, string $name, int $rating, string $comment, array $categories = []): void {
+    if (($user = current_user()) && (int)$user['id'] === $lot['owner_id']) {
+        throw new UserError('You cannot review your own business.');
+    }
+    if (attempts_exceeded('review', REVIEW_MAX_FAILED)) {
+        throw new UserError('Too many attempts. Try again in 15 minutes.');
+    }
+    $visit = find_paid_visit($receiptNo, $plate, $lot['id']);
+    if (!$visit) {
+        record_attempt('review');
+        throw new UserError('No paid visit at this business matches that receipt number and plate number.');
     }
     if ($rating < 1 || $rating > 5) {
         throw new UserError('Choose a rating from 1 to 5.');
@@ -138,13 +147,27 @@ function save_review(array $lot, array $user, int $rating, string $comment): voi
     if (mb_strlen($comment) < 5 || mb_strlen($comment) > 1000) {
         throw new UserError('Write a review of 5 to 1000 characters.');
     }
-    $isNew = !user_review($lot['id'], (int)$user['id']);
-    db_run('INSERT INTO reviews (lot_id, user_id, reviewer_name, rating, comment) VALUES (?, ?, ?, ?, ?)
-            ON DUPLICATE KEY UPDATE rating = VALUES(rating), comment = VALUES(comment), reviewer_name = VALUES(reviewer_name), created_at = NOW()',
-        [$lot['id'], $user['id'], $user['full_name'], $rating, $comment]);
-    log_activity('review', $isNew ? 'Review submitted' : 'Review updated', $lot['name'], "$rating/5", ['lot_id' => $lot['id']], $user);
+    $scores = [];
+    foreach (REVIEW_CATEGORIES as $key => $label) {
+        $v = $categories[$key] ?? null;
+        if ($v !== null && ($v < 1 || $v > 5)) {
+            throw new UserError("Choose a $label score from 1 to 5.");
+        }
+        $scores[] = $v;
+    }
+    $name = mb_substr(trim((string)preg_replace('/\s+/', ' ', $name)), 0, 60);
+    $name = $name !== '' ? $name : 'Verified driver';
+    $isNew = !db_value('SELECT 1 FROM reviews WHERE session_id = ?', [$visit['id']]);
+    db_run('INSERT INTO reviews (lot_id, session_id, reviewer_name, rating, rating_rates, rating_security, rating_space, rating_flooding, comment)
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+            ON DUPLICATE KEY UPDATE rating = VALUES(rating), rating_rates = VALUES(rating_rates), rating_security = VALUES(rating_security),
+            rating_space = VALUES(rating_space), rating_flooding = VALUES(rating_flooding), comment = VALUES(comment),
+            reviewer_name = VALUES(reviewer_name), created_at = NOW()',
+        [$lot['id'], $visit['id'], $name, $rating, ...$scores, $comment]);
+    log_activity('review', $isNew ? 'Review submitted' : 'Review updated', $lot['name'], "$rating/5 · receipt {$visit['receipt_no']}",
+        ['lot_id' => $lot['id']], ['full_name' => $name, 'id' => null]);
     if ($isNew) {
-        notify($lot['owner_id'], 'review', "New $rating-star review", "{$user['full_name']} reviewed {$lot['name']}.", url('owner/business', ['id' => $lot['id'], 'tab' => 'reviews']));
+        notify($lot['owner_id'], 'review', "New $rating-star review", "$name reviewed {$lot['name']}.", url('owner/business', ['id' => $lot['id'], 'tab' => 'reviews']));
     }
 }
 

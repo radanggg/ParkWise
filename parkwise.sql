@@ -1,9 +1,26 @@
+<<<<<<< HEAD
+=======
+-- ParkWise database: the complete schema in one file (walk-in parking, Zamboanga City).
+-- Creates the `parkwise` database with every table, the 98 barangays and the amenity list. No accounts or demo data.
+-- Accounts exist only for parking business owners (and owner applicants), guards and the Super Admin.
+-- Drivers need no account: they browse, save parking in their browser, and review a visit with its receipt number.
+-- Import:  C:\xampp\mysql\bin\mysql -u root < parkwise.sql
+-- To reinstall, back up and drop the old `parkwise` database first; importing does not keep existing data.
+--
+-- Occupancy is never stored. It is derived per vehicle type:
+--   occupied  = COUNT(parking_sessions WHERE status = 'Active' AND vehicle_type = <type>)
+--   available = lot_rates.capacity - occupied
+>>>>>>> parkwise_update
 CREATE DATABASE IF NOT EXISTS parkwise CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci;
 USE parkwise;
 
 CREATE TABLE users (
   id INT AUTO_INCREMENT PRIMARY KEY,
-  full_name VARCHAR(120) NOT NULL,
+  first_name VARCHAR(60) NOT NULL,
+  middle_name VARCHAR(60) DEFAULT NULL,
+  last_name VARCHAR(60) NOT NULL,
+  -- Filled in by the database from the name parts; used wherever a name is displayed.
+  full_name VARCHAR(185) GENERATED ALWAYS AS (CONCAT_WS(' ', first_name, NULLIF(middle_name, ''), NULLIF(last_name, ''))) STORED,
   email VARCHAR(160) NOT NULL,
   phone VARCHAR(40) DEFAULT NULL,
   password_hash VARCHAR(255) NOT NULL,
@@ -18,7 +35,8 @@ CREATE TABLE users (
 
 CREATE TABLE user_roles (
   user_id INT NOT NULL,
-  role ENUM('customer','owner','guard','superadmin') NOT NULL,
+  -- applicant: registered a business, waiting for Super Admin approval; becomes owner when approved
+  role ENUM('applicant','owner','guard','superadmin') NOT NULL,
   PRIMARY KEY (user_id, role),
   FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE
 ) ENGINE=InnoDB;
@@ -32,24 +50,44 @@ CREATE TABLE login_attempts (
   KEY idx_login_ip (ip_address, attempted_at)
 ) ENGINE=InnoDB;
 
+-- Zamboanga City barangays. Every parking business belongs to one.
+CREATE TABLE areas (
+  id INT AUTO_INCREMENT PRIMARY KEY,
+  name VARCHAR(100) NOT NULL,
+  city VARCHAR(60) NOT NULL DEFAULT 'Zamboanga City',
+  UNIQUE KEY uq_area (city, name)
+) ENGINE=InnoDB;
+
+-- The 98 barangays of Zamboanga City
+INSERT INTO areas (name) VALUES
+('Arena Blanco'), ('Ayala'), ('Baliwasan'), ('Baluno'), ('Boalan'), ('Bolong'), ('Buenavista'), ('Bunguiao'),
+('Busay (Sacol Island)'), ('Cabaluay'), ('Cabatangan'), ('Cacao'), ('Calabasa'), ('Calarian'), ('Camino Nuevo'), ('Campo Islam'),
+('Canelar'), ('Capisan'), ('Cawit'), ('Culianan'), ('Curuan'), ('Dita'), ('Divisoria'), ('Dulian (Upper Bunguiao)'),
+('Dulian (Upper Pasonanca)'), ('Guisao'), ('Guiwan'), ('Kasanyangan'), ('La Paz'), ('Labuan'), ('Lamisahan'), ('Landang Gua'),
+('Landang Laum'), ('Lanzones'), ('Lapakan'), ('Latuan (Curuan)'), ('Licomo'), ('Limaong'), ('Limpapa'), ('Lubigan'),
+('Lumayang'), ('Lumbangan'), ('Lunzuran'), ('Maasin'), ('Malagutay'), ('Mampang'), ('Manalipa'), ('Mangusu'),
+('Manicahan'), ('Mariki'), ('Mercedes'), ('Muti'), ('Pamucutan'), ('Pangapuyan'), ('Panubigan'), ('Pasilmanta (Sacol Island)'),
+('Pasobolong'), ('Pasonanca'), ('Patalon'), ('Putik'), ('Quiniput'), ('Recodo'), ('Rio Hondo'), ('Salaan'),
+('San Jose Cawa-Cawa'), ('San Jose Gusu'), ('San Roque'), ('Sangali'), ('Santa Barbara'), ('Santa Catalina'), ('Santa Maria'), ('Santo Niño'),
+('Sibulao (Caruan)'), ('Sinubung'), ('Sinunoc'), ('Tagasilay'), ('Taguiti'), ('Talabaan'), ('Talisayan'), ('Talon-Talon'),
+('Taluksangay'), ('Tetuan'), ('Tictapul'), ('Tigbalabag'), ('Tigtabon'), ('Tolosa'), ('Tugbungan'), ('Tulungatung'),
+('Tumaga'), ('Tumalutab'), ('Tumitus'), ('Victoria'), ('Vitali'), ('Zambowood'), ('Zone I (Poblacion)'), ('Zone II (Poblacion)'),
+('Zone III (Poblacion)'), ('Zone IV (Poblacion)');
+
 CREATE TABLE parking_lots (
   id INT AUTO_INCREMENT PRIMARY KEY,
   owner_id INT NOT NULL,
   name VARCHAR(150) NOT NULL,
-  area VARCHAR(100) NOT NULL,
+  area_id INT NOT NULL,
+  lot_type ENUM('Parking Lot','Parking Building','Basement','Street Parking') NOT NULL DEFAULT 'Parking Lot',
   address VARCHAR(255) NOT NULL,
-  hourly_rate DECIMAL(10,2) NOT NULL DEFAULT 25.00,
-  total_spaces INT NOT NULL DEFAULT 0,
-  amenities VARCHAR(255) DEFAULT NULL,
   is_closed TINYINT(1) NOT NULL DEFAULT 0,
   description TEXT DEFAULT NULL,
   contact_phone VARCHAR(40) DEFAULT NULL,
   latitude DECIMAL(10,7) DEFAULT NULL,
   longitude DECIMAL(10,7) DEFAULT NULL,
-  initial_hours INT NOT NULL DEFAULT 1,
-  initial_fee DECIMAL(10,2) NOT NULL DEFAULT 25.00,
+  -- Free minutes before any fee; applies to every vehicle type. Capacity and rates are in lot_rates.
   grace_minutes INT NOT NULL DEFAULT 0,
-  daily_max DECIMAL(10,2) DEFAULT NULL,
   is_24h TINYINT(1) NOT NULL DEFAULT 1,
   opens_at TIME DEFAULT NULL,
   closes_at TIME DEFAULT NULL,
@@ -60,9 +98,46 @@ CREATE TABLE parking_lots (
   updated_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
   KEY idx_lots_owner (owner_id),
   KEY idx_lots_approval (approval_status),
+  KEY idx_lots_area (area_id),
   CONSTRAINT fk_lots_owner FOREIGN KEY (owner_id) REFERENCES users(id),
-  CONSTRAINT chk_capacity CHECK (total_spaces >= 0),
-  CONSTRAINT chk_rates CHECK (hourly_rate >= 0 AND initial_fee >= 0 AND initial_hours >= 1 AND grace_minutes >= 0)
+  CONSTRAINT fk_lots_area FOREIGN KEY (area_id) REFERENCES areas(id),
+  CONSTRAINT chk_grace CHECK (grace_minutes >= 0)
+) ENGINE=InnoDB;
+
+-- Vehicle types a business accepts, each with its own capacity and rates. Copied onto each visit at entry.
+CREATE TABLE lot_rates (
+  lot_id INT NOT NULL,
+  vehicle_type ENUM('Car','Motorcycle') NOT NULL,
+  capacity INT NOT NULL,
+  initial_fee DECIMAL(10,2) NOT NULL,
+  initial_hours INT NOT NULL DEFAULT 1,
+  hourly_rate DECIMAL(10,2) NOT NULL,
+  daily_max DECIMAL(10,2) DEFAULT NULL,
+  PRIMARY KEY (lot_id, vehicle_type),
+  CONSTRAINT fk_rates_lot FOREIGN KEY (lot_id) REFERENCES parking_lots(id) ON DELETE CASCADE,
+  CONSTRAINT chk_rate_values CHECK (capacity >= 1 AND initial_fee >= 0 AND hourly_rate >= 0 AND initial_hours >= 1 AND (daily_max IS NULL OR daily_max >= 0))
+) ENGINE=InnoDB;
+
+-- Fixed amenity checklist shown on business pages and used by the Find Parking filters
+CREATE TABLE amenities (
+  id INT AUTO_INCREMENT PRIMARY KEY,
+  code VARCHAR(30) NOT NULL,
+  name VARCHAR(60) NOT NULL,
+  sort_order INT NOT NULL DEFAULT 0,
+  UNIQUE KEY uq_amenity_code (code)
+) ENGINE=InnoDB;
+
+INSERT INTO amenities (code, name, sort_order) VALUES
+('covered', 'Covered Parking', 1), ('cctv', 'CCTV', 2), ('security', 'Security Guard', 3), ('well_lit', 'Well-Lit', 4),
+('pwd', 'PWD Accessible', 5), ('restroom', 'Restroom', 7), ('ev', 'EV Charging', 8);
+
+CREATE TABLE lot_amenities (
+  lot_id INT NOT NULL,
+  amenity_id INT NOT NULL,
+  PRIMARY KEY (lot_id, amenity_id),
+  KEY idx_lot_amenities_amenity (amenity_id),
+  CONSTRAINT fk_la_lot FOREIGN KEY (lot_id) REFERENCES parking_lots(id) ON DELETE CASCADE,
+  CONSTRAINT fk_la_amenity FOREIGN KEY (amenity_id) REFERENCES amenities(id) ON DELETE CASCADE
 ) ENGINE=InnoDB;
 
 CREATE TABLE lot_images (
@@ -75,29 +150,7 @@ CREATE TABLE lot_images (
   CONSTRAINT fk_images_lot FOREIGN KEY (lot_id) REFERENCES parking_lots(id) ON DELETE CASCADE
 ) ENGINE=InnoDB;
 
-CREATE TABLE vehicles (
-  id INT AUTO_INCREMENT PRIMARY KEY,
-  user_id INT NOT NULL,
-  make_model VARCHAR(100) NOT NULL,
-  plate_number VARCHAR(30) NOT NULL,
-  vehicle_type VARCHAR(40) NOT NULL DEFAULT 'Sedan',
-  color VARCHAR(40) DEFAULT 'Silver',
-  is_default TINYINT(1) NOT NULL DEFAULT 0,
-  created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
-  plate_key VARCHAR(20) NOT NULL,
-  UNIQUE KEY uq_vehicle_plate (plate_key),
-  KEY user_id (user_id),
-  FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE
-) ENGINE=InnoDB;
 
-CREATE TABLE favorites (
-  user_id INT NOT NULL,
-  lot_id INT NOT NULL,
-  PRIMARY KEY (user_id, lot_id),
-  KEY lot_id (lot_id),
-  FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE,
-  FOREIGN KEY (lot_id) REFERENCES parking_lots(id) ON DELETE CASCADE
-) ENGINE=InnoDB;
 
 -- Many-to-many: a guard can work for several businesses, including businesses of different owners.
 CREATE TABLE guard_assignments (
@@ -122,6 +175,7 @@ CREATE TABLE parking_sessions (
   id INT AUTO_INCREMENT PRIMARY KEY,
   lot_id INT NOT NULL,
   plate_number VARCHAR(30) NOT NULL,
+  vehicle_type ENUM('Car','Motorcycle') NOT NULL DEFAULT 'Car',
   time_in DATETIME NOT NULL,
   time_out DATETIME DEFAULT NULL,
   hourly_rate DECIMAL(10,2) NOT NULL,
@@ -157,15 +211,25 @@ CREATE TABLE parking_sessions (
 CREATE TABLE reviews (
   id INT AUTO_INCREMENT PRIMARY KEY,
   lot_id INT NOT NULL,
-  user_id INT DEFAULT NULL,
+  -- The paid visit being reviewed: drivers prove it with the receipt number and plate number
+  session_id INT NOT NULL,
   reviewer_name VARCHAR(120) NOT NULL,
   rating INT NOT NULL,
+  -- Optional scores, 1 to 5: rates, security, space and flood safety
+  rating_rates TINYINT DEFAULT NULL,
+  rating_security TINYINT DEFAULT NULL,
+  rating_space TINYINT DEFAULT NULL,
+  rating_flooding TINYINT DEFAULT NULL,
   comment TEXT NOT NULL,
   created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
-  UNIQUE KEY uq_review (lot_id, user_id),
+  UNIQUE KEY uq_review_session (session_id),
+  KEY idx_reviews_lot (lot_id),
   CONSTRAINT fk_reviews_lot FOREIGN KEY (lot_id) REFERENCES parking_lots(id) ON DELETE CASCADE,
-  CONSTRAINT fk_reviews_user FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE SET NULL,
-  CONSTRAINT chk_rating CHECK (rating BETWEEN 1 AND 5)
+  CONSTRAINT fk_reviews_session FOREIGN KEY (session_id) REFERENCES parking_sessions(id) ON DELETE CASCADE,
+  CONSTRAINT chk_rating CHECK (rating BETWEEN 1 AND 5),
+  CONSTRAINT chk_category_ratings CHECK (
+    (rating_rates IS NULL OR rating_rates BETWEEN 1 AND 5) AND (rating_security IS NULL OR rating_security BETWEEN 1 AND 5)
+    AND (rating_space IS NULL OR rating_space BETWEEN 1 AND 5) AND (rating_flooding IS NULL OR rating_flooding BETWEEN 1 AND 5))
 ) ENGINE=InnoDB;
 
 CREATE TABLE owner_applications (
@@ -213,7 +277,7 @@ CREATE TABLE approval_records (
 CREATE TABLE notifications (
   id INT AUTO_INCREMENT PRIMARY KEY,
   user_id INT NOT NULL,
-  category ENUM('account','approval','parking','business','review') NOT NULL,
+  category ENUM('account','approval','business','review') NOT NULL,
   title VARCHAR(160) NOT NULL,
   body VARCHAR(400) DEFAULT NULL,
   link VARCHAR(255) DEFAULT NULL,
@@ -226,7 +290,7 @@ CREATE TABLE notifications (
 -- A row means the user switched that category off.
 CREATE TABLE notification_opt_outs (
   user_id INT NOT NULL,
-  category ENUM('parking','business','review') NOT NULL,
+  category ENUM('business','review') NOT NULL,
   PRIMARY KEY (user_id, category),
   CONSTRAINT fk_optout_user FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE
 ) ENGINE=InnoDB;
@@ -245,4 +309,28 @@ CREATE TABLE activity_logs (
   KEY idx_logs_created (created_at),
   KEY idx_logs_actor (actor_id),
   KEY idx_logs_lot (lot_id)
+<<<<<<< HEAD
 ) ENGINE=InnoDB;
+=======
+) ENGINE=InnoDB;
+
+-- Corrections anyone can send about a business's details (no account needed)
+CREATE TABLE lot_reports (
+  id INT AUTO_INCREMENT PRIMARY KEY,
+  lot_id INT NOT NULL,
+  reporter_name VARCHAR(185) NOT NULL,
+  ip_address VARCHAR(45) NOT NULL DEFAULT '',
+  topic ENUM('Rates','Hours','Location','Amenities','Contact','Closed','Other') NOT NULL,
+  details TEXT NOT NULL,
+  status ENUM('Open','Resolved') NOT NULL DEFAULT 'Open',
+  resolution_note TEXT DEFAULT NULL,
+  resolved_by INT DEFAULT NULL,
+  resolved_at DATETIME DEFAULT NULL,
+  created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  KEY idx_reports_status (status, created_at),
+  KEY idx_reports_lot (lot_id),
+  KEY idx_reports_ip (ip_address, created_at),
+  CONSTRAINT fk_reports_lot FOREIGN KEY (lot_id) REFERENCES parking_lots(id) ON DELETE CASCADE,
+  CONSTRAINT fk_reports_admin FOREIGN KEY (resolved_by) REFERENCES users(id) ON DELETE SET NULL
+) ENGINE=InnoDB;
+>>>>>>> parkwise_update

@@ -6,4 +6,10 @@
 !/storage/documents/.gitkeep
 
 /public/uploads/lots/*
+<<<<<<< HEAD
 !/public/uploads/lots/.gitkeep
+=======
+!/public/uploads/lots/.gitkeep
+/storage/backups/*
+!/storage/backups/.htaccess
+>>>>>>> parkwise_update

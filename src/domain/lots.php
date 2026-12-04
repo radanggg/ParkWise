@@ -5,22 +5,44 @@ declare(strict_types=1);
 
 const WEEK_DAYS = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'];
 const MAX_LOT_IMAGES = 6;
+const LOT_TYPES = ['Parking Lot', 'Parking Building', 'Basement', 'Street Parking'];
+/** Vehicle types a business can accept, each with its own capacity and rates (table lot_rates). */
+const VEHICLE_CLASSES = ['Car', 'Motorcycle'];
+const VEHICLE_PLURALS = ['Car' => 'Cars', 'Motorcycle' => 'Motorcycles'];
+const VEHICLE_ICONS = ['Car' => 'car', 'Motorcycle' => 'moto'];
 /** A business is public when it is approved and its owner's account is in good standing. */
 const LOT_PUBLIC = "l.approval_status = 'Approved' AND u.status IN ('Active','Warned')";
 
 /** @return array[] hydrated lots */
 function find_lots(string $where = '1=1', array $params = [], string $order = 'l.name'): array {
     $rows = db_all(
-        "SELECT l.*, u.full_name AS owner_name, u.status AS owner_status,
+        "SELECT l.*, a.name AS area, a.city, u.full_name AS owner_name, u.status AS owner_status,
             (SELECT COUNT(*) FROM parking_sessions s WHERE s.lot_id = l.id AND s.status = 'Active') AS occupied,
+            (SELECT COALESCE(SUM(r.capacity), 0) FROM lot_rates r WHERE r.lot_id = l.id) AS total_spaces,
             (SELECT ROUND(AVG(r.rating), 1) FROM reviews r WHERE r.lot_id = l.id) AS rating,
             (SELECT COUNT(*) FROM reviews r WHERE r.lot_id = l.id) AS review_count,
-            (SELECT i.path FROM lot_images i WHERE i.lot_id = l.id ORDER BY i.is_cover DESC, i.id LIMIT 1) AS cover
-         FROM parking_lots l JOIN users u ON u.id = l.owner_id
+            (SELECT i.path FROM lot_images i WHERE i.lot_id = l.id ORDER BY i.is_cover DESC, i.id LIMIT 1) AS cover,
+            (SELECT GROUP_CONCAT(am.code ORDER BY am.sort_order) FROM lot_amenities la JOIN amenities am ON am.id = la.amenity_id WHERE la.lot_id = l.id) AS amenity_codes
+         FROM parking_lots l JOIN users u ON u.id = l.owner_id JOIN areas a ON a.id = l.area_id
          WHERE $where ORDER BY $order",
         $params
     );
-    return array_map('hydrate_lot', $rows);
+    $rates = lot_rate_rows(array_map('intval', array_column($rows, 'id')));
+    return array_map(static fn(array $l) => hydrate_lot($l, $rates[(int)$l['id']] ?? []), $rows);
+}
+
+/** Rate rows with their live occupancy, keyed by lot id, then vehicle type (cars first). */
+function lot_rate_rows(array $lotIds): array {
+    if (!$lotIds) {
+        return [];
+    }
+    $marks = implode(',', array_fill(0, count($lotIds), '?'));
+    $out = [];
+    foreach (db_all("SELECT r.*, (SELECT COUNT(*) FROM parking_sessions s WHERE s.lot_id = r.lot_id AND s.status = 'Active' AND s.vehicle_type = r.vehicle_type) AS occupied
+            FROM lot_rates r WHERE r.lot_id IN ($marks) ORDER BY r.lot_id, r.vehicle_type", $lotIds) as $r) {
+        $out[(int)$r['lot_id']][$r['vehicle_type']] = $r;
+    }
+    return $out;
 }
 
 function find_lot(int $id): ?array {
@@ -37,16 +59,30 @@ function owned_lot(int $id, int $ownerId): array {
         ?? throw new HttpError(404, 'This parking business does not exist or is not part of your account.');
 }
 
-function hydrate_lot(array $l): array {
-    foreach (['id', 'owner_id', 'total_spaces', 'occupied', 'initial_hours', 'grace_minutes', 'review_count'] as $k) {
+function hydrate_lot(array $l, array $rateRows = []): array {
+    foreach (['id', 'owner_id', 'area_id', 'total_spaces', 'occupied', 'grace_minutes', 'review_count'] as $k) {
         $l[$k] = (int)$l[$k];
     }
-    $l['available'] = max(0, $l['total_spaces'] - $l['occupied']);
+    // Each vehicle type has its own spaces: a full car area never borrows motorcycle spaces.
+    $l['rates'] = [];
+    foreach ($rateRows as $type => $r) {
+        $cap = (int)$r['capacity'];
+        $occ = (int)$r['occupied'];
+        $rate = ['vehicle_type' => $type, 'capacity' => $cap, 'occupied' => $occ, 'available' => max(0, $cap - $occ),
+            'initial_fee' => $r['initial_fee'], 'initial_hours' => (int)$r['initial_hours'], 'hourly_rate' => $r['hourly_rate'],
+            'daily_max' => $r['daily_max'], 'grace_minutes' => $l['grace_minutes']];
+        $rate['pct'] = $cap > 0 ? (int)round(min(100, $occ / $cap * 100)) : 0;
+        [$rate['vacancy'], $rate['vacancy_tone']] = vacancy_of($rate['available'], $cap);
+        $l['rates'][$type] = $rate;
+    }
+    $l['vehicles'] = array_keys($l['rates']);
+    $l['available'] = array_sum(array_column($l['rates'], 'available'));
     $l['pct'] = $l['total_spaces'] > 0 ? (int)round(min(100, $l['occupied'] / $l['total_spaces'] * 100)) : 0;
     $l['rating'] = $l['rating'] !== null ? (float)$l['rating'] : null;
     $l['has_location'] = $l['latitude'] !== null && $l['longitude'] !== null;
     $l['image'] = lot_image_url($l['cover'] ?? null);
-    $l['amenity_list'] = array_values(array_filter(array_map('trim', explode(',', (string)$l['amenities']))));
+    $l['amenities'] = $l['amenity_codes'] ? explode(',', $l['amenity_codes']) : [];
+    $l['verified'] = $l['approval_status'] === 'Approved';
     [$l['state'], $l['state_tone']] = lot_state($l);
     [$l['vacancy'], $l['vacancy_tone']] = lot_vacancy($l);
     return $l;
@@ -76,10 +112,14 @@ function lot_state(array $l): array {
 
 /** Space availability: [label, tone]. */
 function lot_vacancy(array $l): array {
-    if ($l['available'] === 0) {
+    return vacancy_of($l['available'], $l['total_spaces']);
+}
+
+function vacancy_of(int $available, int $total): array {
+    if ($available === 0) {
         return ['Full', 'red'];
     }
-    $free = $l['available'] / max(1, $l['total_spaces']);
+    $free = $available / max(1, $total);
     return match (true) {
         $free < 0.1 => ['Almost full', 'red'],
         $free < 0.3 => ['Limited', 'amber'],
@@ -115,32 +155,150 @@ function hours_label(array $l): string {
     return $d . ', ' . date('g:i A', strtotime((string)$l['opens_at'])) . ' – ' . date('g:i A', strtotime((string)$l['closes_at']));
 }
 
+/** Barangays: id => name. */
+function areas(): array {
+    static $areas = null;
+    return $areas ??= array_column(db_all('SELECT id, name FROM areas ORDER BY name'), 'name', 'id');
+}
+
+/** Barangays with at least one public business: [id, name, lots], busiest first. */
+function public_areas(): array {
+    return db_all('SELECT a.id, a.name, COUNT(*) AS lots FROM parking_lots l JOIN users u ON u.id = l.owner_id JOIN areas a ON a.id = l.area_id
+        WHERE ' . LOT_PUBLIC . ' GROUP BY a.id, a.name ORDER BY lots DESC, a.name');
+}
+
+/** Amenity checklist: code => name, in display order. */
+function amenities(): array {
+    static $list = null;
+    return $list ??= array_column(db_all('SELECT code, name FROM amenities ORDER BY sort_order, name'), 'name', 'code');
+}
+
+const AMENITY_ICONS = ['covered' => 'roof', 'cctv' => 'cctv', 'security' => 'shield', 'well_lit' => 'bulb', 'pwd' => 'accessible',
+    'restroom' => 'restroom', 'ev' => 'bolt'];
+
+function amenity_icon(string $code): string {
+    return AMENITY_ICONS[$code] ?? 'check';
+}
+
+/** The rates for one vehicle type, or the business's first type (cars when accepted). */
+function lot_rate(array $lot, ?string $type = null): ?array {
+    if ($type !== null) {
+        return $lot['rates'][$type] ?? null;
+    }
+    return $lot['rates'] ? reset($lot['rates']) : null;
+}
+
+function lot_rate_label(array $lot, ?string $type = null): string {
+    $r = lot_rate($lot, $type);
+    return $r ? rate_short($r) : 'Rates not set';
+}
+
+/** "1 car", "12 motorcycles". */
+function vehicle_count(int $n, string $type): string {
+    return $n . ' ' . strtolower($n === 1 ? $type : VEHICLE_PLURALS[$type]);
+}
+
+/** Saves the accepted vehicle types with their capacity and rates; types not given are removed. */
+function set_lot_rates(int $lotId, array $rates): void {
+    $types = array_keys($rates);
+    $keep = $types ? ' AND vehicle_type NOT IN (' . implode(',', array_fill(0, count($types), '?')) . ')' : '';
+    db_run("DELETE FROM lot_rates WHERE lot_id = ?$keep", [$lotId, ...$types]);
+    foreach ($rates as $type => $r) {
+        db_run('INSERT INTO lot_rates (lot_id, vehicle_type, capacity, initial_fee, initial_hours, hourly_rate, daily_max) VALUES (?, ?, ?, ?, ?, ?, ?)
+                ON DUPLICATE KEY UPDATE capacity = VALUES(capacity), initial_fee = VALUES(initial_fee), initial_hours = VALUES(initial_hours),
+                hourly_rate = VALUES(hourly_rate), daily_max = VALUES(daily_max)',
+            [$lotId, $type, $r['capacity'], $r['initial_fee'], $r['initial_hours'], $r['hourly_rate'], $r['daily_max']]);
+    }
+}
+
+/** The editable values of a business in the shape validate_lot_input() returns. */
+function lot_form_data(array $lot): array {
+    $rates = [];
+    foreach ($lot['rates'] as $type => $r) {
+        $rates[$type] = array_intersect_key($r, array_flip(RATE_INPUTS));
+    }
+    return array_intersect_key($lot, array_flip(LOT_FIELDS)) + ['rates' => $rates, 'amenities' => $lot['amenities']];
+}
+
+/** Replaces a business's amenities with the given codes. */
+function set_lot_amenities(int $lotId, array $codes): void {
+    db_run('DELETE FROM lot_amenities WHERE lot_id = ?', [$lotId]);
+    $codes = array_values(array_intersect(array_keys(amenities()), $codes));
+    if ($codes) {
+        $marks = implode(',', array_fill(0, count($codes), '?'));
+        db_run("INSERT INTO lot_amenities (lot_id, amenity_id) SELECT ?, id FROM amenities WHERE code IN ($marks)", [$lotId, ...$codes]);
+    }
+}
+
+/** Opening hours for each weekday: [day, hours, is_today]. */
+function week_hours(array $l): array {
+    $open = explode(',', $l['open_days']);
+    $today = date('D');
+    $span = $l['is_24h'] ? 'Open 24 hours'
+        : date('g:i A', strtotime((string)$l['opens_at'])) . ' – ' . date('g:i A', strtotime((string)$l['closes_at']));
+    $names = ['Mon' => 'Monday', 'Tue' => 'Tuesday', 'Wed' => 'Wednesday', 'Thu' => 'Thursday', 'Fri' => 'Friday', 'Sat' => 'Saturday', 'Sun' => 'Sunday'];
+    return array_map(static fn($d) => [$names[$d], in_array($d, $open, true) ? $span : 'Closed', $d === $today], WEEK_DAYS);
+}
+
+/** Up to $limit other public businesses: same barangay first, then the closest. */
+function nearby_lots(array $lot, int $limit = 3): array {
+    $others = find_lots('l.id <> ? AND ' . LOT_PUBLIC, [$lot['id']]);
+    foreach ($others as &$o) {
+        $o['km'] = $lot['has_location'] && $o['has_location']
+            ? distance_km((float)$lot['latitude'], (float)$lot['longitude'], (float)$o['latitude'], (float)$o['longitude']) : INF;
+    }
+    unset($o);
+    $key = static fn(array $o) => [(int)($o['area_id'] !== $lot['area_id']), $o['km']];
+    usort($others, static fn($a, $b) => $key($a) <=> $key($b));
+    return array_slice($others, 0, $limit);
+}
+
+function distance_km(float $lat1, float $lng1, float $lat2, float $lng2): float {
+    [$a1, $b1, $a2, $b2] = array_map('deg2rad', [$lat1, $lng1, $lat2, $lng2]);
+    return 12742 * asin(sqrt(sin(($a2 - $a1) / 2) ** 2 + cos($a1) * cos($a2) * sin(($b2 - $b1) / 2) ** 2));
+}
+
+/** Rating summary: average, count and how many reviews gave each star. */
+function rating_breakdown(array $reviews): array {
+    $counts = array_fill_keys([5, 4, 3, 2, 1], 0);
+    foreach ($reviews as $r) {
+        $counts[(int)$r['rating']]++;
+    }
+    $n = count($reviews);
+    $categories = [];
+    foreach (REVIEW_CATEGORIES as $key => $label) {
+        $scores = array_map('intval', array_filter(array_column($reviews, "rating_$key"), static fn($v) => $v !== null));
+        $categories[$key] = ['label' => $label, 'count' => count($scores), 'average' => $scores ? round(array_sum($scores) / count($scores), 1) : null];
+    }
+    return ['count' => $n, 'average' => $n ? round(array_sum(array_column($reviews, 'rating')) / $n, 1) : null, 'stars' => $counts, 'categories' => $categories];
+}
+
 function lot_images(int $lotId): array {
     return db_all('SELECT * FROM lot_images WHERE lot_id = ? ORDER BY is_cover DESC, id', [$lotId]);
 }
 
 /** Public fields for map markers and live updates. */
 function lot_map_data(array $l, string $detailsRoute, array $extra = []): array {
-    return [
+    $base = [
         'id' => $l['id'], 'name' => $l['name'], 'address' => $l['address'],
         'lat' => $l['has_location'] ? (float)$l['latitude'] : null,
         'lng' => $l['has_location'] ? (float)$l['longitude'] : null,
         'total' => $l['total_spaces'], 'occupied' => $l['occupied'], 'available' => $l['available'],
         'state' => $l['state'], 'stateTone' => $l['state_tone'],
         'vacancy' => $l['vacancy'], 'tone' => $l['state'] === 'Open' ? $l['vacancy_tone'] : $l['state_tone'],
-        'rate' => rate_short($l), 'url' => url($detailsRoute, ['id' => $l['id']]),
-    ] + $extra;
+        'rate' => lot_rate_label($l), 'url' => url($detailsRoute, ['id' => $l['id']]),
+    ];
+    return array_replace($base, $extra);
 }
 
 /** Validates the business form. @return array{0: array data, 1: array errors} */
 function validate_lot_input(): array {
     $d = [
-        'name' => input('name'), 'area' => input('area'), 'address' => input('address'),
+        'name' => input('name'), 'area_id' => (int)input('area_id'), 'lot_type' => input('lot_type'), 'address' => input('address'),
         'description' => input('description'), 'contact_phone' => input('contact_phone'),
-        'amenities' => implode(', ', array_slice(array_unique(array_filter(array_map('trim', explode(',', input('amenities'))))), 0, 12)),
+        'amenities' => array_values(array_intersect(array_keys(amenities()), array_filter((array)($_POST['amenities'] ?? []), 'is_string'))),
         'latitude' => input('latitude'), 'longitude' => input('longitude'),
-        'total_spaces' => input('total_spaces'), 'initial_hours' => input('initial_hours'), 'initial_fee' => input('initial_fee'),
-        'hourly_rate' => input('hourly_rate'), 'grace_minutes' => input('grace_minutes', '0'), 'daily_max' => input('daily_max'),
+        'grace_minutes' => input('grace_minutes', '0'),
         'is_24h' => input('is_24h') === '1' ? 1 : 0, 'opens_at' => input('opens_at'), 'closes_at' => input('closes_at'),
         'is_closed' => input('is_closed') === '1' ? 1 : 0,
         'open_days' => implode(',', array_values(array_intersect(WEEK_DAYS, array_filter((array)($_POST['open_days'] ?? []), 'is_string')))),
@@ -153,10 +311,14 @@ function validate_lot_input(): array {
         }
     };
     $len('name', 3, 150, 'Business name');
-    $len('area', 2, 100, 'City or area');
+    if (!isset(areas()[$d['area_id']])) {
+        $err['area_id'] = 'Select the barangay.';
+    }
+    if (!in_array($d['lot_type'], LOT_TYPES, true)) {
+        $err['lot_type'] = 'Select the parking type.';
+    }
     $len('address', 5, 255, 'Address');
     $len('description', 0, 2000, 'Description');
-    $len('amenities', 0, 255, 'Amenities');
     if ($d['contact_phone'] !== '' && !preg_match('/^\+?[0-9 ()-]{7,20}$/', $d['contact_phone'])) {
         $err['contact_phone'] = 'Enter a valid contact number.';
     }
@@ -168,24 +330,9 @@ function validate_lot_input(): array {
             $d[$k] = $v;
         }
     };
-    $int('total_spaces', 1, 10000, 'Capacity');
-    $int('initial_hours', 1, 24, 'Initial hours');
     $int('grace_minutes', 0, 120, 'Grace period');
-    $moneyField = static function (string $k, string $label) use (&$err, $d): void {
-        if (!preg_match('/^\d{1,6}(\.\d{1,2})?$/', (string)$d[$k])) {
-            $err[$k] = "$label must be an amount from 0 to 999,999.99.";
-        }
-    };
-    $moneyField('initial_fee', 'Initial fee');
-    $moneyField('hourly_rate', 'Hourly rate');
-    if ($d['daily_max'] === '') {
-        $d['daily_max'] = null;
-    } else {
-        $moneyField('daily_max', 'Daily maximum');
-        if (!isset($err['daily_max']) && !isset($err['initial_fee']) && (float)$d['daily_max'] < (float)$d['initial_fee']) {
-            $err['daily_max'] = 'The daily maximum cannot be lower than the initial fee.';
-        }
-    }
+    [$d['rates'], $rateErrors] = validate_rate_input();
+    $err += $rateErrors;
     if ($d['latitude'] === '' && $d['longitude'] === '') {
         $d['latitude'] = $d['longitude'] = null;
     } elseif (!is_numeric($d['latitude']) || !is_numeric($d['longitude']) || abs((float)$d['latitude']) > 90 || abs((float)$d['longitude']) > 180) {
@@ -204,33 +351,89 @@ function validate_lot_input(): array {
             $err['opens_at'] = 'Opening and closing times must differ. Use "Open 24 hours" instead.';
         }
     }
-    foreach (['description', 'contact_phone', 'amenities'] as $k) {
+    foreach (['description', 'contact_phone'] as $k) {
         $d[$k] = $d[$k] === '' ? null : $d[$k];
     }
     return [$d, $err];
 }
 
-const LOT_FIELDS = ['name', 'area', 'address', 'description', 'contact_phone', 'amenities', 'latitude', 'longitude', 'total_spaces',
-    'initial_hours', 'initial_fee', 'hourly_rate', 'grace_minutes', 'daily_max', 'is_24h', 'opens_at', 'closes_at', 'open_days', 'is_closed'];
+/**
+ * Accepted vehicle types (checkboxes "vehicles[]") and their rates ("rates[Car][capacity]" and so on).
+ * Error keys use the field names, so each message appears under its own field.
+ * @return array{0: array type => rates, 1: array errors}
+ */
+function validate_rate_input(): array {
+    $accepted = array_values(array_intersect(VEHICLE_CLASSES, array_filter((array)($_POST['vehicles'] ?? []), 'is_string')));
+    $err = $accepted ? [] : ['vehicles' => 'Accept at least one vehicle type.'];
+    $rates = [];
+    foreach ($accepted as $type) {
+        $in = is_array($_POST['rates'][$type] ?? null) ? $_POST['rates'][$type] : [];
+        $val = static fn(string $k): string => is_string($in[$k] ?? null) ? trim($in[$k]) : '';
+        $r = [];
+        foreach (['capacity' => [1, 10000, 'Capacity'], 'initial_hours' => [1, 24, 'Initial hours']] as $k => [$min, $max, $label]) {
+            $v = filter_var($val($k), FILTER_VALIDATE_INT, ['options' => ['min_range' => $min, 'max_range' => $max]]);
+            if ($v === false) {
+                $err["rates[$type][$k]"] = "$label must be a whole number from $min to " . number_format($max) . '.';
+            } else {
+                $r[$k] = $v;
+            }
+        }
+        foreach (['initial_fee' => 'Initial fee', 'hourly_rate' => 'Hourly rate', 'daily_max' => 'Daily maximum'] as $k => $label) {
+            $v = $val($k);
+            if ($k === 'daily_max' && $v === '') {
+                $r[$k] = null;
+            } elseif (!preg_match('/^\d{1,6}(\.\d{1,2})?$/', $v)) {
+                $err["rates[$type][$k]"] = "$label must be an amount from 0 to 999,999.99.";
+            } else {
+                $r[$k] = $v;
+            }
+        }
+        if (isset($r['daily_max'], $r['initial_fee']) && (float)$r['daily_max'] < (float)$r['initial_fee']) {
+            $err["rates[$type][daily_max]"] = 'The daily maximum cannot be lower than the initial fee.';
+        }
+        $rates[$type] = $r;
+    }
+    return [$rates, $err];
+}
+
+const RATE_INPUTS = ['capacity', 'initial_fee', 'initial_hours', 'hourly_rate', 'daily_max'];
+const LOT_FIELDS = ['name', 'area_id', 'lot_type', 'address', 'description', 'contact_phone', 'latitude', 'longitude',
+    'grace_minutes', 'is_24h', 'opens_at', 'closes_at', 'open_days', 'is_closed'];
 
 function create_lot(int $ownerId, array $d): int {
     $cols = implode(', ', LOT_FIELDS);
     $marks = implode(', ', array_fill(0, count(LOT_FIELDS), '?'));
     db_run("INSERT INTO parking_lots (owner_id, $cols) VALUES (?, $marks)",
         [$ownerId, ...array_map(static fn($f) => $d[$f], LOT_FIELDS)]);
-    return (int)db()->lastInsertId();
+    $id = (int)db()->lastInsertId();
+    set_lot_rates($id, $d['rates']);
+    set_lot_amenities($id, $d['amenities'] ?? []);
+    return $id;
 }
 
-/** Refuses a capacity below the vehicles currently inside. Locks the lot so no entry can slip in between. */
+/**
+ * Refuses a capacity below the vehicles of that type currently inside, and removing a type that has parked vehicles.
+ * Locks the lot so no entry can slip in between.
+ */
 function update_lot(int $lotId, array $d): void {
     db_transaction(function () use ($lotId, $d): void {
         db_value('SELECT id FROM parking_lots WHERE id = ? FOR UPDATE', [$lotId]);
-        $occupied = active_count($lotId);
-        if ((int)$d['total_spaces'] < $occupied) {
-            throw new UserError("Capacity cannot be lower than the $occupied vehicles currently parked.");
+        foreach (VEHICLE_CLASSES as $type) {
+            $parked = active_count($lotId, $type);
+            $plural = strtolower(VEHICLE_PLURALS[$type]);
+            if ($parked > 0 && !isset($d['rates'][$type])) {
+                throw new UserError(ucfirst(vehicle_count($parked, $type)) . " still parked. Record their exit before removing $plural.");
+            }
+            if ($parked > (int)($d['rates'][$type]['capacity'] ?? PHP_INT_MAX)) {
+                throw new UserError("$type capacity cannot be lower than the " . vehicle_count($parked, $type) . ' currently parked.');
+            }
         }
         $set = implode(', ', array_map(static fn($f) => "$f = ?", LOT_FIELDS));
         db_run("UPDATE parking_lots SET $set WHERE id = ?", [...array_map(static fn($f) => $d[$f], LOT_FIELDS), $lotId]);
+        set_lot_rates($lotId, $d['rates']);
+        if (isset($d['amenities'])) {
+            set_lot_amenities($lotId, $d['amenities']);
+        }
     });
 }
 
@@ -251,7 +454,7 @@ function add_lot_images(int $lotId, array $files): int {
 function owner_totals(int $ownerId): array {
     $mine = 'SELECT id FROM parking_lots WHERE owner_id = ?';
     $one = static fn(string $sql) => db_value($sql, [$ownerId]);
-    $capacity = (int)$one('SELECT COALESCE(SUM(total_spaces), 0) FROM parking_lots WHERE owner_id = ?');
+    $capacity = (int)$one("SELECT COALESCE(SUM(r.capacity), 0) FROM lot_rates r WHERE r.lot_id IN ($mine)");
     $occupied = (int)$one("SELECT COUNT(*) FROM parking_sessions WHERE status = 'Active' AND lot_id IN ($mine)");
     return [
         'businesses' => (int)$one('SELECT COUNT(*) FROM parking_lots WHERE owner_id = ?'),

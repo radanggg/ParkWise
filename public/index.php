@@ -13,7 +13,7 @@ define('CURRENT_ROUTE', $route);
 start_secure_session();
 send_security_headers();
 
-foreach (['account', 'public', 'customer', 'owner', 'guard', 'admin'] as $controller) {
+foreach (['account', 'public', 'applicant', 'owner', 'guard', 'admin'] as $controller) {
     require_once ROOT_DIR . "/src/controllers/$controller.php";
 }
 
@@ -33,7 +33,7 @@ try {
             if ($method === 'GET') {
                 $_SESSION['return_to'] = array_filter($_GET, 'is_string');
             }
-            flash('Please log in to continue.', 'warning');
+            flash('Please sign in to continue.', 'warning');
             redirect('login');
         }
         if (isset(ROLE_LABELS[$access])) {
