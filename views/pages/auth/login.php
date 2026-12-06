@@ -1,8 +1,9 @@
 <section class="auth-split">
   <div class="auth-aside">
-    <p class="eyebrow eyebrow-light">Welcome back</p>
-    <h2>Park smarter with live availability.</h2>
-    <ul class="check-list"><li><?= icon('check', 16) ?>See open spaces before you drive</li><li><?= icon('check', 16) ?>Keep your parking history and receipts</li><li><?= icon('check', 16) ?>Manage businesses and guards in one place</li></ul>
+    <p class="eyebrow eyebrow-light">For owners and guards</p>
+    <h2>Run your parking from one place.</h2>
+    <ul class="check-list"><li><?= icon('check', 16) ?>Owners manage businesses, guards and reports</li><li><?= icon('check', 16) ?>Guards record entries and exits by plate number</li><li><?= icon('check', 16) ?>Drivers see your free spaces live</li></ul>
+    <p class="auth-aside-note">Looking for parking? Drivers don't need an account. <a href="<?= e(url('find')) ?>">Find Parking</a></p>
   </div>
   <div class="auth-main">
     <h1>Sign In</h1>

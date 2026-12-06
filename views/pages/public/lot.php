@@ -113,7 +113,7 @@ $reportOpen = form_error('topic') || form_error('details');
             <p class="note"><?= icon('info', 16) ?>Use the receipt number and plate number from your parking receipt. One review per paid visit; sending again with the same receipt updates it.</p>
             <?php if ($err = form_error('review')): ?><p class="alert alert-red" role="alert"><span><?= e($err) ?></span></p><?php endif; ?>
             <div class="form-grid">
-              <?= field('receipt_no', 'Receipt Number', '', ['required' => true, 'attrs' => 'maxlength="40" placeholder="PW-20261202-000123" autocomplete="off" autocapitalize="characters"']) ?>
+              <?= field('receipt_no', 'Receipt Number', '', ['required' => true, 'attrs' => 'maxlength="40" placeholder="PW-20261202-000123-K7QX" autocomplete="off" autocapitalize="characters"']) ?>
               <?= field('plate', 'Plate Number', '', ['required' => true, 'attrs' => 'maxlength="15" placeholder="ABC 1234" autocomplete="off" autocapitalize="characters"']) ?>
             </div>
             <?= field('reviewer_name', 'Your Name', '', ['optional' => true, 'attrs' => 'maxlength="60" autocomplete="name"', 'hint' => 'Shown with your review. Leave empty to post as "Verified driver".']) ?>

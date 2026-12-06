@@ -1,3 +1,0 @@
-create super admin: 
-C:\Users\HP>cd C:/xampp/htdocs/parkwise
-C:\xampp\htdocs\parkwise>C:/xampp/php/php bin/create-admin.php "Name" example@gmail.com

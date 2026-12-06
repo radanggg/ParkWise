@@ -48,6 +48,8 @@ refuses('second exit', fn() => record_exit((int)$s['id'], $north, $guard, true))
 check('unpaid fee is recorded but not confirmed', !$x['is_paid'] && $x['receipt_no'] === null);
 $x = confirm_payment((int)$s['id'], $north, $guard);
 check('payment confirmation issues a receipt', $x['is_paid'] && str_starts_with($x['receipt_no'], 'PW-'));
+check('receipt number ends in a random part that cannot be guessed from the visit number',
+    (bool)preg_match('/^PW-\d{8}-' . str_pad((string)$s['id'], 6, '0', STR_PAD_LEFT) . '-[A-HJ-NP-Z2-9]{4}$/', (string)$x['receipt_no']));
 refuses('second payment confirmation', fn() => confirm_payment((int)$s['id'], $north, $guard));
 $v = record_entry($north, $guard, 'VOID 1');
 void_session((int)$v['id'], $north, $owner, 'Wrong plate typed');

@@ -1,5 +1,3 @@
-<<<<<<< HEAD
-=======
 -- ParkWise database: the complete schema in one file (walk-in parking, Zamboanga City).
 -- Creates the `parkwise` database with every table, the 98 barangays and the amenity list. No accounts or demo data.
 -- Accounts exist only for parking business owners (and owner applicants), guards and the Super Admin.
@@ -10,7 +8,9 @@
 -- Occupancy is never stored. It is derived per vehicle type:
 --   occupied  = COUNT(parking_sessions WHERE status = 'Active' AND vehicle_type = <type>)
 --   available = lot_rates.capacity - occupied
->>>>>>> parkwise_update
+
+-- The file is UTF-8 (barangay names such as Santo Niño). Without this line the Windows mysql client reads it as cp850.
+SET NAMES utf8mb4;
 CREATE DATABASE IF NOT EXISTS parkwise CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci;
 USE parkwise;
 
@@ -184,7 +184,7 @@ CREATE TABLE parking_sessions (
   status ENUM('Active','Completed','Voided') NOT NULL DEFAULT 'Active',
   is_paid TINYINT(1) NOT NULL DEFAULT 0,
   receipt_no VARCHAR(40) DEFAULT NULL,
-  recorded_by VARCHAR(120) NOT NULL,
+  recorded_by VARCHAR(185) NOT NULL,
   plate_key VARCHAR(20) NOT NULL,
   initial_hours INT NOT NULL DEFAULT 1,
   initial_fee DECIMAL(10,2) NOT NULL DEFAULT 0.00,
@@ -193,7 +193,7 @@ CREATE TABLE parking_sessions (
   paid_at DATETIME DEFAULT NULL,
   guard_in_id INT DEFAULT NULL,
   guard_out_id INT DEFAULT NULL,
-  recorded_out_by VARCHAR(120) DEFAULT NULL,
+  recorded_out_by VARCHAR(185) DEFAULT NULL,
   void_reason VARCHAR(255) DEFAULT NULL,
   active_plate VARCHAR(20) GENERATED ALWAYS AS (IF(status = 'Active', plate_key, NULL)) STORED,
   UNIQUE KEY uq_active_vehicle (lot_id, active_plate),
@@ -235,7 +235,7 @@ CREATE TABLE reviews (
 CREATE TABLE owner_applications (
   id INT AUTO_INCREMENT PRIMARY KEY,
   user_id INT DEFAULT NULL,
-  applicant_name VARCHAR(120) NOT NULL,
+  applicant_name VARCHAR(185) NOT NULL,
   email VARCHAR(160) NOT NULL,
   phone VARCHAR(40) DEFAULT NULL,
   business_name VARCHAR(150) DEFAULT NULL,
@@ -297,7 +297,7 @@ CREATE TABLE notification_opt_outs (
 
 CREATE TABLE activity_logs (
   id INT AUTO_INCREMENT PRIMARY KEY,
-  actor VARCHAR(120) NOT NULL,
+  actor VARCHAR(185) NOT NULL,
   action VARCHAR(160) NOT NULL,
   target VARCHAR(160) NOT NULL,
   note TEXT DEFAULT NULL,
@@ -309,9 +309,6 @@ CREATE TABLE activity_logs (
   KEY idx_logs_created (created_at),
   KEY idx_logs_actor (actor_id),
   KEY idx_logs_lot (lot_id)
-<<<<<<< HEAD
-) ENGINE=InnoDB;
-=======
 ) ENGINE=InnoDB;
 
 -- Corrections anyone can send about a business's details (no account needed)
@@ -333,4 +330,3 @@ CREATE TABLE lot_reports (
   CONSTRAINT fk_reports_lot FOREIGN KEY (lot_id) REFERENCES parking_lots(id) ON DELETE CASCADE,
   CONSTRAINT fk_reports_admin FOREIGN KEY (resolved_by) REFERENCES users(id) ON DELETE SET NULL
 ) ENGINE=InnoDB;
->>>>>>> parkwise_update

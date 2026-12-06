@@ -141,9 +141,22 @@ function record_exit(int $sessionId, int $lotId, array $guard, bool $paid): arra
     return find_session($sessionId);
 }
 
+/**
+ * Receipt numbers look like PW-20261204-000123-K7QX. The visit number keeps them unique; the random
+ * ending stops anyone who knows a plate number from guessing receipt numbers to look up that car's visits.
+ */
+function receipt_suffix(): string {
+    $alphabet = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789'; // no 0/O or 1/I, so it is easy to type from a printed receipt
+    $out = '';
+    for ($i = 0; $i < 4; $i++) {
+        $out .= $alphabet[random_int(0, strlen($alphabet) - 1)];
+    }
+    return $out;
+}
+
 function mark_paid(int $sessionId): void {
-    db_run("UPDATE parking_sessions SET is_paid = 1, paid_at = NOW(), receipt_no = CONCAT('PW-', DATE_FORMAT(NOW(), '%Y%m%d'), '-', LPAD(id, 6, '0'))
-            WHERE id = ? AND status = 'Completed' AND is_paid = 0", [$sessionId]);
+    db_run("UPDATE parking_sessions SET is_paid = 1, paid_at = NOW(), receipt_no = CONCAT('PW-', DATE_FORMAT(NOW(), '%Y%m%d'), '-', LPAD(id, 6, '0'), '-', ?)
+            WHERE id = ? AND status = 'Completed' AND is_paid = 0", [receipt_suffix(), $sessionId]);
 }
 
 function confirm_payment(int $sessionId, int $lotId, array $guard): array {

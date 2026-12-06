@@ -100,9 +100,13 @@ function owner_business_create(): void {
     if ($errors) {
         back_with_errors($errors, 'owner/business/new');
     }
-    $id = create_lot(uid(), $d);
-    log_activity('business', 'Business registered', $d['name'], '', ['lot_id' => $id]);
-    notify_admins('New business registration', "{$d['name']} is waiting for approval.", url('admin/business', ['id' => $id]));
+    // The business, its rates and amenities are saved together or not at all.
+    $id = db_transaction(function () use ($d): int {
+        $id = create_lot(uid(), $d);
+        log_activity('business', 'Business registered', $d['name'], '', ['lot_id' => $id]);
+        notify_admins('New business registration', "{$d['name']} is waiting for approval.", url('admin/business', ['id' => $id]));
+        return $id;
+    });
     try {
         add_lot_images($id, $files);
         flash("{$d['name']} submitted for approval.");

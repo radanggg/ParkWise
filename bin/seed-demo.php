@@ -73,6 +73,11 @@ db_transaction(function () use ($pw): void {
             $visit($lot, $plate(), time() - mt_rand(300, 4 * 3600), null, false, 'Motorcycle');
         }
     }
-    db_run("UPDATE parking_sessions SET receipt_no = CONCAT('PW-', DATE_FORMAT(paid_at, '%Y%m%d'), '-', LPAD(id, 6, '0')) WHERE is_paid = 1");
+    // Same format as mark_paid(): date, visit number and a random ending.
+    foreach (db_all('SELECT id FROM parking_sessions WHERE is_paid = 1') as $r) {
+        db_run("UPDATE parking_sessions SET receipt_no = CONCAT('PW-', DATE_FORMAT(paid_at, '%Y%m%d'), '-', LPAD(id, 6, '0'), '-', ?) WHERE id = ?", [receipt_suffix(), $r['id']]);
+    }
 });
-echo "Demo data loaded. Every password is: $pw\nadmin@parkwise.test, owner@parkwise.test, owner2@parkwise.test, guard@parkwise.test, guard2@parkwise.test\nDrivers need no account. Paid visit of ABC 1234 at Pilar Street Parking has a receipt for trying reviews\n";
+$demoReceipt = db_value("SELECT receipt_no FROM parking_sessions WHERE plate_key = 'ABC1234' AND is_paid = 1 LIMIT 1");
+echo "Demo data loaded. Every password is: $pw\nadmin@parkwise.test, owner@parkwise.test, owner2@parkwise.test, guard@parkwise.test, guard2@parkwise.test\n"
+    . "Drivers need no account. To try Find My Receipt and reviews: receipt $demoReceipt, plate ABC 1234 (Pilar Street Parking)\n";

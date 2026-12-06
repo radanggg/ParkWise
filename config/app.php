@@ -2,8 +2,8 @@
 declare(strict_types=1);
 
 /**
- * Application settings. Do not put secrets here: copy config.local.example.php
- * to config.local.php (git-ignored) and override values there.
+ * Application settings. Do not put secrets here: create config.local.php (git-ignored)
+ * that returns an array of only the keys you want to override. See README.md, step 3.
  */
 function config(string $key, mixed $default = null): mixed {
     static $config = null;

@@ -10,7 +10,15 @@ Walk-in parking discovery and management for Zamboanga City. PHP 8.1+, MySQL/Mar
    - Import it: `C:\xampp\mysql\bin\mysql -u root < parkwise.sql` (or phpMyAdmin > Import).
    - To start over, back up first (`C:\xampp\mysql\bin\mysqldump -u root parkwise > backup.sql`), drop the `parkwise`
      database, then import again. Importing does not keep existing data.
-3. If MySQL is not `root` without a password, copy `config/config.local.example.php` to `config/config.local.php` and edit it.
+3. Local settings go in `config/config.local.php` (git-ignored; create it when you need it). It returns only the values
+   that differ from the defaults in `config/app.php`, for example when MySQL is not `root` without a password:
+
+       <?php
+       return [
+           'db_user' => 'root',
+           'db_pass' => '',
+           'maptiler_key' => '',
+       ];
 4. Create the first Super Admin: `C:\xampp\php\php bin/create-admin.php "First Last" you@example.com`
    The first word becomes the first name, the last word the last name, and any words between the middle name.
    Or load demo accounts into an empty database: `C:\xampp\php\php bin/seed-demo.php`
@@ -49,8 +57,14 @@ Walk-in parking discovery and management for Zamboanga City. PHP 8.1+, MySQL/Mar
 
 ## Tests
 
-Use a separate database whose name ends in `_test`, with the schema imported:
+The tests run against a separate database whose name ends in `_test`, never the live `parkwise` database.
+In Command Prompt, from the project folder:
 
+    C:\xampp\mysql\bin\mysql -u root -e "DROP DATABASE IF EXISTS parkwise_test; CREATE DATABASE parkwise_test CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci"
+    findstr /v /b /c:"CREATE DATABASE" /c:"USE " parkwise.sql | C:\xampp\mysql\bin\mysql -u root parkwise_test
     set PARKWISE_DB_NAME=parkwise_test
-    php bin/seed-demo.php
-    php tests/run.php
+    C:\xampp\php\php bin/seed-demo.php
+    C:\xampp\php\php tests/run.php
+
+The second line imports `parkwise.sql` without its `CREATE DATABASE` and `USE` lines, which would otherwise switch to
+the live database. The tests change data, so run all five lines again for a fresh start.

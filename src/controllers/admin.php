@@ -183,7 +183,7 @@ function admin_application_decide(): void {
             $status = $approve ? 'Approved' : 'Rejected';
             db_run('UPDATE owner_applications SET status = ?, rejection_reason = ? WHERE id = ?', [$status, $approve ? null : $reason, $id]);
             db_run("INSERT INTO approval_records (subject_type, subject_id, subject_name, decision, reason, admin_id) VALUES ('owner_application', ?, ?, ?, ?, ?)",
-                [$id, "{$app['applicant_name']} · {$app['business_name']}", $status, $reason ?: null, uid()]);
+                [$id, mb_substr("{$app['applicant_name']} · {$app['business_name']}", 0, 160), $status, $reason ?: null, uid()]);
             log_activity('approval', "Owner application " . strtolower($status), "{$app['applicant_name']} · {$app['business_name']}", $reason, ['user_id' => $app['user_id']]);
             if ($app['user_id']) {
                 notify((int)$app['user_id'], 'approval', 'Owner application ' . strtolower($status),
