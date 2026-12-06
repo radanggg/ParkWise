@@ -7,7 +7,9 @@
   </div>
   <div class="auth-main">
     <h1>Register Your Business</h1>
-    <form class="form register-form" method="post" action="<?= e(url('register/submit')) ?>" enctype="multipart/form-data"><?= csrf_field() ?>
+    <form class="form register-form" method="post" action="<?= e(url('register/submit')) ?>" enctype="multipart/form-data"<?= confirm_attrs(['title' => 'Create your account and apply?', 'tone' => 'primary', 'icon' => 'building', 'ok' => 'Create Account and Apply',
+      'text' => 'Your application and documents go to the ParkWise administrator for review. Creating the account confirms that the documents are genuine and that you agree to the Terms and Conditions and Data Privacy Notice.',
+      'summary' => ['Name' => 'first_name middle_name last_name', 'Email' => 'email', 'Contact Number' => 'phone', 'Business' => 'business_name', 'Account' => '=Business owner, after approval']]) ?>><?= csrf_field() ?>
       <fieldset class="form-section"><header><h3>Account Information</h3></header>
         <?= partial('name_fields', ['values' => []]) ?>
         <div class="form-grid">
@@ -25,6 +27,7 @@
         <?= partial('application_documents', ['applicant' => '']) ?>
       </fieldset>
 
+      <?= partial('terms_agree') ?>
       <button class="btn btn-primary btn-block btn-lg">Create Account and Submit Application</button>
     </form>
     <p class="muted center">Already registered? <a href="<?= e(url('login')) ?>">Sign In</a></p>

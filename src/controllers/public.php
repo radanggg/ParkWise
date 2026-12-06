@@ -5,17 +5,48 @@ declare(strict_types=1);
 
 function page_landing(): void {
     $all = find_lots(LOT_PUBLIC, [], '(rating IS NULL), rating DESC, l.name');
-    // Per vehicle type: businesses that accept it, free spaces right now, and the lowest starting fee
-    $vehicles = [];
-    foreach (VEHICLE_CLASSES as $type) {
-        $rates = array_values(array_filter(array_map(static fn(array $l) => $l['rates'][$type] ?? null, $all)));
-        $vehicles[$type] = ['lots' => count($rates), 'free' => array_sum(array_column($rates, 'available')),
-            'from' => $rates ? min(array_map(static fn(array $r) => (float)$r['initial_fee'], $rates)) : null];
-    }
+    // Open businesses with free spaces first, then the best rated.
+    usort($all, static fn($a, $b) => [$b['state'] === 'Open', $b['available'] > 0, $b['rating'] ?? 0] <=> [$a['state'] === 'Open', $a['available'] > 0, $a['rating'] ?? 0]);
+    // Every barangay of the city, with its number of parking businesses, for the coverage map and list.
+    $barangays = db_all('SELECT a.id, a.name, COUNT(u.id) AS lots FROM areas a
+        LEFT JOIN parking_lots l ON l.area_id = a.id AND l.approval_status = \'Approved\'
+        LEFT JOIN users u ON u.id = l.owner_id AND u.status IN (\'Active\',\'Warned\')
+        GROUP BY a.id, a.name ORDER BY a.name');
     render('public/landing', [
-        'title' => 'Find walk-in parking', 'landing' => true,
-        'lots' => array_slice($all, 0, 3), 'lotCount' => count($all), 'areas' => public_areas(), 'vehicles' => $vehicles,
+        'title' => 'Find parking in Zamboanga City', 'landing' => true,
+        'lots' => array_slice($all, 0, 6), 'lotCount' => count($all),
+        'freeNow' => array_sum(array_map(static fn(array $l) => $l['state'] === 'Open' ? $l['available'] : 0, $all)),
+        'barangays' => $barangays, 'map' => coverage_map($all, $barangays),
     ], 'public');
+}
+
+/**
+ * The line map of Zamboanga City on the landing page: the coast and city limits from src/data/zamboanga_map.php,
+ * a dot for every barangay and a pin for every parking business with a map location.
+ */
+function coverage_map(array $lots, array $barangays): array {
+    $map = require ROOT_DIR . '/src/data/zamboanga_map.php';
+    $p = $map['project'];
+    $point = static fn(float $lat, float $lng): array => [round($p['pad'] + ($lng - $p['min_lon']) * $p['k'] * $p['scale'], 1), round($p['pad'] + ($p['max_lat'] - $lat) * $p['scale'], 1)];
+    $map['dots'] = [];
+    foreach ($barangays as $b) {
+        if (isset($map['barangays'][$b['name']])) {
+            $map['dots'][] = ['id' => (int)$b['id'], 'name' => $b['name'], 'lots' => (int)$b['lots'], 'at' => $map['barangays'][$b['name']]];
+        }
+    }
+    $map['pins'] = [];
+    foreach ($lots as $l) {
+        if ($l['has_location']) {
+            $map['pins'][] = ['name' => $l['name'], 'url' => url('lot', ['id' => $l['id']]), 'available' => $l['available'],
+                'tone' => $l['state'] === 'Open' ? $l['vacancy_tone'] : $l['state_tone'], 'at' => $point((float)$l['latitude'], (float)$l['longitude'])];
+        }
+    }
+    return $map;
+}
+
+/** Terms and Conditions, with the Data Privacy Notice. Account sign-up asks to agree to them. */
+function page_terms(): void {
+    render('public/terms', ['title' => 'Terms and Conditions'], public_layout());
 }
 
 /** Map and row figures for one vehicle type. */

@@ -98,6 +98,18 @@ Walk-in parking discovery and management for Zamboanga City. PHP 8.1+, MySQL/Mar
   ones green with a check. Opening one marks it read; it can also be marked read on its own, or all at once.
 - A confirmation modal asks before booking, cancelling or extending a reservation, confirming an arrival, signing
   out, sending a report of incorrect info and resolving a report (`confirm_attrs()` in `src/core/components.php`).
+- The landing page has four parts:
+  - a hero with crossfading photos, a search and live figures
+  - a line map of Zamboanga City with the barangay list beside it
+  - verified parking businesses
+  - the owner application
+- The line map comes from `src/data/zamboanga_map.php`. It holds the city's coastline, its limits and a point for each
+  barangay, all generated from OpenStreetMap data, so the page credits OpenStreetMap contributors. Business pins
+  use each business's own map location.
+- The Terms and Conditions, with the Data Privacy Notice, are at `?r=terms` and in `views/partials/terms_content.php`.
+  Signing up and Register Your Business require ticking the agreement, then confirming the details in a modal.
+  `users.terms_accepted_at` records when the person agreed. Change `TERMS_EFFECTIVE` in `src/core/auth.php` when the
+  terms change.
 
 ## Tests
 

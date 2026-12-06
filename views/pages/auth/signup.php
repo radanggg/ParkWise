@@ -7,7 +7,9 @@
   </div>
   <div class="auth-main">
     <h1>Create a Driver Account</h1>
-    <form class="form" method="post" action="<?= e(url('signup/submit')) ?>"><?= csrf_field() ?>
+    <form class="form" method="post" action="<?= e(url('signup/submit')) ?>"<?= confirm_attrs(['title' => 'Create your ParkWise account?', 'tone' => 'primary', 'icon' => 'user', 'ok' => 'Create Account',
+      'text' => 'Check that these details are yours. Creating the account confirms that you agree to the ParkWise Terms and Conditions and Data Privacy Notice.',
+      'summary' => ['Name' => 'first_name middle_name last_name', 'Email' => 'email', 'Contact Number' => 'phone', 'Account' => '=Driver account']]) ?>><?= csrf_field() ?>
       <?= partial('name_fields', ['values' => []]) ?>
       <div class="form-grid">
         <?= field('email', 'Email Address', '', ['type' => 'email', 'required' => true, 'attrs' => 'autocomplete="email"']) ?>
@@ -16,6 +18,7 @@
         <?= field('password_confirm', 'Confirm Password', '', ['type' => 'password', 'required' => true, 'attrs' => 'autocomplete="new-password"']) ?>
       </div>
       <p class="note"><?= icon('info', 16) ?>Parking you saved on this device moves into your account.</p>
+      <?= partial('terms_agree') ?>
       <button class="btn btn-primary btn-block btn-lg">Create Account</button>
     </form>
     <p class="muted center">Already have an account? <a href="<?= e(url('login')) ?>">Sign In</a></p>

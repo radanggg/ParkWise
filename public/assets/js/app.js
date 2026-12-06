@@ -228,6 +228,111 @@
     }, true);
   }
 
+  // Landing page: the header turns solid after scrolling, sections rise into view, and the hero figures count up
+  const reduceMotion = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+  const landingHeader = $('[data-landing-header]');
+  if (landingHeader) {
+    const onScroll = () => landingHeader.classList.toggle('is-scrolled', window.scrollY > 40);
+    onScroll();
+    window.addEventListener('scroll', onScroll, { passive: true });
+  }
+  const reveals = $$('[data-reveal]');
+  if (reveals.length && 'IntersectionObserver' in window && !reduceMotion) {
+    document.documentElement.classList.add('reveal-ready');
+    const seen = new IntersectionObserver((entries) => entries.forEach((en) => {
+      if (en.isIntersecting) { en.target.classList.add('is-visible'); seen.unobserve(en.target); }
+    }), { rootMargin: '0px 0px -8% 0px', threshold: 0.12 });
+    reveals.forEach((el) => seen.observe(el));
+  }
+  if (!reduceMotion) {
+    $$('[data-count]').forEach((el) => {
+      const end = Number(el.dataset.count);
+      if (!end) return;
+      el.textContent = '0';
+      setTimeout(() => {
+        const start = performance.now();
+        const step = (now) => {
+          const p = Math.min(1, (now - start) / 1400);
+          el.textContent = Math.round(end * (1 - (1 - p) ** 3)).toLocaleString();
+          if (p < 1) requestAnimationFrame(step);
+        };
+        requestAnimationFrame(step);
+      }, 700);
+    });
+  }
+
+  // Landing page coverage: filter the barangay list; pointing at a barangay (in the list or on the map) highlights both
+  const brgyList = $('[data-brgy-list]');
+  if (brgyList) {
+    const svg = $('[data-coverage-map] svg');
+    const label = svg && $('[data-map-label]', svg);
+    const filterInput = $('[data-brgy-filter]', brgyList);
+    const items = $$('li[data-name]', brgyList);
+    let show = 'all';
+    const apply = () => {
+      const q = filterInput.value.trim().toLowerCase();
+      let shown = 0;
+      items.forEach((li) => {
+        li.hidden = (q !== '' && !li.dataset.name.includes(q)) || (show === 'parking' && li.dataset.lots === '0');
+        if (!li.hidden) shown++;
+      });
+      $('[data-brgy-none]', brgyList).hidden = shown > 0;
+    };
+    filterInput.addEventListener('input', apply);
+    brgyList.addEventListener('click', (e) => {
+      const tab = e.target.closest('[data-brgy-show]');
+      if (!tab) return;
+      show = tab.dataset.brgyShow;
+      $$('[data-brgy-show]', brgyList).forEach((b) => { b.classList.toggle('is-on', b === tab); b.setAttribute('aria-pressed', String(b === tab)); });
+      apply();
+    });
+    const highlight = (id, on) => {
+      const dot = svg?.querySelector(`[data-brgy="${id}"]`);
+      const link = $(`[data-brgy-link="${id}"]`, brgyList);
+      link?.classList.toggle('is-hot', on);
+      if (!dot || !label) return;
+      dot.classList.toggle('is-hot', on);
+      if (!on) { label.setAttribute('hidden', ''); return; }
+      dot.parentNode.append(dot); // draw it above its neighbours
+      const text = $('text', label);
+      text.textContent = $('.lp-brgy-name', link)?.textContent || '';
+      label.removeAttribute('hidden');
+      const width = text.getComputedTextLength() + 18;
+      const rect = $('rect', label);
+      rect.setAttribute('width', width);
+      rect.setAttribute('x', -width / 2);
+      label.setAttribute('transform', `translate(${dot.getAttribute('cx')} ${Number(dot.getAttribute('cy')) - 28})`);
+    };
+    $$('[data-brgy-link]', brgyList).forEach((a) => {
+      const id = a.dataset.brgyLink;
+      ['mouseenter', 'focus'].forEach((ev) => a.addEventListener(ev, () => highlight(id, true)));
+      ['mouseleave', 'blur'].forEach((ev) => a.addEventListener(ev, () => highlight(id, false)));
+    });
+    svg?.addEventListener('mouseover', (e) => { const d = e.target.closest('[data-brgy]'); if (d) highlight(d.dataset.brgy, true); });
+    svg?.addEventListener('mouseout', (e) => { const d = e.target.closest('[data-brgy]'); if (d) highlight(d.dataset.brgy, false); });
+    svg?.addEventListener('click', (e) => {
+      const d = e.target.closest('[data-brgy]');
+      const link = d && $(`[data-brgy-link="${d.dataset.brgy}"]`, brgyList);
+      if (link) window.location.href = link.href;
+    });
+  }
+
+  // Sign-up: the Terms and Conditions dialog can jump to the privacy notice, and "I Agree" ticks the agreement box
+  document.addEventListener('click', (e) => {
+    const opener = e.target.closest('[data-open="termsDialog"]');
+    if (opener) {
+      const body = $('[data-terms-body]');
+      const target = opener.dataset.termsJump && document.getElementById(opener.dataset.termsJump);
+      setTimeout(() => { if (target) target.scrollIntoView({ block: 'start' }); else if (body) body.scrollTop = 0; }, 30);
+    }
+    if (e.target.closest('[data-terms-agree]')) {
+      const box = $('[data-terms-box]');
+      if (box) box.checked = true;
+      e.target.closest('dialog')?.close();
+      box?.focus();
+    }
+  });
+
   // Find Parking: chips and dropdowns apply at once; typing still needs Enter or Search
   $$('form[data-auto-filter]').forEach((form) => form.addEventListener('change', (e) => {
     if (e.target.matches('input[type=checkbox], input[type=radio], select')) form.requestSubmit();

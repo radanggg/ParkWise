@@ -50,6 +50,9 @@ function do_register(): void {
         $errors['password_confirm'] = 'The passwords do not match.';
     }
     $errors += application_errors($business, $phone);
+    if (input('terms') !== '1') {
+        $errors['terms'] = TERMS_REQUIRED;
+    }
     if ($errors) {
         back_with_errors($errors, 'register');
     }
@@ -59,7 +62,7 @@ function do_register(): void {
     }
     try {
         $user = db_transaction(function () use ($name, $email, $phone, $password, $business, $stored): array {
-            $id = create_user($name, $email, $phone, $password, ['applicant']);
+            $id = create_user($name, $email, $phone, $password, ['applicant'], false, true);
             $user = db_one('SELECT * FROM users WHERE id = ?', [$id]);
             log_activity('account', 'Registered', $user['full_name'], '', ['user_id' => $id], $user);
             save_owner_application($user, $business, $phone, $stored);

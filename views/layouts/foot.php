@@ -1,7 +1,7 @@
 <?php // Confirmation modal for forms with data-confirm (see confirm_attrs() and app.js). ?>
 <dialog id="confirmDialog" class="modal modal-sm confirm-modal" aria-labelledby="confirmTitle" aria-describedby="confirmText">
   <div class="confirm-head">
-    <span class="confirm-icon" aria-hidden="true"><?php foreach (['alert', 'out', 'calendar', 'clock', 'flag', 'check', 'x'] as $i): ?><span data-confirm-icon="<?= $i ?>" hidden><?= icon($i, 22) ?></span><?php endforeach; ?></span>
+    <span class="confirm-icon" aria-hidden="true"><?php foreach (['alert', 'out', 'calendar', 'clock', 'flag', 'check', 'x', 'user', 'building'] as $i): ?><span data-confirm-icon="<?= $i ?>" hidden><?= icon($i, 22) ?></span><?php endforeach; ?></span>
     <div><h2 id="confirmTitle">Are you sure?</h2><p id="confirmText"></p></div>
   </div>
   <dl class="confirm-summary" data-confirm-list hidden></dl>

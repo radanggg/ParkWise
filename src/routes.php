@@ -19,6 +19,7 @@ return [
     'lot/report' => ['POST', 'public', 'do_lot_report'],
     'review' => ['POST', 'public', 'do_review'],
     'receipt/find' => ['GET', 'public', 'page_receipt_find'],
+    'terms' => ['GET', 'public', 'page_terms'],
     'api/occupancy' => ['GET', 'public', 'api_occupancy'],
 
     'logout' => ['POST', 'auth', 'do_logout'],

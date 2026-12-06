@@ -16,6 +16,9 @@ function do_signup(): void {
     } elseif ($password !== ($_POST['password_confirm'] ?? '')) {
         $errors['password_confirm'] = 'The passwords do not match.';
     }
+    if (input('terms') !== '1') {
+        $errors['terms'] = TERMS_REQUIRED;
+    }
     if (!$errors && attempts_exceeded('signup', SIGNUPS_PER_HOUR, 60)) {
         $errors['email'] = 'Too many accounts were created from this network. Try again in an hour.';
     }
@@ -23,7 +26,7 @@ function do_signup(): void {
         back_with_errors($errors, 'signup');
     }
     try {
-        $id = create_user($name, $email, $phone, $password, ['customer']);
+        $id = create_user($name, $email, $phone, $password, ['customer'], false, true);
     } catch (PDOException $ex) {
         if (($ex->errorInfo[1] ?? 0) === 1062) {
             back_with_errors(['email' => 'An account with this email already exists.'], 'signup');

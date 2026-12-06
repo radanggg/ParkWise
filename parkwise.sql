@@ -32,6 +32,8 @@ CREATE TABLE users (
   must_change_password TINYINT(1) NOT NULL DEFAULT 0,
   session_version INT NOT NULL DEFAULT 1,
   last_login_at DATETIME DEFAULT NULL,
+  -- When the person agreed to the Terms and Conditions at sign-up. NULL for accounts created by ParkWise or an owner.
+  terms_accepted_at DATETIME DEFAULT NULL,
   UNIQUE KEY email (email)
 ) ENGINE=InnoDB;
 

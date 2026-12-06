@@ -8,6 +8,9 @@ declare(strict_types=1);
  * A customer can also apply from their account and keeps customer access after approval.
  */
 const ROLE_LABELS = ['customer' => 'Customer', 'applicant' => 'Owner Applicant', 'owner' => 'Parking Business Owner', 'guard' => 'Parking Guard', 'superadmin' => 'Super Admin'];
+/** Date of the current Terms and Conditions (views/partials/terms_content.php). Sign-up records when they were accepted. */
+const TERMS_EFFECTIVE = '2026-12-07';
+const TERMS_REQUIRED = 'Agree to the Terms and Conditions and the Data Privacy Notice to create an account.';
 const ROLE_HOME = ['customer' => 'customer/dashboard', 'applicant' => 'apply', 'owner' => 'owner/businesses', 'guard' => 'guard/dashboard', 'superadmin' => 'admin/dashboard'];
 /** When an account has several roles, the first match opens after login. */
 const ROLE_PRIORITY = ['superadmin', 'owner', 'guard', 'customer', 'applicant'];
@@ -133,9 +136,10 @@ function set_password(int $userId, string $password, bool $mustChange = false): 
 }
 
 /** @param array{first:string,middle:string,last:string} $name */
-function create_user(array $name, string $email, string $phone, string $password, array $roles, bool $mustChange = false): int {
-    return db_transaction(function () use ($name, $email, $phone, $password, $roles, $mustChange): int {
-        db_run('INSERT INTO users (first_name, middle_name, last_name, email, phone, password_hash, must_change_password) VALUES (?, ?, ?, ?, ?, ?, ?)',
+/** $acceptedTerms: the person agreed to the Terms and Conditions when signing up (accounts made by others have not). */
+function create_user(array $name, string $email, string $phone, string $password, array $roles, bool $mustChange = false, bool $acceptedTerms = false): int {
+    return db_transaction(function () use ($name, $email, $phone, $password, $roles, $mustChange, $acceptedTerms): int {
+        db_run('INSERT INTO users (first_name, middle_name, last_name, email, phone, password_hash, must_change_password, terms_accepted_at) VALUES (?, ?, ?, ?, ?, ?, ?, ' . ($acceptedTerms ? 'NOW()' : 'NULL') . ')',
             [$name['first'], $name['middle'] ?: null, $name['last'], $email, $phone ?: null, password_hash($password, PASSWORD_DEFAULT), (int)$mustChange]);
         $id = (int)db()->lastInsertId();
         foreach ($roles as $role) {
