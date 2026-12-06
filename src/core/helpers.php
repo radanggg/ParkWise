@@ -25,6 +25,23 @@ function redirect(string $route = '', array $params = []): never {
     exit;
 }
 
+/** The page being shown, as a link relative to index.php, so a small form can return to it. */
+function current_url(): string {
+    $query = (string)($_SERVER['QUERY_STRING'] ?? '');
+    return 'index.php' . ($query !== '' ? '?' . $query : '');
+}
+
+/** Returns to a page sent with a form ("back"), only within ParkWise; otherwise to $fallback. */
+function redirect_back(string $fallback): never {
+    $back = (string)($_POST['back'] ?? '');
+    header('Location: ' . (preg_match('/^index\.php(\?[^\s<>"]*)?$/', $back) ? $back : url($fallback)), true, 303);
+    exit;
+}
+
+function wants_json(): bool {
+    return str_contains((string)($_SERVER['HTTP_ACCEPT'] ?? ''), 'application/json');
+}
+
 /** Versioned asset URL so browsers pick up new CSS/JS after a deploy. */
 function asset(string $path): string {
     $file = PUBLIC_DIR . '/assets/' . $path;

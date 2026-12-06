@@ -3,12 +3,13 @@ $me = current_user();
 $role = current_role();
 $groups = navigation($role);
 $otherRoles = array_values(array_diff($me['roles'], [$role]));
-// The collapsed state is remembered in a cookie so the page renders without a flash.
-$collapsed = ($_COOKIE['pw_nav'] ?? '') === 'collapsed';
+// The sidebar is an icon rail that expands while pointed at. Pinned open is remembered in a cookie so the page renders without a flash.
+$pinned = ($_COOKIE['pw_sidebar'] ?? '') === 'pinned';
 $unread = unread_count(uid());
+$bare = !empty($bare); // full-width pages without padding, such as the map on Find Parking
 require __DIR__ . '/head.php';
 ?>
-<body class="app role-<?= e($role) ?><?= $collapsed ? ' nav-collapsed' : '' ?>"<?= is_customer() ? ' data-saved-account="' . e(json_encode(favorite_ids(uid()))) . '"' : '' ?>>
+<body class="app role-<?= e($role) ?><?= $pinned ? ' nav-pinned' : '' ?><?= $bare ? ' is-bare' : '' ?>"<?= is_customer() ? ' data-saved-account="' . e(json_encode(favorite_ids(uid()))) . '"' : '' ?>>
 <a class="skip" href="#main">Skip to content</a>
 <aside class="sidebar" id="sidebar" aria-label="Main menu">
   <div class="sidebar-head">
@@ -17,7 +18,7 @@ require __DIR__ . '/head.php';
   <nav class="side-nav" aria-label="Main">
     <?php foreach ($groups as [$heading, $items]): if (!$items) continue; ?>
       <div class="nav-group">
-        <p class="nav-heading"><?= e($heading) ?></p>
+        <p class="nav-heading"><span><?= e($heading) ?></span></p>
         <?php foreach ($items as $it): ?>
           <a class="nav-link<?= $it['active'] ? ' active' : '' ?>" href="<?= e(url($it['route'], $it['params'] ?? [])) ?>" title="<?= e($it['label']) ?>" <?= $it['active'] ? 'aria-current="page"' : '' ?>>
             <span class="nav-ico"><?= icon($it['icon']) ?></span><span class="nav-label"><?= e($it['label']) ?></span>
@@ -29,35 +30,36 @@ require __DIR__ . '/head.php';
   </nav>
   <div class="sidebar-foot">
     <a class="side-profile" href="<?= e(url('profile')) ?>" title="My profile"><span class="avatar"><?= e(initials($me['full_name'])) ?></span><span class="nav-label"><b><?= e($me['full_name']) ?></b><small><?= e(ROLE_LABELS[$role]) ?></small></span></a>
-    <form method="post" action="<?= e(url('logout')) ?>"><?= csrf_field() ?><button class="side-logout" title="Sign out"><span class="nav-ico"><?= icon('out') ?></span><span class="nav-label">Sign Out</span></button></form>
+    <?= logout_form('side-logout', '<span class="nav-ico">' . icon('out') . '</span><span class="nav-label">Sign Out</span>') ?>
   </div>
 </aside>
 <div class="scrim" data-toggle-nav></div>
 <div class="app-main">
   <header class="topbar">
-    <button class="icon-btn nav-toggle" type="button" data-toggle-nav aria-controls="sidebar" aria-expanded="<?= $collapsed ? 'false' : 'true' ?>" aria-label="Toggle menu"><?= icon('menu', 20) ?></button>
+    <button class="icon-btn nav-toggle" type="button" data-toggle-nav aria-controls="sidebar" aria-pressed="<?= $pinned ? 'true' : 'false' ?>" aria-label="Keep the menu open" title="Keep the menu open"><?= icon('sidebar', 19) ?></button>
     <a class="brand brand-compact" href="<?= e(url(ROLE_HOME[$role])) ?>"><span class="brand-mark">P</span><span class="brand-text">park<b>wise</b></span></a>
     <div class="crumbs"><span><?= e(ROLE_LABELS[$role]) ?></span><b>/</b><strong><?= e($title) ?></strong></div>
     <span class="spacer"></span>
-    <a class="icon-btn" href="<?= e(url('notifications')) ?>" aria-label="Notifications<?= $unread ? ", $unread unread" : '' ?>"><?= icon('bell', 19) ?><?php if ($unread): ?><i class="dot"><?= $unread > 99 ? '99+' : $unread ?></i><?php endif; ?></a>
+    <?= partial('notification_menu', ['items' => recent_notifications(uid(), 15), 'unread' => $unread]) ?>
     <details class="menu">
       <summary><span class="avatar avatar-sm"><?= e(initials($me['full_name'])) ?></span><span class="menu-name"><b><?= e($me['full_name']) ?></b><small><?= e(ROLE_LABELS[$role]) ?></small></span><?= icon('chevron', 16) ?></summary>
       <div class="menu-panel">
         <div class="menu-who"><b><?= e($me['full_name']) ?></b><small><?= e($me['email']) ?></small></div><hr>
-        <?php if ($otherRoles): ?><p class="menu-caption">Switch Account</p><?php endif; ?>
+        <a href="<?= e(url('profile')) ?>"><?= icon('user') ?>My Profile</a>
+        <?php if ($otherRoles): ?><hr><p class="menu-caption">Switch Account</p><?php endif; ?>
         <?php foreach ($otherRoles as $r): ?>
           <form method="post" action="<?= e(url('role/switch')) ?>"><?= csrf_field() ?><input type="hidden" name="role" value="<?= e($r) ?>"><button><?= icon('users') ?><?= e(ROLE_LABELS[$r]) ?></button></form>
         <?php endforeach; ?>
-        <?php if ($otherRoles): ?><hr><?php endif; ?>
-        <form method="post" action="<?= e(url('logout')) ?>"><?= csrf_field() ?><button class="danger"><?= icon('out') ?>Sign Out</button></form>
+        <hr>
+        <?= logout_form('danger', icon('out') . 'Sign Out') ?>
       </div>
     </details>
   </header>
-  <main id="main">
+  <main id="main"<?= $bare ? ' class="main-bare"' : '' ?>>
     <?php if ($me['status'] === 'Warned'): ?>
       <div class="alert alert-amber"><span><b>Account warning:</b> <?= e($me['status_reason'] ?: 'Contact the administrator.') ?></span></div>
     <?php endif; ?>
-    <?= partial('flashes') ?>
+    <?php if ($bare): ?><div class="flash-float"><?= partial('flashes') ?></div><?php else: ?><?= partial('flashes') ?><?php endif; ?>
     <?= $content ?>
   </main>
 </div>

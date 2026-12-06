@@ -47,6 +47,9 @@ function icon(string $name, int $size = 18): string {
         'info' => '<circle cx="12" cy="12" r="9"/><path d="M12 11v5M12 8h.01"/>',
         'sliders' => '<path d="M4 6h10M18 6h2M4 12h4M12 12h8M4 18h12M20 18h0"/><circle cx="16" cy="6" r="2"/><circle cx="10" cy="12" r="2"/><circle cx="18" cy="18" r="2"/>',
         'phone' => '<path d="M22 16.9v3a2 2 0 0 1-2.2 2A19.8 19.8 0 0 1 2.1 4.2 2 2 0 0 1 4.1 2h3a2 2 0 0 1 2 1.7c.1 1 .4 1.9.7 2.8a2 2 0 0 1-.5 2.1L8.1 9.9a16 16 0 0 0 6 6l1.3-1.3a2 2 0 0 1 2.1-.4c.9.3 1.8.6 2.8.7a2 2 0 0 1 1.7 2Z"/>',
+        'alert' => '<path d="M10.3 3.9 1.8 18a2 2 0 0 0 1.7 3h17a2 2 0 0 0 1.7-3L13.7 3.9a2 2 0 0 0-3.4 0Z"/><path d="M12 9v4M12 17h.01"/>',
+        'sidebar' => '<rect x="3" y="3" width="18" height="18" rx="2"/><path d="M9 3v18"/>',
+        'arrow' => '<path d="M5 12h14M13 6l6 6-6 6"/>',
     ];
     return '<svg class="icon" width="' . $size . '" height="' . $size . '" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">' . ($paths[$name] ?? '') . '</svg>';
 }
@@ -202,9 +205,32 @@ function field(string $name, string $label, mixed $value = '', array $opts = [])
         . (!empty($opts['hint']) ? '<p class="hint">' . e($opts['hint']) . '</p>' : '') . '</div>';
 }
 
-/** A small POST form with one button, for single-click actions. */
-function action_button(string $route, array $fields, string $label, string $class = 'btn btn-sm', string $confirm = ''): string {
-    $out = '<form method="post" action="' . e(url($route)) . '" class="inline"' . ($confirm !== '' ? ' data-confirm="' . e($confirm) . '"' : '') . '>' . csrf_field();
+/**
+ * Attributes that make a form ask first, in the confirmation modal (see app.js).
+ * $c is the message, or: text, title, ok (button label), tone ('danger', the default, or 'primary'), icon,
+ * summary (label => '=literal text' or space-separated form field names, shown as a list of what will be sent).
+ */
+function confirm_attrs(string|array $c): string {
+    $c = is_string($c) ? ['text' => $c] : $c;
+    $out = ' data-confirm="' . e($c['text'] ?? '') . '"';
+    foreach (['title', 'ok', 'tone', 'icon'] as $k) {
+        if (!empty($c[$k])) {
+            $out .= ' data-confirm-' . $k . '="' . e($c[$k]) . '"';
+        }
+    }
+    return $out . (!empty($c['summary']) ? ' data-confirm-summary="' . e(json_encode($c['summary'], JSON_UNESCAPED_UNICODE)) . '"' : '');
+}
+
+/** Sign-out asks first, wherever its button is. */
+function logout_form(string $buttonClass, string $label): string {
+    return '<form method="post" action="' . e(url('logout')) . '"' . confirm_attrs(['title' => 'Sign out of ParkWise?',
+        'text' => 'You will need your email and password to sign in again.', 'ok' => 'Sign Out', 'icon' => 'out']) . '>'
+        . csrf_field() . '<button class="' . e($buttonClass) . '" title="Sign out">' . $label . '</button></form>';
+}
+
+/** A small POST form with one button, for single-click actions. $confirm: see confirm_attrs(). */
+function action_button(string $route, array $fields, string $label, string $class = 'btn btn-sm', string|array $confirm = ''): string {
+    $out = '<form method="post" action="' . e(url($route)) . '" class="inline"' . ($confirm !== '' && $confirm !== [] ? confirm_attrs($confirm) : '') . '>' . csrf_field();
     foreach ($fields as $k => $v) {
         $out .= '<input type="hidden" name="' . e($k) . '" value="' . e($v) . '">';
     }
@@ -356,7 +382,8 @@ function navigation(string $role): array {
 /** Which menu entry is highlighted for pages that are not in the menu themselves. */
 function nav_parent(string $route): string {
     return ['owner/business' => 'owner/businesses', 'admin/business' => 'admin/businesses', 'admin/account' => 'admin/accounts',
-        'admin/application' => 'admin/applications', 'customer/reservation' => 'customer/reservations', 'reserve' => 'customer/reservations'][$route] ?? $route;
+        'admin/application' => 'admin/applications', 'customer/reservation' => 'customer/reservations', 'reserve' => 'customer/reservations',
+        'lot' => 'find'][$route] ?? $route;
 }
 
 /** "Verified" mark for businesses approved by the Super Admin. */

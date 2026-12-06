@@ -86,9 +86,26 @@ function page_find(): void {
         usort($lots, static fn($a, $b) => $price($a) <=> $price($b));
     }
     send_security_headers('maptiler');
-    render('public/find', maptiler_assets() + [
-        'title' => 'Find Parking', 'lots' => $lots, 'areas' => public_areas(), 'amenityFilter' => selected_amenities(), 'vehicle' => $vehicle,
-        'mapData' => array_map(static fn($l) => lot_map_data($l, 'lot', $vehicle ? type_figures($l, $vehicle) : []), $lots)], 'public');
+    $data = ['title' => 'Find Parking', 'lots' => $lots, 'areas' => public_areas(), 'amenityFilter' => selected_amenities(), 'vehicle' => $vehicle];
+    if (!current_user()) {
+        render('public/find', maptiler_assets() + $data + [
+            'mapData' => array_map(static fn($l) => lot_map_data($l, 'lot', $vehicle ? type_figures($l, $vehicle) : []), $lots)], 'public');
+        return;
+    }
+    // Signed in: the map fills the page inside the account layout, so the sidebar stays. Customers can reserve from it.
+    $reservable = static fn(array $l): bool => is_customer() && $l['owner_id'] !== uid() && reservable_types($l) !== [];
+    render('customer/find', maptiler_assets() + $data + [
+        'bare' => true, 'reservable' => array_map($reservable, array_column($lots, null, 'id')),
+        'upcoming' => is_customer() ? db_all("SELECT v.*, l.name AS lot_name FROM reservations v JOIN parking_lots l ON l.id = v.lot_id
+            WHERE v.user_id = ? AND v.status = 'Pending' ORDER BY v.arrival_at", [uid()]) : [],
+        'myVehicles' => is_customer() ? array_column(array_reverse(customer_vehicles(uid())), 'plate_number', 'vehicle_type') : [],
+        'mapData' => array_map(static fn($l) => lot_map_data($l, 'lot', ($vehicle ? type_figures($l, $vehicle) : [])
+            + ($reservable($l) ? ['reserve' => url('reserve', ['lot' => $l['id']])] : [])), $lots)]);
+}
+
+/** Pages anyone can open use the account layout, with its sidebar, for a signed-in user. */
+function public_layout(): string {
+    return current_user() ? 'app' : 'public';
 }
 
 /** Page variables that load Leaflet, MapTiler and the ParkWise map script. */
@@ -116,7 +133,7 @@ function page_lot(): void {
         // A customer reviews a visit from their history; everyone else uses the receipt.
         'myVisits' => is_customer() ? customer_paid_visits(uid(), $lot['id']) : [],
         'visitId' => query_int('visit'),
-    ], 'public');
+    ], public_layout());
 }
 
 /** A driver reviews a paid visit with the receipt number and plate number from the receipt. */

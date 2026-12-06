@@ -184,7 +184,9 @@ $canReserve = $reservable && !$isOwnLot && (!current_user() || is_customer());
 <?php if (!$isOwnLot): ?>
 <dialog id="reportDialog" class="modal" <?= $reportOpen ? 'data-autoopen' : '' ?> aria-labelledby="reportTitle">
   <div class="modal-head"><h2 id="reportTitle">Report Incorrect Info</h2><button type="button" class="icon-btn" data-close aria-label="Close"><?= icon('x') ?></button></div>
-  <form class="form" method="post" action="<?= e(url('lot/report')) ?>"><?= csrf_field() ?><input type="hidden" name="lot_id" value="<?= $lot['id'] ?>">
+  <form class="form" method="post" action="<?= e(url('lot/report')) ?>"<?= confirm_attrs(['title' => 'Send this report?', 'tone' => 'primary', 'icon' => 'flag', 'ok' => 'Send Report',
+    'text' => 'The ParkWise administrator reviews every report and updates the business details when they are wrong.',
+    'summary' => ['Business' => '=' . $lot['name'], 'What is incorrect' => 'topic', 'Correction' => 'details', 'Your Name' => 'reporter_name']]) ?>><?= csrf_field() ?><input type="hidden" name="lot_id" value="<?= $lot['id'] ?>">
     <p class="muted"><?= e($lot['name']) ?></p>
     <?= field('topic', 'What is incorrect?', '', ['required' => true, 'options' => ['' => 'Select'] + array_combine(REPORT_TOPICS, array_map(static fn($t) => $t === 'Closed' ? 'Permanently closed' : $t, REPORT_TOPICS))]) ?>
     <?= field('details', 'Correction', '', ['type' => 'textarea', 'rows' => 4, 'required' => true, 'attrs' => 'minlength="10" maxlength="1000" placeholder="Example: The rate is now ₱30 for the first 2 hours."']) ?>

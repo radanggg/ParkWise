@@ -174,22 +174,31 @@ function do_notification_prefs(): void {
     redirect('profile');
 }
 
-function page_notifications(): void {
-    render('account/notifications', ['title' => 'Notifications',
-        'list' => paginate('SELECT *', 'FROM notifications WHERE user_id = ?', [uid()], 'id DESC')]);
-}
+// Notifications live in the bell menu of the top bar (views/partials/notification_menu.php); there is no separate page.
 
+/** Opening a notification marks it read and follows its link, or returns to the page it was opened from. */
 function do_notification_open(): void {
     $n = db_one('SELECT * FROM notifications WHERE id = ? AND user_id = ?', [(int)input('id'), uid()]) ?? throw new HttpError(404, 'Notification not found.');
     db_run('UPDATE notifications SET is_read = 1 WHERE id = ?', [$n['id']]);
     // Links are written by the system and always relative to index.php.
-    header('Location: ' . ($n['link'] && str_starts_with($n['link'], 'index.php') ? $n['link'] : url('notifications')), true, 303);
-    exit;
+    if ($n['link'] && str_starts_with($n['link'], 'index.php')) {
+        header('Location: ' . $n['link'], true, 303);
+        exit;
+    }
+    redirect_back(ROLE_HOME[current_role()]);
 }
 
+/** Marks one notification (id) or all of them read. The bell menu asks for JSON and updates itself in place. */
 function do_notifications_read(): void {
-    db_run('UPDATE notifications SET is_read = 1 WHERE user_id = ?', [uid()]);
-    redirect('notifications');
+    if ($id = (int)input('id')) {
+        db_run('UPDATE notifications SET is_read = 1 WHERE id = ? AND user_id = ?', [$id, uid()]);
+    } else {
+        db_run('UPDATE notifications SET is_read = 1 WHERE user_id = ? AND is_read = 0', [uid()]);
+    }
+    if (wants_json()) {
+        json_response(['unread' => unread_count(uid())]);
+    }
+    redirect_back(ROLE_HOME[current_role()]);
 }
 
 /**
@@ -224,7 +233,7 @@ function page_receipt_find(): void {
             $error = 'No paid visit matches that receipt number and plate number.';
         }
     }
-    render('public/receipt_find', ['title' => 'Find My Receipt', 's' => $visit, 'error' => $error], 'public');
+    render('public/receipt_find', ['title' => 'Find My Receipt', 's' => $visit, 'error' => $error], public_layout());
 }
 
 /** Application documents live outside the web root and are only streamed to the applicant or a Super Admin. */

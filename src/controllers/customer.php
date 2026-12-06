@@ -55,7 +55,6 @@ function customer_dashboard(): void {
         'upcoming' => db_all("SELECT v.*, l.name AS lot_name FROM reservations v JOIN parking_lots l ON l.id = v.lot_id
             WHERE v.user_id = ? AND v.status = 'Pending' ORDER BY v.arrival_at", [uid()]),
         'toReview' => customer_unreviewed_visits(uid(), 5),
-        'notifications' => recent_notifications(uid(), 4),
     ]);
 }
 

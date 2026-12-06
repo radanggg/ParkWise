@@ -4,17 +4,20 @@
   const $ = (s, root = document) => root.querySelector(s);
   const $$ = (s, root = document) => [...root.querySelectorAll(s)];
 
-  // Navigation drawer, dismissible alerts, dialogs
+  // Sidebar: on wide screens an icon rail that expands while pointed at; the top bar button keeps it open (pinned).
+  // On small screens the same button opens it as a drawer.
   document.addEventListener('click', (e) => {
     if (e.target.closest('[data-toggle-nav]')) {
       const drawer = window.matchMedia('(max-width: 900px)').matches;
       const body = document.body;
       if (drawer || e.target.closest('.scrim')) body.classList.toggle('nav-open');
       else {
-        body.classList.toggle('nav-collapsed');
-        document.cookie = `pw_nav=${body.classList.contains('nav-collapsed') ? 'collapsed' : 'open'}; path=/; max-age=31536000; SameSite=Lax`;
+        body.classList.toggle('nav-pinned');
+        document.cookie = `pw_sidebar=${body.classList.contains('nav-pinned') ? 'pinned' : 'rail'}; path=/; max-age=31536000; SameSite=Lax`;
+        // The map and charts measure their width again after the content area resizes.
+        setTimeout(() => window.dispatchEvent(new Event('resize')), 320);
       }
-      $$('.nav-toggle').forEach((b) => b.setAttribute('aria-expanded', String(drawer ? body.classList.contains('nav-open') : !body.classList.contains('nav-collapsed'))));
+      $$('.nav-toggle').forEach((b) => b.setAttribute('aria-pressed', String(drawer ? body.classList.contains('nav-open') : body.classList.contains('nav-pinned'))));
     }
     e.target.closest('.alert-close')?.closest('.alert').remove();
     const opener = e.target.closest('[data-open]');
@@ -44,20 +47,56 @@
   $$('dialog[data-autoopen]').forEach((d) => d.showModal());
   $$('.alert[data-autohide]').forEach((a) => setTimeout(() => a.remove(), 6000));
 
-  // Forms: ask before risky actions, and never submit twice
+  // Forms: ask in the confirmation modal first (data-confirm, see confirm_attrs() in components.php), never submit twice
   const confirmDialog = $('#confirmDialog');
+  const fieldText = (form, names) => names.split(' ').map((name) => {
+    const el = form.elements[name];
+    if (!el) return '';
+    if (el instanceof RadioNodeList) return el.value;
+    if (el.tagName === 'SELECT') return el.value === '' ? '' : el.options[el.selectedIndex].text;
+    if (el.type === 'datetime-local' && el.value) {
+      return new Date(el.value).toLocaleString('en-PH', { weekday: 'short', month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' });
+    }
+    return el.value.trim();
+  }).filter(Boolean).join(' ');
+  const askFirst = (form, submitter) => {
+    const d = form.dataset;
+    const tone = d.confirmTone === 'primary' ? 'primary' : 'danger';
+    const iconName = d.confirmIcon || (tone === 'primary' ? 'check' : 'alert');
+    confirmDialog.className = `modal modal-sm confirm-modal tone-${tone}`;
+    $('#confirmTitle').textContent = d.confirmTitle || 'Are you sure?';
+    $('#confirmText').textContent = d.confirm;
+    $('#confirmText').hidden = !d.confirm;
+    $$('[data-confirm-icon]', confirmDialog).forEach((i) => { i.hidden = i.dataset.confirmIcon !== iconName; });
+    // A summary of what will be sent: label => "=literal" or field names
+    const list = $('[data-confirm-list]', confirmDialog);
+    list.replaceChildren();
+    Object.entries(d.confirmSummary ? JSON.parse(d.confirmSummary) : {}).forEach(([label, spec]) => {
+      let value = spec.startsWith('=') ? spec.slice(1) : fieldText(form, spec);
+      if (!value) return;
+      if (value.length > 160) value = `${value.slice(0, 157)}…`;
+      const row = document.createElement('div');
+      row.append(Object.assign(document.createElement('dt'), { textContent: label }), Object.assign(document.createElement('dd'), { textContent: value }));
+      list.append(row);
+    });
+    list.hidden = !list.children.length;
+    const ok = $('[data-ok]', confirmDialog);
+    ok.className = `btn ${tone === 'primary' ? 'btn-primary' : 'btn-danger'}`;
+    ok.textContent = d.confirmOk || 'Confirm';
+    ok.onclick = () => {
+      confirmDialog.close();
+      form.dataset.confirmed = '1';
+      form.requestSubmit(submitter);
+    };
+    confirmDialog.showModal();
+    ok.focus();
+  };
   document.addEventListener('submit', (e) => {
     const form = e.target;
     if (form.method !== 'post') return;
-    if (form.dataset.confirm && !form.dataset.confirmed) {
+    if ('confirm' in form.dataset && !form.dataset.confirmed) {
       e.preventDefault();
-      $('#confirmText').textContent = form.dataset.confirm;
-      $('[data-ok]', confirmDialog).onclick = () => {
-        confirmDialog.close();
-        form.dataset.confirmed = '1';
-        form.requestSubmit(e.submitter);
-      };
-      confirmDialog.showModal();
+      askFirst(form, e.submitter);
       return;
     }
     if (form.dataset.sent) { e.preventDefault(); return; }
@@ -137,9 +176,61 @@
     }).catch(() => { /* try again on the next page */ });
   }
 
+  // Notifications (bell menu): mark read in place, show all or only unread. Without JavaScript the forms still work.
+  const notifMenu = $('[data-notif-menu]');
+  if (notifMenu) {
+    const paintCount = (unread) => {
+      const dot = $('[data-notif-dot]', notifMenu);
+      dot.textContent = unread > 99 ? '99+' : unread;
+      dot.hidden = unread === 0;
+      const count = $('[data-notif-count]', notifMenu);
+      count.textContent = `${unread} unread`;
+      count.classList.toggle('is-zero', unread === 0);
+      $('summary', notifMenu).setAttribute('aria-label', `Notifications${unread ? `, ${unread} unread` : ''}`);
+      const all = $('[data-notif-read-all] button', notifMenu);
+      if (all) all.disabled = unread === 0;
+    };
+    const markRead = (li) => {
+      li.classList.replace('is-unread', 'is-read');
+      const state = $('[data-notif-state]', li);
+      if (state) state.textContent = 'Read';
+      $('[data-notif-mark]', li)?.remove();
+    };
+    const filter = () => {
+      const unreadOnly = $('[data-notif-filter="unread"]', notifMenu)?.classList.contains('is-on');
+      const items = $$('[data-notif]', notifMenu);
+      items.forEach((li) => { li.hidden = unreadOnly && li.classList.contains('is-read'); });
+      const none = $('[data-notif-none]', notifMenu);
+      if (none) none.hidden = !unreadOnly || items.some((li) => !li.hidden);
+    };
+    notifMenu.addEventListener('click', (e) => {
+      const tab = e.target.closest('[data-notif-filter]');
+      if (!tab) return;
+      $$('[data-notif-filter]', notifMenu).forEach((b) => { const on = b === tab; b.classList.toggle('is-on', on); b.setAttribute('aria-pressed', String(on)); });
+      filter();
+    });
+    notifMenu.addEventListener('submit', async (e) => {
+      const form = e.target;
+      const one = form.matches('[data-notif-mark]');
+      if (!one && !form.matches('[data-notif-read-all]')) return; // opening a notification is a normal form post
+      e.preventDefault();
+      e.stopPropagation();
+      try {
+        const res = await fetch(form.action, { method: 'POST', body: new FormData(form), credentials: 'same-origin', headers: { Accept: 'application/json' } });
+        const data = (res.headers.get('Content-Type') || '').includes('application/json') ? await res.json() : null;
+        if (!res.ok || !data) throw new Error();
+        (one ? [form.closest('[data-notif]')] : $$('[data-notif].is-unread', notifMenu)).forEach(markRead);
+        paintCount(data.unread);
+        filter();
+      } catch {
+        form.submit(); // fall back to the plain form post
+      }
+    }, true);
+  }
+
   // Find Parking: chips and dropdowns apply at once; typing still needs Enter or Search
   $$('form[data-auto-filter]').forEach((form) => form.addEventListener('change', (e) => {
-    if (e.target.matches('input[type=checkbox], select')) form.requestSubmit();
+    if (e.target.matches('input[type=checkbox], input[type=radio], select')) form.requestSubmit();
   }));
 
   // Find Parking on small screens: one view at a time, list or map

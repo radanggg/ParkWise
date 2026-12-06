@@ -38,6 +38,5 @@
       <?php if (!$vehicles): ?><?= empty_state('No vehicles yet', 'Add a vehicle with the receipt of a paid visit to see its parking history here.', '<a class="btn btn-primary btn-sm" href="' . e(url('customer/vehicles')) . '">Add Vehicle</a>') ?><?php else: ?>
       <ul class="rows"><?php foreach ($vehicles as $v): ?><li><span class="tile-icon tile-icon-sm"><?= icon(VEHICLE_ICONS[$v['vehicle_type']] ?? 'car', 18) ?></span><div class="grow"><span class="plate"><?= e($v['plate_number']) ?></span><small><?= e($v['make_model'] ?: $v['vehicle_type']) ?></small></div><?= $v['is_default'] ? badge('Default', 'blue') : '' ?></li><?php endforeach; ?></ul><?php endif; ?>
     </section>
-    <section class="panel"><div class="panel-head"><h2>Notifications</h2><a href="<?= e(url('notifications')) ?>">View All</a></div><?= $notifications ? partial('notification_list', ['items' => $notifications]) : empty_state('No new notifications') ?></section>
   </div>
 </div>

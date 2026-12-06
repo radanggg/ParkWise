@@ -53,12 +53,14 @@ $name = trim($r['first_name'] . ' ' . ($r['middle_name'] ? $r['middle_name'] . '
   <section class="panel"><div class="panel-head"><h2>Actions</h2></div><div class="panel-body reservation-actions">
     <a class="btn btn-primary btn-block" target="_blank" rel="noopener" href="<?= e(directions_url($lot)) ?>"><?= icon('nav') ?>Get Directions</a>
     <?php if ($canExtend): ?>
-      <?= action_button('customer/reservation/extend', ['id' => $r['id']], icon('plus') . 'Extend by ' . RESERVATION_EXTENSION . ' Minutes', 'btn btn-block', 'Hold the space ' . RESERVATION_EXTENSION . ' minutes longer? You can extend once.') ?>
+      <?= action_button('customer/reservation/extend', ['id' => $r['id']], icon('plus') . 'Extend by ' . RESERVATION_EXTENSION . ' Minutes', 'btn btn-block', ['title' => 'Extend your reservation?', 'tone' => 'primary', 'icon' => 'clock', 'ok' => 'Extend ' . RESERVATION_EXTENSION . ' Minutes',
+        'text' => 'The space is held ' . RESERVATION_EXTENSION . ' minutes longer. You can extend only once.', 'summary' => ['Code' => '=' . $r['code'], 'Business' => '=' . ($lot['name'] ?? '')]]) ?>
     <?php elseif ($pending && (int)$r['extended_min']): ?>
       <p class="muted small">Extended once by <?= (int)$r['extended_min'] ?> minutes.</p>
     <?php endif; ?>
     <?php if ($canCancel): ?>
-      <?= action_button('customer/reservation/cancel', ['id' => $r['id']], icon('x') . 'Cancel Reservation', 'btn btn-block btn-danger', 'Cancel reservation ' . $r['code'] . '? The space goes back to other drivers.') ?>
+      <?= action_button('customer/reservation/cancel', ['id' => $r['id']], icon('x') . 'Cancel Reservation', 'btn btn-block btn-danger', ['title' => 'Cancel this reservation?', 'icon' => 'x', 'ok' => 'Cancel Reservation',
+        'text' => 'The space goes back to other drivers. This cannot be undone.', 'summary' => ['Code' => '=' . $r['code'], 'Business' => '=' . ($lot['name'] ?? ''), 'Arrival' => '=' . when($r['arrival_at'], 'M j, g:i A')]]) ?>
     <?php elseif ($pending): ?>
       <p class="muted small">Your arrival time has passed, so it can no longer be cancelled. If you are not coming, it is released at <?= e(when($r['expires_at'], 'g:i A')) ?> and counts as a no-show.</p>
     <?php endif; ?>

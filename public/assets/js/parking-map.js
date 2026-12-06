@@ -30,7 +30,14 @@
   const plugin = window.L && (L.maptiler || window.leafletmaptilersdk);
   if (!plugin || !window.maptilersdk) { fail(`The map could not be loaded. Check the internet connection and reload, or ${instead.toLowerCase()}`); askLocation(); return; }
 
-  const map = L.map(panel.querySelector('.map-canvas'), { center: [config.center.lat, config.center.lng], zoom: 13 });
+  // With a panel floating over the left of the map (signed-in Find Parking), zoom buttons go right and pins are fitted beside it.
+  const map = L.map(panel.querySelector('.map-canvas'), { center: [config.center.lat, config.center.lng], zoom: 13, zoomControl: !config.overlay });
+  if (config.overlay) L.control.zoom({ position: 'bottomright' }).addTo(map);
+  const fitOptions = () => {
+    const cover = config.overlay && window.innerWidth > 900 ? document.querySelector('.explorer-panel') : null;
+    const left = cover ? Math.max(0, cover.getBoundingClientRect().right - panel.getBoundingClientRect().left) : 0;
+    return { paddingTopLeft: [48 + left, 48], paddingBottomRight: [48, 48], maxZoom: 16 };
+  };
 
   // Base map: satellite imagery with street labels (hybrid) or plain streets. The choice is remembered on this device.
   const STYLES = { satellite: ['Satellite', plugin.MapStyle.HYBRID], streets: ['Streets', plugin.MapStyle.STREETS] };
@@ -118,7 +125,8 @@
     el('p', { textContent: lot.vehicle ? `${lot.available} of ${lot.total} ${lot.vehicle.toLowerCase()} spaces free`
       : `${lot.available} available · ${lot.occupied} occupied · ${lot.total} total` }), el('p', { textContent: lot.rate }),
     el('p', {}, el('a', { href: lot.url, textContent: 'View details' }), ' · ',
-      el('a', { href: `https://www.google.com/maps/dir/?api=1&destination=${lot.lat},${lot.lng}`, target: '_blank', rel: 'noopener', textContent: 'Directions' })));
+      el('a', { href: `https://www.google.com/maps/dir/?api=1&destination=${lot.lat},${lot.lng}`, target: '_blank', rel: 'noopener', textContent: 'Directions' }),
+      ...(lot.reserve ? [' · ', el('a', { href: lot.reserve, textContent: 'Reserve' })] : [])));
 
   const markers = new Map();
   config.lots.filter((l) => l.lat !== null).forEach((lot) => {
@@ -132,7 +140,7 @@
     markers.set(lot.id, { marker, lot });
   });
   const points = () => [...markers.values()].map((m) => m.marker.getLatLng());
-  if (markers.size > 1) map.fitBounds(L.latLngBounds(points()), { padding: [48, 48], maxZoom: 16 });
+  if (markers.size > 1) map.fitBounds(L.latLngBounds(points()), fitOptions());
   else if (markers.size === 1) map.setView(points()[0], 16);
 
   document.addEventListener('click', (e) => {
@@ -142,7 +150,10 @@
     // On small screens the map has just been shown, so let it measure itself first.
     setTimeout(() => {
       map.invalidateSize();
-      map.setView(hit.marker.getLatLng(), 16);
+      map.setView(hit.marker.getLatLng(), 16, { animate: false });
+      // Centre the pin in the part of the map that the floating panel does not cover.
+      const left = fitOptions().paddingTopLeft[0] - 48;
+      if (left) map.panBy([-left / 2, 0], { animate: false });
       hit.marker.openPopup();
       panel.scrollIntoView({ block: 'nearest', behavior: 'smooth' });
     }, 60);
@@ -186,7 +197,7 @@
     circle.setLatLng(point).setRadius(detail.accuracy);
     // Show the driver together with the three nearest businesses.
     const nearest = points().sort((a, b) => point.distanceTo(a) - point.distanceTo(b)).slice(0, 3);
-    map.fitBounds(L.latLngBounds([point, ...nearest]), { padding: [48, 48], maxZoom: 16 });
+    map.fitBounds(L.latLngBounds([point, ...nearest]), fitOptions());
   });
   askLocation();
 })();

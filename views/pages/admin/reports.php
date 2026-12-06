@@ -12,7 +12,9 @@
         <?php if ($r['status'] === 'Resolved'): ?><small class="muted">Resolved by <?= e($r['admin_name'] ?? 'Super Admin') ?> · <?= e(when($r['resolved_at'])) ?><?= $r['resolution_note'] ? ' · ' . e($r['resolution_note']) : '' ?></small><?php endif; ?>
       </div>
       <?php if ($r['status'] === 'Open'): ?>
-      <form class="report-resolve" method="post" action="<?= e(url('admin/report/resolve')) ?>"><?= csrf_field() ?><input type="hidden" name="id" value="<?= $r['id'] ?>">
+      <form class="report-resolve" method="post" action="<?= e(url('admin/report/resolve')) ?>"<?= confirm_attrs(['title' => 'Mark this report resolved?', 'tone' => 'primary', 'icon' => 'flag', 'ok' => 'Mark Resolved',
+        'text' => 'It moves to Resolved. Correct the business details first if the report is right.',
+        'summary' => ['Business' => '=' . $r['lot_name'], 'Topic' => '=' . $r['topic'], 'Note' => 'note']]) ?>><?= csrf_field() ?><input type="hidden" name="id" value="<?= $r['id'] ?>">
         <label class="sr-only" for="note-<?= $r['id'] ?>">Resolution Note</label>
         <input id="note-<?= $r['id'] ?>" name="note" maxlength="500" placeholder="Resolution note (optional)">
         <button class="btn btn-primary btn-sm"><?= icon('check', 16) ?>Mark Resolved</button>

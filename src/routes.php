@@ -28,7 +28,6 @@ return [
     'profile/password' => ['POST', 'auth', 'do_password'],
     'profile/notifications' => ['POST', 'auth', 'do_notification_prefs'],
     'password/change' => ['GET', 'auth', 'page_password_change'],
-    'notifications' => ['GET', 'auth', 'page_notifications'],
     'notifications/open' => ['POST', 'auth', 'do_notification_open'],
     'notifications/read' => ['POST', 'auth', 'do_notifications_read'],
     'receipt' => ['GET', 'auth', 'page_receipt'],

@@ -87,6 +87,18 @@ Walk-in parking discovery and management for Zamboanga City. PHP 8.1+, MySQL/Mar
 - Reservation logs contain plate numbers, so like vehicle logs they are shown to the business owner, not in the
   Super Admin's activity log.
 
+### Interface
+
+- Signed-in accounts use a sidebar that shows only icons and expands while pointed at. The button at the top left
+  keeps it open (remembered in the `pw_sidebar` cookie). On phones it opens as a drawer.
+- Guests see Find Parking, business pages and Find My Receipt with the public header. A signed-in user sees the same
+  pages inside their account, with the sidebar. Their Find Parking is a full-page map with a floating search and
+  results panel, their upcoming reservations, and Reserve buttons.
+- Notifications appear only in the bell menu in the top bar (the latest 15). Unread ones are blue with a dot, read
+  ones green with a check. Opening one marks it read; it can also be marked read on its own, or all at once.
+- A confirmation modal asks before booking, cancelling or extending a reservation, confirming an arrival, signing
+  out, sending a report of incorrect info and resolving a report (`confirm_attrs()` in `src/core/components.php`).
+
 ## Tests
 
 The tests run against a separate database whose name ends in `_test`, never the live `parkwise` database.
