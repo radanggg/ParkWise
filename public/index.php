@@ -13,7 +13,7 @@ define('CURRENT_ROUTE', $route);
 start_secure_session();
 send_security_headers();
 
-foreach (['account', 'public', 'applicant', 'owner', 'guard', 'admin'] as $controller) {
+foreach (['account', 'public', 'customer', 'applicant', 'owner', 'guard', 'admin'] as $controller) {
     require_once ROOT_DIR . "/src/controllers/$controller.php";
 }
 

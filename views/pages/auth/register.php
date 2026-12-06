@@ -3,7 +3,7 @@
     <p class="eyebrow eyebrow-light">For parking owners</p>
     <h2>List your parking business on ParkWise.</h2>
     <ul class="check-list"><li><?= icon('check', 16) ?>Drivers see your free spaces live</li><li><?= icon('check', 16) ?>Guards record entries and exits by plate number</li><li><?= icon('check', 16) ?>Revenue reports for every location</li></ul>
-    <p class="auth-aside-note">Looking for parking? Drivers don't need an account. <a href="<?= e(url('find')) ?>">Find Parking</a></p>
+    <p class="auth-aside-note">Looking for parking? <a href="<?= e(url('find')) ?>">Find Parking</a> needs no account, or <a href="<?= e(url('signup')) ?>">create a driver account</a>. Already a driver on ParkWise? Sign in and choose Become an Owner.</p>
   </div>
   <div class="auth-main">
     <h1>Register Your Business</h1>

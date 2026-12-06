@@ -103,6 +103,8 @@ function record_entry(int $lotId, array $guard, string $plateInput, string $type
                 [$lotId, $plate, $type, $key, $guard['full_name'], $guard['id'], ...array_map(static fn($f) => $rate[$f], RATE_FIELDS)]);
             $id = (int)db()->lastInsertId();
             log_activity('parking', 'Vehicle entry', "$plate · {$lot['name']}", $type, ['lot_id' => $lotId], $guard);
+            notify_vehicle_owner($key, (string)db_value('SELECT time_in FROM parking_sessions WHERE id = ?', [$id]),
+                'Vehicle entry recorded', "$plate entered {$lot['name']}.");
             if (active_count($lotId, $type) >= (int)$rate['capacity']) {
                 notify((int)$lot['owner_id'], 'business', "{$lot['name']}: " . strtolower($type) . ' spaces full', "All {$rate['capacity']} " . strtolower($type) . ' spaces are occupied.', url('owner/business', ['id' => $lotId]));
             }
@@ -137,6 +139,8 @@ function record_exit(int $sessionId, int $lotId, array $guard, bool $paid): arra
             mark_paid($sessionId);
         }
         log_activity('parking', 'Vehicle exit', "{$s['plate_number']} · {$lot['name']}", money($fee['amount']), ['lot_id' => $lotId], $guard);
+        notify_vehicle_owner($s['plate_key'], $s['time_in'], 'Vehicle exit recorded',
+            "{$s['plate_number']} left {$lot['name']}. Fee " . money($fee['amount']) . ($paid ? ', paid.' : ', payment pending.'));
     });
     return find_session($sessionId);
 }

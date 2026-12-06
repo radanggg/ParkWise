@@ -34,7 +34,7 @@ $filtered = query('q') !== '' || query('area') !== '' || query('max_rate') !== '
 
 <div class="find-layout" data-find-layout>
   <section class="find-results" aria-label="Results">
-    <?php if (!$lots && query('saved') === '1' && query('ids') === ''): ?><div class="panel"><?= empty_state('No saved parking yet', 'Tap the heart on a parking business to save it on this device.') ?></div>
+    <?php if (!$lots && query('saved') === '1' && (is_customer() ? !favorite_ids(uid()) : query('ids') === '')): ?><div class="panel"><?= empty_state('No saved parking yet', is_customer() ? 'Tap the heart on a parking business to save it to your account.' : 'Tap the heart on a parking business to save it on this device.') ?></div>
     <?php elseif (!$lots): ?><div class="panel"><?= empty_state('No results', 'Remove a filter or search another barangay.', $filtered ? '<a class="btn" href="' . e(url('find')) . '">Clear Filters</a>' : '') ?></div>
     <?php else: ?><div class="lot-list" data-distance-list="<?= query('sort') === '' ? 'sort' : 'label' ?>"><?php foreach ($lots as $lot): ?><?= partial('lot_row', ['lot' => $lot, 'vehicle' => $vehicle]) ?><?php endforeach; ?></div><?php endif; ?>
   </section>

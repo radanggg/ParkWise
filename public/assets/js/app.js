@@ -70,10 +70,30 @@
     $$('form[data-sent]').forEach((f) => { delete f.dataset.sent; $$('button', f).forEach((b) => { b.disabled = false; }); });
   });
 
-  // Saved parking: kept in this browser, no account needed. Hearts carry data-save="<business id>".
+  // Saved parking. Guests keep it in this browser; a customer account keeps it on the server, and the page
+  // lists the saved ids in <body data-saved-account>. Hearts carry data-save="<business id>".
   const SAVED_KEY = 'pw_saved';
-  let saved = new Set();
-  try { saved = new Set(JSON.parse(localStorage.getItem(SAVED_KEY) || '[]').map(String)); } catch { /* storage blocked or corrupt: start empty */ }
+  const account = document.body.dataset.savedAccount;
+  const readLocal = () => {
+    try { return JSON.parse(localStorage.getItem(SAVED_KEY) || '[]').map(String); } catch { return []; /* storage blocked or corrupt */ }
+  };
+  let saved = new Set(account ? JSON.parse(account).map(String) : readLocal());
+  const postJson = async (route, fields) => {
+    const body = new URLSearchParams({ csrf_token: $('meta[name="csrf-token"]')?.content || '', ...fields });
+    const res = await fetch(`index.php?r=${route}`, { method: 'POST', body, credentials: 'same-origin', headers: { Accept: 'application/json' } });
+    // A signed-out session is redirected to the sign-in page, which is not JSON.
+    const data = (res.headers.get('Content-Type') || '').includes('application/json') ? await res.json() : null;
+    if (!res.ok || !data || data.error) throw new Error(data?.error || 'Could not update saved parking. Reload the page and try again.');
+    return data;
+  };
+  const showError = (message) => {
+    const alert = document.createElement('div');
+    alert.className = 'alert alert-red';
+    alert.setAttribute('role', 'alert');
+    alert.innerHTML = '<span></span><button type="button" class="alert-close" aria-label="Dismiss">×</button>';
+    alert.firstChild.textContent = message;
+    ($('#main') || document.body).prepend(alert);
+  };
   const paintSaved = () => {
     $$('[data-save]').forEach((b) => {
       const on = saved.has(b.dataset.save);
@@ -87,15 +107,35 @@
     $$('[data-saved-ids]').forEach((i) => { i.value = [...saved].join(','); });
     $$('[data-saved-count]').forEach((n) => { n.textContent = saved.size ? ` (${saved.size})` : ''; });
   };
-  document.addEventListener('click', (e) => {
+  document.addEventListener('click', async (e) => {
     const b = e.target.closest('[data-save]');
     if (!b) return;
     e.preventDefault();
-    if (saved.has(b.dataset.save)) saved.delete(b.dataset.save); else saved.add(b.dataset.save);
-    try { localStorage.setItem(SAVED_KEY, JSON.stringify([...saved])); } catch { /* keep for this page only */ }
+    const id = b.dataset.save;
+    const on = !saved.has(id);
+    if (on) saved.add(id); else saved.delete(id);
+    paintSaved();
+    if (!account) {
+      try { localStorage.setItem(SAVED_KEY, JSON.stringify([...saved])); } catch { /* keep for this page only */ }
+      return;
+    }
+    try {
+      saved = new Set((await postJson('api/saved', { lot_id: id, saved: on ? '1' : '0' })).ids.map(String));
+    } catch (err) {
+      if (on) saved.delete(id); else saved.add(id);
+      showError(err.message);
+    }
     paintSaved();
   });
   paintSaved();
+  // Parking saved in this browser before signing in joins the account once, then leaves the browser.
+  if (account && readLocal().length) {
+    postJson('api/saved/import', { ids: readLocal().join(',') }).then((data) => {
+      try { localStorage.removeItem(SAVED_KEY); } catch { /* nothing to clear */ }
+      saved = new Set(data.ids.map(String));
+      paintSaved();
+    }).catch(() => { /* try again on the next page */ });
+  }
 
   // Find Parking: chips and dropdowns apply at once; typing still needs Enter or Search
   $$('form[data-auto-filter]').forEach((form) => form.addEventListener('change', (e) => {

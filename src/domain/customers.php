@@ -1,0 +1,157 @@
+<?php
+declare(strict_types=1);
+
+/**
+ * Customer accounts: optional for drivers. Everything a guest can do still works without one.
+ *
+ * A plate joins an account only with the receipt number of a paid visit with that plate, and the account's
+ * parking history starts at that visit (vehicles.verified_from). So nobody can follow someone else's car
+ * by typing its plate number: they would need that car's receipt.
+ */
+
+const SIGNUPS_PER_HOUR = 5;
+const MAX_FAVORITES = 100;
+
+/** Whether the signed-in account holds the customer role, whatever role it is using now. */
+function is_customer(): bool {
+    return in_array('customer', current_user()['roles'] ?? [], true);
+}
+
+/** Visits of a customer's vehicles from each plate's proof visit on. Use as "SELECT ... " . customer_sessions_sql() with [$userId]. */
+function customer_sessions_sql(): string {
+    return "FROM parking_sessions s JOIN vehicles v ON v.plate_key = s.plate_key AND s.time_in >= v.verified_from
+            JOIN parking_lots l ON l.id = s.lot_id WHERE v.user_id = ? AND s.status <> 'Voided'";
+}
+
+/** One visit from the customer's history, or null when it is not theirs. */
+function customer_visit(int $userId, int $sessionId): ?array {
+    return db_one('SELECT s.*, l.name AS lot_name, l.address AS lot_address ' . customer_sessions_sql() . ' AND s.id = ?', [$userId, $sessionId]);
+}
+
+function customer_vehicles(int $userId): array {
+    return db_all('SELECT * FROM vehicles WHERE user_id = ? ORDER BY is_default DESC, id', [$userId]);
+}
+
+/** Paid visits at one business, newest first, with the id of their review when there is one. */
+function customer_paid_visits(int $userId, int $lotId): array {
+    return db_all('SELECT s.*, l.name AS lot_name, (SELECT r.id FROM reviews r WHERE r.session_id = s.id) AS review_id ' . customer_sessions_sql()
+        . " AND s.lot_id = ? AND s.status = 'Completed' AND s.is_paid = 1 ORDER BY s.time_out DESC LIMIT 50", [$userId, $lotId]);
+}
+
+/** Paid visits at public businesses (not the customer's own) that have no review yet. */
+function customer_unreviewed_visits(int $userId, int $limit = 20): array {
+    return db_all('SELECT s.*, l.name AS lot_name ' . customer_sessions_sql() . " AND s.status = 'Completed' AND s.is_paid = 1
+            AND NOT EXISTS (SELECT 1 FROM reviews r WHERE r.session_id = s.id) AND l.owner_id <> ?
+            AND l.approval_status = 'Approved' AND l.owner_id IN (SELECT id FROM users WHERE status IN ('Active','Warned'))
+        ORDER BY s.time_out DESC LIMIT $limit", [$userId, $userId]);
+}
+
+/** The name shown with a customer's reviews: first name and last initial, e.g. "Maria S." */
+function customer_display_name(array $user): string {
+    return trim($user['first_name'] . ' ' . mb_strtoupper(mb_substr((string)$user['last_name'], 0, 1)) . '.');
+}
+
+/**
+ * Adds a vehicle with the receipt number of a paid visit with that plate. The visit sets the vehicle type
+ * and where the history starts. A plate already on another account moves only with a newer receipt; that account is told.
+ * @return array the new vehicle
+ */
+function add_customer_vehicle(array $user, string $plateInput, string $receiptNo, string $makeModel = '', string $color = ''): array {
+    $plate = clean_plate($plateInput);
+    if (mb_strlen($makeModel) > 100 || mb_strlen($color) > 40) {
+        throw new UserError('Make and model can be at most 100 characters, and color at most 40.');
+    }
+    if (attempts_exceeded('vehicle', REVIEW_MAX_FAILED)) {
+        throw new UserError('Too many attempts. Try again in 15 minutes.');
+    }
+    $visit = find_paid_visit($receiptNo, $plate);
+    if (!$visit) {
+        record_attempt('vehicle');
+        throw new UserError('No paid visit matches that receipt number and plate number.');
+    }
+    // Spelled as the guard recorded it, so the vehicle matches its receipts.
+    $plate = $visit['plate_number'];
+    $userId = (int)$user['id'];
+    try {
+        $id = db_transaction(function () use ($userId, $plate, $visit, $makeModel, $color): int {
+            $current = db_one('SELECT * FROM vehicles WHERE plate_key = ? FOR UPDATE', [$visit['plate_key']]);
+            if ($current && (int)$current['user_id'] === $userId) {
+                throw new UserError("$plate is already in your vehicles.");
+            }
+            if ($current && $visit['time_in'] <= $current['verified_from']) {
+                throw new UserError("$plate is on another account. If the vehicle is now yours, use the receipt of your latest paid visit.");
+            }
+            if ($current) {
+                remove_vehicle_row($current);
+                notify((int)$current['user_id'], 'account', "$plate was moved to another account",
+                    "A newer parking receipt for $plate was used on another account, so its visits no longer appear in your history.", url('customer/vehicles'));
+            }
+            $first = !db_value('SELECT 1 FROM vehicles WHERE user_id = ?', [$userId]);
+            db_run('INSERT INTO vehicles (user_id, plate_number, plate_key, vehicle_type, make_model, color, is_default, verified_from) VALUES (?, ?, ?, ?, ?, ?, ?, ?)',
+                [$userId, $plate, $visit['plate_key'], $visit['vehicle_type'], $makeModel ?: null, $color ?: null, (int)$first, $visit['time_in']]);
+            return (int)db()->lastInsertId();
+        });
+    } catch (PDOException $ex) {
+        // Two accounts adding the same plate at the same moment: the unique key lets one through.
+        if (($ex->errorInfo[1] ?? 0) === 1062) {
+            throw new UserError("$plate was just added to another account. Try again.");
+        }
+        throw $ex;
+    }
+    return db_one('SELECT * FROM vehicles WHERE id = ?', [$id]);
+}
+
+/** Deletes a vehicle row; when it was the default, the owner's oldest other vehicle becomes the default. */
+function remove_vehicle_row(array $v): void {
+    db_run('DELETE FROM vehicles WHERE id = ?', [$v['id']]);
+    if ($v['is_default']) {
+        db_run('UPDATE vehicles SET is_default = 1 WHERE user_id = ? ORDER BY id LIMIT 1', [$v['user_id']]);
+    }
+}
+
+function own_vehicle(int $userId, int $vehicleId): array {
+    return db_one('SELECT * FROM vehicles WHERE id = ? AND user_id = ?', [$vehicleId, $userId]) ?? throw new HttpError(404, 'Vehicle not found.');
+}
+
+/** Entry and exit alerts for the customer whose account holds this plate, for visits inside their history. */
+function notify_vehicle_owner(string $plateKey, string $timeIn, string $title, string $body): void {
+    $userId = db_value('SELECT user_id FROM vehicles WHERE plate_key = ? AND verified_from <= ?', [$plateKey, $timeIn]);
+    if ($userId) {
+        notify((int)$userId, 'parking', $title, $body, url('customer/history'));
+    }
+}
+
+// ---- Saved parking ----
+
+/** @return int[] saved business ids, oldest first */
+function favorite_ids(int $userId): array {
+    return array_map('intval', array_column(db_all('SELECT lot_id FROM favorites WHERE user_id = ? ORDER BY created_at, lot_id', [$userId]), 'lot_id'));
+}
+
+/** Saves or removes one public business. @return bool whether it is saved now */
+function set_favorite(int $userId, int $lotId, bool $save): bool {
+    if (!$save) {
+        db_run('DELETE FROM favorites WHERE user_id = ? AND lot_id = ?', [$userId, $lotId]);
+        return false;
+    }
+    if (!find_public_lot($lotId)) {
+        throw new HttpError(404, 'This parking business is not available.');
+    }
+    if (count(favorite_ids($userId)) >= MAX_FAVORITES) {
+        throw new UserError('You can save up to ' . MAX_FAVORITES . ' parking businesses.');
+    }
+    db_run('INSERT IGNORE INTO favorites (user_id, lot_id) VALUES (?, ?)', [$userId, $lotId]);
+    return true;
+}
+
+/** Parking saved in the browser before signing in moves into the account. Unknown or hidden businesses are skipped. @return int[] all saved ids */
+function import_favorites(int $userId, array $lotIds): array {
+    $ids = array_slice(array_values(array_unique(array_filter(array_map('intval', $lotIds)))), 0, MAX_FAVORITES);
+    $room = MAX_FAVORITES - count(favorite_ids($userId));
+    if ($ids && $room > 0) {
+        foreach (array_slice(array_column(find_lots('l.id IN (' . implode(',', array_fill(0, count($ids), '?')) . ') AND ' . LOT_PUBLIC, $ids), 'id'), 0, $room) as $id) {
+            db_run('INSERT IGNORE INTO favorites (user_id, lot_id) VALUES (?, ?)', [$userId, $id]);
+        }
+    }
+    return favorite_ids($userId);
+}

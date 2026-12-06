@@ -286,6 +286,14 @@ function navigation(string $role): array {
     $item = static fn(string $route, string $label, string $icon, array $params = [], int $badge = 0): array
         => compact('route', 'label', 'icon', 'params', 'badge');
     $groups = match ($role) {
+        'customer' => [
+            ['Overview', [$item('customer/dashboard', 'Dashboard', 'grid')]],
+            ['Discover', [$item('find', 'Find Parking', 'search'), $item('customer/favorites', 'Saved Parking', 'heart')]],
+            ['My activity', [$item('customer/vehicles', 'My Vehicles', 'car'), $item('customer/history', 'Parking History', 'clock'),
+                $item('customer/reviews', 'My Reviews', 'star')]],
+            // After approval the account switches to owner from the account menu.
+            ['For owners', in_array('owner', current_user()['roles'], true) ? [] : [$item('apply', 'Become an Owner', 'building')]],
+        ],
         'applicant' => [
             ['Owner application', [$item('apply', 'My Application', 'file')]],
         ],
@@ -361,12 +369,12 @@ function amenity_icons(array $lot, int $max = 4): string {
     return $out . ($more > 0 ? '<li class="more" title="' . e(implode(', ', array_map(static fn($c) => $names[$c] ?? $c, array_slice($lot['amenities'], $max)))) . '">+' . $more . '</li>' : '') . '</ul>';
 }
 
-/** Star rating picker: five radio buttons styled as stars. Works without JavaScript. */
-function star_input(string $name, int $value, string $legend = 'Rating', int $size = 28, bool $required = true): string {
+/** Star rating picker: five radio buttons styled as stars. Works without JavaScript. $idPrefix keeps ids unique when two forms share a page. */
+function star_input(string $name, int $value, string $legend = 'Rating', int $size = 28, bool $required = true, string $idPrefix = ''): string {
     $out = '<fieldset class="star-input' . ($size < 28 ? ' star-input-sm' : '') . '"><legend class="sr-only">' . e($legend) . '</legend>';
     foreach ([5, 4, 3, 2, 1] as $n) {
-        $out .= '<input type="radio" id="' . e("$name-$n") . '" name="' . e($name) . '" value="' . $n . '"' . ($n === $value ? ' checked' : '') . ($required ? ' required' : '') . '>'
-            . '<label for="' . e("$name-$n") . '" title="' . $n . ' of 5">' . icon('star', $size) . '<span class="sr-only">' . $n . ' of 5</span></label>';
+        $out .= '<input type="radio" id="' . e("$idPrefix$name-$n") . '" name="' . e($name) . '" value="' . $n . '"' . ($n === $value ? ' checked' : '') . ($required ? ' required' : '') . '>'
+            . '<label for="' . e("$idPrefix$name-$n") . '" title="' . $n . ' of 5">' . icon('star', $size) . '<span class="sr-only">' . $n . ' of 5</span></label>';
     }
     return $out . '</fieldset>';
 }

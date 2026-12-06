@@ -14,6 +14,8 @@ return [
     'login/submit' => ['POST', 'guest', 'do_login'],
     'register' => ['GET', 'guest', 'page_register'],
     'register/submit' => ['POST', 'guest', 'do_register'],
+    'signup' => ['GET', 'guest', 'page_signup'],
+    'signup/submit' => ['POST', 'guest', 'do_signup'],
     'lot/report' => ['POST', 'public', 'do_lot_report'],
     'review' => ['POST', 'public', 'do_review'],
     'receipt/find' => ['GET', 'public', 'page_receipt_find'],
@@ -32,8 +34,23 @@ return [
     'receipt' => ['GET', 'auth', 'page_receipt'],
     'document' => ['GET', 'auth', 'download_document'],
 
-    'apply' => ['GET', 'applicant', 'page_apply'],
-    'apply/submit' => ['POST', 'applicant', 'do_apply_submit'],
+    // Saved parking of a customer account; JSON for the heart buttons. Guests keep saved parking in the browser.
+    'api/saved' => ['POST', 'auth', 'api_saved'],
+    'api/saved/import' => ['POST', 'auth', 'api_saved_import'],
+
+    'customer/dashboard' => ['GET', 'customer', 'customer_dashboard'],
+    'customer/favorites' => ['GET', 'customer', 'customer_favorites'],
+    'customer/vehicles' => ['GET', 'customer', 'customer_vehicles_page'],
+    'customer/vehicle/add' => ['POST', 'customer', 'customer_vehicle_add'],
+    'customer/vehicle/default' => ['POST', 'customer', 'customer_vehicle_default'],
+    'customer/vehicle/delete' => ['POST', 'customer', 'customer_vehicle_delete'],
+    'customer/history' => ['GET', 'customer', 'customer_history'],
+    'customer/reviews' => ['GET', 'customer', 'customer_reviews'],
+    'customer/review' => ['POST', 'customer', 'customer_review_save'],
+
+    // Applicants (Register Your Business) and customers (Become an Owner). The handler checks the role.
+    'apply' => ['GET', 'auth', 'page_apply'],
+    'apply/submit' => ['POST', 'auth', 'do_apply_submit'],
 
     'owner/businesses' => ['GET', 'owner', 'owner_businesses'],
     'owner/business' => ['GET', 'owner', 'owner_business'],

@@ -2,13 +2,15 @@
 declare(strict_types=1);
 
 /**
- * Accounts exist only for people who run the platform. Drivers browse without an account.
+ * Drivers never need an account: browsing, saving parking, receipts and reviews all work as a guest.
+ * A customer account is optional and keeps saved parking, vehicles and parking history across devices.
  * An applicant registered a business and waits for Super Admin approval; approval turns the account into an owner.
+ * A customer can also apply from their account and keeps customer access after approval.
  */
-const ROLE_LABELS = ['applicant' => 'Owner Applicant', 'owner' => 'Parking Business Owner', 'guard' => 'Parking Guard', 'superadmin' => 'Super Admin'];
-const ROLE_HOME = ['applicant' => 'apply', 'owner' => 'owner/businesses', 'guard' => 'guard/dashboard', 'superadmin' => 'admin/dashboard'];
+const ROLE_LABELS = ['customer' => 'Customer', 'applicant' => 'Owner Applicant', 'owner' => 'Parking Business Owner', 'guard' => 'Parking Guard', 'superadmin' => 'Super Admin'];
+const ROLE_HOME = ['customer' => 'customer/dashboard', 'applicant' => 'apply', 'owner' => 'owner/businesses', 'guard' => 'guard/dashboard', 'superadmin' => 'admin/dashboard'];
 /** When an account has several roles, the first match opens after login. */
-const ROLE_PRIORITY = ['superadmin', 'owner', 'guard', 'applicant'];
+const ROLE_PRIORITY = ['superadmin', 'owner', 'guard', 'customer', 'applicant'];
 const LOGIN_ALLOWED = ['Active', 'Warned'];
 
 /** The signed-in user, re-read from the database on every request so suspensions and role changes apply at once. */

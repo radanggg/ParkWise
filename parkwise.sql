@@ -1,7 +1,8 @@
 -- ParkWise database: the complete schema in one file (walk-in parking, Zamboanga City).
 -- Creates the `parkwise` database with every table, the 98 barangays and the amenity list. No accounts or demo data.
--- Accounts exist only for parking business owners (and owner applicants), guards and the Super Admin.
--- Drivers need no account: they browse, save parking in their browser, and review a visit with its receipt number.
+-- Accounts: customers (drivers), parking business owners (and owner applicants), guards and the Super Admin.
+-- A customer account is optional. Without one, drivers browse, save parking in their browser and review a visit
+-- with its receipt number. With one, they also keep saved parking, vehicles and parking history in their account.
 -- Import:  C:\xampp\mysql\bin\mysql -u root < parkwise.sql
 -- To reinstall, back up and drop the old `parkwise` database first; importing does not keep existing data.
 --
@@ -36,7 +37,8 @@ CREATE TABLE users (
 CREATE TABLE user_roles (
   user_id INT NOT NULL,
   -- applicant: registered a business, waiting for Super Admin approval; becomes owner when approved
-  role ENUM('applicant','owner','guard','superadmin') NOT NULL,
+  -- customer: driver account; a customer who applies keeps this role and gains owner when approved
+  role ENUM('applicant','owner','guard','superadmin','customer') NOT NULL,
   PRIMARY KEY (user_id, role),
   FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE
 ) ENGINE=InnoDB;
@@ -208,11 +210,44 @@ CREATE TABLE parking_sessions (
   CONSTRAINT chk_times CHECK (time_out IS NULL OR time_out >= time_in)
 ) ENGINE=InnoDB;
 
+-- A customer's vehicles. A plate joins an account with the receipt number of a paid visit, and that account's
+-- parking history starts at that visit (verified_from), so nobody can follow a car by typing its plate number.
+-- A plate is on one account at a time: a newer receipt moves it to the account that shows it.
+CREATE TABLE vehicles (
+  id INT AUTO_INCREMENT PRIMARY KEY,
+  user_id INT NOT NULL,
+  plate_number VARCHAR(30) NOT NULL,
+  plate_key VARCHAR(20) NOT NULL,
+  vehicle_type ENUM('Car','Motorcycle') NOT NULL DEFAULT 'Car',
+  make_model VARCHAR(100) DEFAULT NULL,
+  color VARCHAR(40) DEFAULT NULL,
+  is_default TINYINT(1) NOT NULL DEFAULT 0,
+  verified_from DATETIME NOT NULL,
+  created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  UNIQUE KEY uq_vehicle_plate (plate_key),
+  KEY idx_vehicles_user (user_id),
+  CONSTRAINT fk_vehicles_user FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE
+) ENGINE=InnoDB;
+
+-- Saved parking of customer accounts. Guests keep theirs in the browser instead.
+CREATE TABLE favorites (
+  user_id INT NOT NULL,
+  lot_id INT NOT NULL,
+  created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  PRIMARY KEY (user_id, lot_id),
+  KEY idx_favorites_lot (lot_id),
+  CONSTRAINT fk_favorites_user FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE,
+  CONSTRAINT fk_favorites_lot FOREIGN KEY (lot_id) REFERENCES parking_lots(id) ON DELETE CASCADE
+) ENGINE=InnoDB;
+
 CREATE TABLE reviews (
   id INT AUTO_INCREMENT PRIMARY KEY,
   lot_id INT NOT NULL,
-  -- The paid visit being reviewed: drivers prove it with the receipt number and plate number
+  -- The paid visit being reviewed: guests prove it with the receipt number and plate number,
+  -- customers pick it from their parking history
   session_id INT NOT NULL,
+  -- The customer who wrote it; NULL for a guest's receipt review
+  user_id INT DEFAULT NULL,
   reviewer_name VARCHAR(120) NOT NULL,
   rating INT NOT NULL,
   -- Optional scores, 1 to 5: rates, security, space and flood safety
@@ -224,8 +259,10 @@ CREATE TABLE reviews (
   created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
   UNIQUE KEY uq_review_session (session_id),
   KEY idx_reviews_lot (lot_id),
+  KEY idx_reviews_user (user_id),
   CONSTRAINT fk_reviews_lot FOREIGN KEY (lot_id) REFERENCES parking_lots(id) ON DELETE CASCADE,
   CONSTRAINT fk_reviews_session FOREIGN KEY (session_id) REFERENCES parking_sessions(id) ON DELETE CASCADE,
+  CONSTRAINT fk_reviews_user FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE SET NULL,
   CONSTRAINT chk_rating CHECK (rating BETWEEN 1 AND 5),
   CONSTRAINT chk_category_ratings CHECK (
     (rating_rates IS NULL OR rating_rates BETWEEN 1 AND 5) AND (rating_security IS NULL OR rating_security BETWEEN 1 AND 5)
@@ -277,7 +314,8 @@ CREATE TABLE approval_records (
 CREATE TABLE notifications (
   id INT AUTO_INCREMENT PRIMARY KEY,
   user_id INT NOT NULL,
-  category ENUM('account','approval','business','review') NOT NULL,
+  -- parking: entry and exit alerts for a customer's vehicles
+  category ENUM('account','approval','business','review','parking') NOT NULL,
   title VARCHAR(160) NOT NULL,
   body VARCHAR(400) DEFAULT NULL,
   link VARCHAR(255) DEFAULT NULL,
@@ -290,7 +328,7 @@ CREATE TABLE notifications (
 -- A row means the user switched that category off.
 CREATE TABLE notification_opt_outs (
   user_id INT NOT NULL,
-  category ENUM('business','review') NOT NULL,
+  category ENUM('business','review','parking') NOT NULL,
   PRIMARY KEY (user_id, category),
   CONSTRAINT fk_optout_user FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE
 ) ENGINE=InnoDB;

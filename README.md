@@ -33,7 +33,7 @@ Walk-in parking discovery and management for Zamboanga City. PHP 8.1+, MySQL/Mar
 | `public/` | The only web-served folder: front controller, assets, uploaded photos |
 | `src/routes.php` | Every page and action with its method and required role |
 | `src/core/` | Sessions, CSRF, login, uploads, UI components |
-| `src/domain/` | Businesses, vehicle sessions, pricing, guards, reviews |
+| `src/domain/` | Businesses, vehicle sessions, pricing, guards, reviews, customer accounts |
 | `src/controllers/` | One file per role |
 | `views/` | Layouts, partials, pages |
 | `storage/documents/` | Owner documents, outside the web root |
@@ -48,8 +48,16 @@ Walk-in parking discovery and management for Zamboanga City. PHP 8.1+, MySQL/Mar
 - Recorded fees are calculated at exit. Confirmed payments are those a guard marked as received.
 - Drivers never need an account. They browse, save parking in their browser, look up a receipt, and review a paid visit
   with its receipt number and plate number (one review per visit). Failed receipt checks are rate-limited per IP.
-- Accounts: owners (an applicant until the Super Admin approves the application), guards (created by owners) and the Super Admin.
-- Owners need an approved application, and each business needs Super Admin approval.
+- A customer account is optional for drivers (Sign Up). It keeps saved parking on the account, so it follows them to
+  every device. Parking saved in the browser moves in at the next page after signing in. The account also adds
+  vehicles, parking history, entry and exit alerts, and reviews of a visit from the history without typing the receipt.
+- A plate joins a customer account only with the receipt number of a paid visit with that plate, and the history starts
+  at that visit (`vehicles.verified_from`). Each plate is on one account at a time. A newer receipt moves it to another
+  account, and the previous account is told. So knowing a plate number is not enough to follow a car.
+- Accounts: customers (optional, for drivers), owners (an applicant until the Super Admin approves the application),
+  guards (created by owners) and the Super Admin.
+- Owners apply in two ways: Register Your Business (a new applicant account), or Become an Owner from a customer
+  account, which keeps customer access after approval. Each business also needs Super Admin approval.
 - Coverage is Zamboanga City: every business belongs to one of the 98 barangays in the `areas` table.
 - Amenities come from a fixed list (`amenities`), so Find Parking can filter on them.
 - "Report incorrect info" on a business page creates a `lot_reports` row and notifies the Super Admin.

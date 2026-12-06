@@ -8,7 +8,7 @@ $collapsed = ($_COOKIE['pw_nav'] ?? '') === 'collapsed';
 $unread = unread_count(uid());
 require __DIR__ . '/head.php';
 ?>
-<body class="app role-<?= e($role) ?><?= $collapsed ? ' nav-collapsed' : '' ?>">
+<body class="app role-<?= e($role) ?><?= $collapsed ? ' nav-collapsed' : '' ?>"<?= is_customer() ? ' data-saved-account="' . e(json_encode(favorite_ids(uid()))) . '"' : '' ?>>
 <a class="skip" href="#main">Skip to content</a>
 <aside class="sidebar" id="sidebar" aria-label="Main menu">
   <div class="sidebar-head">

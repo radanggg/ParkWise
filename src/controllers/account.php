@@ -91,6 +91,9 @@ function do_switch_role(): void {
 /** Categories each role can receive and switch off. */
 function notification_categories(array $roles): array {
     $c = [];
+    if (in_array('customer', $roles, true)) {
+        $c['parking'] = 'Vehicle entry and exit alerts';
+    }
     if (in_array('owner', $roles, true)) {
         $c['business'] = 'Capacity alerts';
         $c['review'] = 'New reviews';
@@ -184,13 +187,18 @@ function do_notifications_read(): void {
     redirect('notifications');
 }
 
-/** Staff view: the lot's owner, guards assigned to the lot, and the Super Admin. Drivers use Find My Receipt. */
+/**
+ * The lot's owner, guards assigned to the lot, the Super Admin, and a customer whose parking history holds the visit.
+ * Guests use Find My Receipt.
+ */
 function page_receipt(): void {
     $s = find_session(query_int('id'));
+    $roles = current_user()['roles'];
     $allowed = $s && $s['is_paid'] && (
         db_value('SELECT 1 FROM parking_lots WHERE id = ? AND owner_id = ?', [$s['lot_id'], uid()])
         || db_value("SELECT 1 FROM guard_assignments WHERE lot_id = ? AND guard_id = ? AND status = 'Active'", [$s['lot_id'], uid()])
-        || in_array('superadmin', current_user()['roles'], true)
+        || in_array('superadmin', $roles, true)
+        || (in_array('customer', $roles, true) && customer_visit(uid(), (int)$s['id']))
     );
     if (!$allowed) {
         throw new HttpError(404, 'This receipt does not exist or is not available to your account.');

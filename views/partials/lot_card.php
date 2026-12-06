@@ -1,4 +1,4 @@
-<?php /** @var array $lot. The heart saves the business in this browser; no account needed. */ ?>
+<?php /** @var array $lot. The heart saves the business: in this browser for guests, on the account for customers. */ ?>
 <article class="biz-card" data-lot-card="<?= $lot['id'] ?>" data-lat="<?= e($lot['latitude']) ?>" data-lng="<?= e($lot['longitude']) ?>">
   <div class="biz-photo<?= $lot['cover'] ? '' : ' is-empty' ?>">
     <img src="<?= e($lot['image']) ?>" alt="<?= e($lot['name']) ?>" loading="lazy">

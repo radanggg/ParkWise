@@ -77,7 +77,14 @@ db_transaction(function () use ($pw): void {
     foreach (db_all('SELECT id FROM parking_sessions WHERE is_paid = 1') as $r) {
         db_run("UPDATE parking_sessions SET receipt_no = CONCAT('PW-', DATE_FORMAT(paid_at, '%Y%m%d'), '-', LPAD(id, 6, '0'), '-', ?) WHERE id = ?", [receipt_suffix(), $r['id']]);
     }
+    // An optional driver account: ABC 1234 added with the receipt of its Pilar Street visit, and two saved businesses.
+    $c = create_user(split_name('Jamie Cruz'), 'customer@parkwise.test', '+63 917 555 1212', $pw, ['customer']);
+    $proof = db_one("SELECT * FROM parking_sessions WHERE plate_key = 'ABC1234' AND is_paid = 1 ORDER BY id LIMIT 1");
+    db_run("INSERT INTO vehicles (user_id, plate_number, plate_key, vehicle_type, make_model, color, is_default, verified_from) VALUES (?, 'ABC 1234', 'ABC1234', 'Car', 'Toyota Vios', 'White', 1, ?)",
+        [$c, $proof['time_in']]);
+    db_run('INSERT INTO favorites (user_id, lot_id) VALUES (?, ?), (?, ?)', [$c, $lots[0], $c, $lots[3]]);
 });
-$demoReceipt = db_value("SELECT receipt_no FROM parking_sessions WHERE plate_key = 'ABC1234' AND is_paid = 1 LIMIT 1");
+$demoReceipt = db_value("SELECT receipt_no FROM parking_sessions WHERE plate_key = 'ABC1234' AND is_paid = 1 ORDER BY id LIMIT 1");
 echo "Demo data loaded. Every password is: $pw\nadmin@parkwise.test, owner@parkwise.test, owner2@parkwise.test, guard@parkwise.test, guard2@parkwise.test\n"
+    . "customer@parkwise.test is an optional driver account that holds plate ABC 1234.\n"
     . "Drivers need no account. To try Find My Receipt and reviews: receipt $demoReceipt, plate ABC 1234 (Pilar Street Parking)\n";

@@ -107,11 +107,35 @@ $reportOpen = form_error('topic') || form_error('details');
       <?= partial('reviews', ['reviews' => $reviews]) ?>
       <?php if (!$isOwnLot): ?>
       <div class="panel-foot review-form-wrap">
-        <details class="review-compose" <?= form_error('review') ? 'open' : '' ?>>
+        <?php
+        // Signed-in customers pick a paid visit from their history; the receipt form stays for any other visit.
+        $customerError = form_error('review') && old('session_id') !== '';
+        if ($myVisits):
+            $ids = array_map(static fn($v) => (int)$v['id'], $myVisits);
+            $unreviewed = array_values(array_filter($myVisits, static fn($v) => !$v['review_id']));
+            $pick = (int)old('session_id', in_array($visitId, $ids, true) ? $visitId : (int)($unreviewed[0]['id'] ?? $ids[0]));
+            $existing = current(array_filter($reviews, static fn($r) => (int)$r['session_id'] === $pick)) ?: [];
+        ?>
+        <details class="review-compose" <?= $customerError || $visitId ? 'open' : '' ?>>
           <summary class="btn btn-primary"><?= icon('star', 16) ?>Rate Your Visit</summary>
+          <form class="form" method="post" action="<?= e(url('customer/review')) ?>"><?= csrf_field() ?><input type="hidden" name="lot_id" value="<?= $lot['id'] ?>">
+            <p class="note"><?= icon('info', 16) ?>Choose a paid visit from your parking history. Your review shows as <b><?= e(customer_display_name(current_user())) ?></b>. One review per visit; reviewing it again updates it.</p>
+            <?php if ($customerError): ?><p class="alert alert-red" role="alert"><span><?= e(form_error('review')) ?></span></p><?php endif; ?>
+            <?= field('session_id', 'Visit', $pick, ['required' => true, 'options' => array_combine($ids, array_map(static fn($v) => when($v['time_out'], 'M j, Y g:i A') . ' · ' . $v['plate_number'] . ($v['review_id'] ? ' · reviewed' : ''), $myVisits))]) ?>
+            <div class="field"><span class="legend">Overall <span class="req" aria-hidden="true">*</span></span><?= star_input('rating', (int)old('rating', $existing['rating'] ?? 0), 'Overall rating', 28, true, 'c-') ?></div>
+            <div class="field"><span class="legend">Scores <span class="opt">Optional</span></span>
+              <div class="category-inputs"><?php foreach (REVIEW_CATEGORIES as $key => $label): ?><div class="category-input"><span><b><?= e($label) ?></b><small><?= e(REVIEW_CATEGORY_HINTS[$key]) ?></small></span><?= star_input("rating_$key", (int)old("rating_$key", $existing["rating_$key"] ?? 0), "$label score", 20, false, 'c-') ?></div><?php endforeach; ?></div>
+            </div>
+            <?= field('comment', 'Review', $existing['comment'] ?? '', ['id' => '-c', 'type' => 'textarea', 'rows' => 3, 'required' => true, 'attrs' => 'minlength="5" maxlength="1000" placeholder="Rates, security, space, ease of entry"']) ?>
+            <div><button class="btn btn-primary"><?= $existing ? 'Update Review' : 'Post Review' ?></button></div>
+          </form>
+        </details>
+        <?php endif; ?>
+        <details class="review-compose" <?= form_error('review') && !$customerError ? 'open' : '' ?>>
+          <summary class="btn <?= $myVisits ? 'btn-light' : 'btn-primary' ?>"><?= icon('star', 16) ?><?= $myVisits ? 'Review with a Receipt' : 'Rate Your Visit' ?></summary>
           <form class="form" method="post" action="<?= e(url('review')) ?>"><?= csrf_field() ?><input type="hidden" name="lot_id" value="<?= $lot['id'] ?>">
             <p class="note"><?= icon('info', 16) ?>Use the receipt number and plate number from your parking receipt. One review per paid visit; sending again with the same receipt updates it.</p>
-            <?php if ($err = form_error('review')): ?><p class="alert alert-red" role="alert"><span><?= e($err) ?></span></p><?php endif; ?>
+            <?php if (!$customerError && ($err = form_error('review'))): ?><p class="alert alert-red" role="alert"><span><?= e($err) ?></span></p><?php endif; ?>
             <div class="form-grid">
               <?= field('receipt_no', 'Receipt Number', '', ['required' => true, 'attrs' => 'maxlength="40" placeholder="PW-20261202-000123-K7QX" autocomplete="off" autocapitalize="characters"']) ?>
               <?= field('plate', 'Plate Number', '', ['required' => true, 'attrs' => 'maxlength="15" placeholder="ABC 1234" autocomplete="off" autocapitalize="characters"']) ?>

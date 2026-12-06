@@ -141,6 +141,27 @@ function save_receipt_review(array $lot, string $receiptNo, string $plate, strin
         record_attempt('review');
         throw new UserError('No paid visit at this business matches that receipt number and plate number.');
     }
+    $name = mb_substr(trim((string)preg_replace('/\s+/', ' ', $name)), 0, 60);
+    store_review($lot, $visit, $name !== '' ? $name : 'Verified driver', null, $rating, $comment, $categories);
+}
+
+/** A customer reviews a paid visit from their parking history: no receipt to type. */
+function save_customer_review(array $lot, array $user, int $sessionId, int $rating, string $comment, array $categories = []): void {
+    if ((int)$user['id'] === $lot['owner_id']) {
+        throw new UserError('You cannot review your own business.');
+    }
+    $visit = customer_visit((int)$user['id'], $sessionId);
+    if (!$visit || (int)$visit['lot_id'] !== $lot['id'] || $visit['status'] !== 'Completed' || !$visit['is_paid']) {
+        throw new UserError('Choose a paid visit at this business from your parking history.');
+    }
+    store_review($lot, $visit, customer_display_name($user), (int)$user['id'], $rating, $comment, $categories);
+}
+
+/**
+ * Saves the one review of a paid visit; reviewing the same visit again replaces it.
+ * A review linked to a customer account stays linked when the visit is later reviewed again with its receipt.
+ */
+function store_review(array $lot, array $visit, string $name, ?int $userId, int $rating, string $comment, array $categories): void {
     if ($rating < 1 || $rating > 5) {
         throw new UserError('Choose a rating from 1 to 5.');
     }
@@ -155,17 +176,15 @@ function save_receipt_review(array $lot, string $receiptNo, string $plate, strin
         }
         $scores[] = $v;
     }
-    $name = mb_substr(trim((string)preg_replace('/\s+/', ' ', $name)), 0, 60);
-    $name = $name !== '' ? $name : 'Verified driver';
     $isNew = !db_value('SELECT 1 FROM reviews WHERE session_id = ?', [$visit['id']]);
-    db_run('INSERT INTO reviews (lot_id, session_id, reviewer_name, rating, rating_rates, rating_security, rating_space, rating_flooding, comment)
-            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+    db_run('INSERT INTO reviews (lot_id, session_id, user_id, reviewer_name, rating, rating_rates, rating_security, rating_space, rating_flooding, comment)
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
             ON DUPLICATE KEY UPDATE rating = VALUES(rating), rating_rates = VALUES(rating_rates), rating_security = VALUES(rating_security),
             rating_space = VALUES(rating_space), rating_flooding = VALUES(rating_flooding), comment = VALUES(comment),
-            reviewer_name = VALUES(reviewer_name), created_at = NOW()',
-        [$lot['id'], $visit['id'], $name, $rating, ...$scores, $comment]);
+            reviewer_name = VALUES(reviewer_name), user_id = COALESCE(VALUES(user_id), user_id), created_at = NOW()',
+        [$lot['id'], $visit['id'], $userId, $name, $rating, ...$scores, $comment]);
     log_activity('review', $isNew ? 'Review submitted' : 'Review updated', $lot['name'], "$rating/5 · receipt {$visit['receipt_no']}",
-        ['lot_id' => $lot['id']], ['full_name' => $name, 'id' => null]);
+        ['lot_id' => $lot['id']], ['full_name' => $name, 'id' => $userId]);
     if ($isNew) {
         notify($lot['owner_id'], 'review', "New $rating-star review", "$name reviewed {$lot['name']}.", url('owner/business', ['id' => $lot['id'], 'tab' => 'reviews']));
     }

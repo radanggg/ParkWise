@@ -51,9 +51,10 @@ function page_find(): void {
         $where .= ' AND EXISTS (SELECT 1 FROM lot_amenities la JOIN amenities am ON am.id = la.amenity_id WHERE la.lot_id = l.id AND am.code = ?)';
         $params[] = $code;
     }
-    // Saved parking lives in the visitor's browser; the page sends the saved ids along.
+    // Saved parking lives in a guest's browser, and the page sends the saved ids along; a customer's is on the account.
     if (query('saved') === '1') {
-        $ids = array_slice(array_values(array_unique(array_filter(array_map('intval', explode(',', query('ids')))))), 0, 100);
+        $ids = is_customer() ? favorite_ids(uid())
+            : array_slice(array_values(array_unique(array_filter(array_map('intval', explode(',', query('ids')))))), 0, MAX_FAVORITES);
         $where .= $ids ? ' AND l.id IN (' . implode(',', array_fill(0, count($ids), '?')) . ')' : ' AND 1 = 0';
         array_push($params, ...$ids);
     }
@@ -112,6 +113,9 @@ function page_lot(): void {
         'summary' => rating_breakdown($reviews), 'nearby' => nearby_lots($lot),
         // Anyone can report or review, except the business's own owner.
         'isOwnLot' => $user !== null && $lot['owner_id'] === (int)$user['id'],
+        // A customer reviews a visit from their history; everyone else uses the receipt.
+        'myVisits' => is_customer() ? customer_paid_visits(uid(), $lot['id']) : [],
+        'visitId' => query_int('visit'),
     ], 'public');
 }
 

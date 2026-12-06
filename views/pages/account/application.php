@@ -1,20 +1,25 @@
 <?php
-/** The applicant's view: where the application stands, its documents, and a corrected resubmission after a rejection. */
+/**
+ * Where an owner application stands, its documents, and the form: a first application from a customer
+ * (Become an Owner), or a corrected one after a rejection.
+ */
 $pending = $app && $app['status'] === 'Pending';
 $canApply = !$app || $app['status'] === 'Rejected';
 $docIcons = ['Land Title' => 'file', 'Business Permit' => 'building', 'Valid ID' => 'user'];
+$isCustomer ??= false;
 ?>
 <section class="feature-hero">
   <div class="feature-hero-copy">
-    <p class="eyebrow eyebrow-light">Owner application</p>
-    <h1><?= $pending ? 'Your application is being reviewed.' : ($app ? 'Your application needs changes.' : 'Apply for owner access.') ?></h1>
-    <p><?= $pending ? 'The Super Admin checks your documents. You will get a notification when it is decided.' : 'Correct the details below and send the documents again.' ?></p>
+    <p class="eyebrow eyebrow-light"><?= $isCustomer ? 'For parking owners' : 'Owner application' ?></p>
+    <h1><?= $pending ? 'Your application is being reviewed.' : ($app ? 'Your application needs changes.' : ($isCustomer ? 'Your parking space deserves more drivers.' : 'Apply for owner access.')) ?></h1>
+    <p><?= $pending ? 'The Super Admin checks your documents. You will get a notification when it is decided.'
+      : ($app ? 'Correct the details below and send the documents again.' : 'Publish live availability, assign guards, and track revenue across your locations.') ?></p>
     <?php if ($canApply): ?><a class="btn btn-white btn-lg" href="#apply"><?= $app ? 'Apply Again' : 'Start Application' ?> →</a><?php endif; ?>
   </div>
   <ol class="feature-steps" aria-label="How approval works">
     <li class="<?= $app ? 'done' : 'current' ?>"><span>1</span><div><b>Submit Documents</b><small>Land title, business permit, valid ID</small></div></li>
     <li class="<?= $pending ? 'current' : '' ?>"><span>2</span><div><b>Verification</b><small>Reviewed by the Super Admin</small></div></li>
-    <li><span>3</span><div><b>Owner Access</b><small>Add your parking businesses and guards</small></div></li>
+    <li><span>3</span><div><b>Owner Access</b><small><?= $isCustomer ? 'Your customer account is kept' : 'Add your parking businesses and guards' ?></small></div></li>
   </ol>
 </section>
 

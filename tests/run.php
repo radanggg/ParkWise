@@ -152,6 +152,65 @@ check('receipt lookup needs the matching plate', find_paid_visit($rcpt, 'ABC 123
 $sum = rating_breakdown(lot_reviews($north));
 check('summary averages each category from the reviews that rated it', $sum['categories']['flooding']['average'] === 5.0 && $sum['categories']['space']['count'] === 0 && $sum['categories']['space']['average'] === null);
 
+echo "-- Customer accounts (optional; a plate joins an account only with a receipt)\n";
+db_run("DELETE FROM login_attempts WHERE email LIKE '#%'");
+$cust = $user('customer');
+check('demo customer holds ABC 1234 and sees its receipt visit', customer_visit((int)$cust['id'], (int)$visit['id']) !== null && count(customer_vehicles((int)$cust['id'])) === 1);
+$newCustomer = static function (string $name, string $email): array { $id = create_user(split_name($name), $email, '', 'Parkwise123', ['customer']); return db_one('SELECT * FROM users WHERE id = ?', [$id]); };
+$c2 = $newCustomer('Lee Tan', 'lee@parkwise.test');
+$c3 = $newCustomer('Kim Reyes', 'kim@parkwise.test');
+refuses('a wrong receipt cannot add a plate', fn() => add_customer_vehicle($c2, 'NEW 777', 'PW-20260101-000001-AAAA'));
+check('the failed try counts against the guessing limit', (int)db_value("SELECT COUNT(*) FROM login_attempts WHERE email = '#vehicle'") === 1);
+refuses('a plate on another account does not move with the same receipt', fn() => add_customer_vehicle($c2, 'ABC 1234', $rcpt));
+$paidVisit = static function (string $plate, string $back) use ($north, $guard): array {
+    $s = record_entry($north, $guard, $plate);
+    db_run("UPDATE parking_sessions SET time_in = NOW() - INTERVAL $back WHERE id = ?", [$s['id']]);
+    return record_exit((int)$s['id'], $north, $guard, true);
+};
+$old = $paidVisit('NEW 777', '3 DAY');
+$proof = $paidVisit('NEW 777', '2 HOUR');
+$v2 = add_customer_vehicle($c2, ' new-777 ', strtolower($proof['receipt_no']), 'Honda City', 'Gray');
+check('vehicle added with a receipt: type from the visit, first vehicle is the default', $v2['plate_number'] === 'NEW 777' && $v2['vehicle_type'] === 'Car' && (int)$v2['is_default'] === 1);
+check('history starts at the receipt visit, not before', customer_visit((int)$c2['id'], (int)$proof['id']) !== null && customer_visit((int)$c2['id'], (int)$old['id']) === null);
+refuses('the same plate twice on one account', fn() => add_customer_vehicle($c2, 'NEW 777', $proof['receipt_no']));
+$alerts = static fn(array $u, string $title) => (int)db_value("SELECT COUNT(*) FROM notifications WHERE user_id = ? AND category = 'parking' AND title = ?", [$u['id'], $title]);
+$third = record_entry($north, $guard, 'NEW 777');
+$third = record_exit((int)$third['id'], $north, $guard, true);
+check('entry and exit alerts go to the account holding the plate', $alerts($c2, 'Vehicle entry recorded') === 1 && $alerts($c2, 'Vehicle exit recorded') === 1);
+check('no alerts for visits of other plates', $alerts($c3, 'Vehicle entry recorded') === 0);
+$v3 = add_customer_vehicle($c3, 'NEW 777', $third['receipt_no']);
+check('a newer receipt moves the plate; the previous account is told', !customer_vehicles((int)$c2['id'])
+    && (int)db_value("SELECT COUNT(*) FROM notifications WHERE user_id = ? AND title = 'NEW 777 was moved to another account'", [$c2['id']]) === 1);
+check('the new holder sees visits from their receipt on, not the previous holder\'s', customer_visit((int)$c3['id'], (int)$third['id']) !== null && customer_visit((int)$c3['id'], (int)$proof['id']) === null
+    && customer_visit((int)$c2['id'], (int)$proof['id']) === null);
+refuses('an older receipt cannot take the plate back', fn() => add_customer_vehicle($c2, 'NEW 777', $proof['receipt_no']));
+save_customer_review(find_lot($north), $c3, (int)$third['id'], 5, 'Smooth exit and a fair rate.', ['security' => 4]);
+$rv = db_one('SELECT * FROM reviews WHERE session_id = ?', [$third['id']]);
+check('customer reviews a visit from history without the receipt; shown as first name and initial', (int)$rv['user_id'] === (int)$c3['id'] && $rv['reviewer_name'] === 'Kim R.' && (int)$rv['rating_security'] === 4);
+check('a reviewed visit leaves the to-review list', !in_array((int)$third['id'], array_map('intval', array_column(customer_unreviewed_visits((int)$c3['id']), 'id')), true));
+refuses('customer cannot review a visit outside their history', fn() => save_customer_review(find_lot($north), $c3, (int)$proof['id'], 5, 'Not my visit'));
+refuses('customer cannot review a visit at another business', fn() => save_customer_review(find_lot($river), $c3, (int)$third['id'], 5, 'Wrong place'));
+save_receipt_review(find_lot($north), $third['receipt_no'], 'NEW 777', 'Kim', 4, 'Updated with the receipt.');
+$rv = db_one('SELECT * FROM reviews WHERE session_id = ?', [$third['id']]);
+check('a later receipt review updates the same review and keeps it on the account', (int)db_value('SELECT COUNT(*) FROM reviews WHERE session_id = ?', [$third['id']]) === 1
+    && (int)$rv['user_id'] === (int)$c3['id'] && (int)$rv['rating'] === 4);
+set_favorite((int)$c3['id'], $north, true);
+set_favorite((int)$c3['id'], $north, true);
+check('saving twice keeps one saved business', favorite_ids((int)$c3['id']) === [$north]);
+refuses('a business hidden from drivers cannot be saved', fn() => set_favorite((int)$c3['id'], $harbor, true));
+check('browser-saved parking joins the account; unknown and hidden businesses are skipped',
+    import_favorites((int)$c3['id'], [$river, $harbor, 99999, 'x', $north]) === [$north, $river]);
+set_favorite((int)$c3['id'], $north, false);
+check('removing a saved business', favorite_ids((int)$c3['id']) === [$river]);
+remove_vehicle_row($v3);
+check('removing a vehicle removes its visits from history', customer_visit((int)$c3['id'], (int)$third['id']) === null);
+db_run("DELETE FROM login_attempts WHERE email LIKE '#%'");
+for ($i = 0; $i < REVIEW_MAX_FAILED; $i++) {
+    try { add_customer_vehicle($c2, 'NEW 777', "PW-GUESS-$i"); } catch (UserError) {}
+}
+refuses('after 10 wrong receipts, adding a vehicle is blocked for 15 minutes', fn() => add_customer_vehicle($c2, 'NEW 777', $third['receipt_no']));
+db_run("DELETE FROM login_attempts WHERE email LIKE '#%'");
+
 echo "-- Totals\n";
 $t = owner_totals((int)$owner['id']); $sum = ['occupied' => 0, 'capacity' => 0, 'entries_today' => 0, 'exits_today' => 0, 'fees_today' => 0.0];
 foreach (find_lots('l.owner_id = ?', [$owner['id']]) as $l) { $d = lot_today($l['id']); $sum['occupied'] += $l['occupied']; $sum['capacity'] += $l['total_spaces']; $sum['entries_today'] += $d['entries']; $sum['exits_today'] += $d['exits']; $sum['fees_today'] += $d['fees']; }
@@ -162,8 +221,17 @@ check('daily revenue adds up to raw records', abs(array_sum(array_column(daily_a
 echo "-- Integrity\n";
 check('no vehicle type above its capacity', !db_all("SELECT r.lot_id FROM lot_rates r WHERE (SELECT COUNT(*) FROM parking_sessions s WHERE s.lot_id = r.lot_id AND s.status = 'Active' AND s.vehicle_type = r.vehicle_type) > r.capacity"));
 foreach (['session' => 'INSERT INTO parking_sessions (lot_id, plate_number, plate_key, time_in, recorded_by, hourly_rate) VALUES (99999, "a", "a", NOW(), "a", 1)', 'assignment' => 'INSERT INTO guard_assignments (guard_id, lot_id) VALUES (99999, 1)', 'owner delete' => "DELETE FROM users WHERE id = {$owner['id']}"] as $k => $sql) { try { db_run($sql); check("foreign key: $k", false); } catch (PDOException) { check("foreign key: $k", true); } }
-check('no customer accounts: no vehicles or favorites tables, no customer role', !db_all("SHOW TABLES LIKE 'vehicles'") && !db_all("SHOW TABLES LIKE 'favorites'")
-    && !str_contains((string)db_value("SELECT COLUMN_TYPE FROM information_schema.columns WHERE table_schema = DATABASE() AND table_name = 'user_roles' AND column_name = 'role'"), 'customer'));
+try { db_run("INSERT INTO vehicles (user_id, plate_number, plate_key, verified_from) VALUES (?, 'ABC 1234', 'ABC1234', NOW())", [$c2['id']]); check('database keeps each plate on one account', false); } catch (PDOException) { check('database keeps each plate on one account', true); }
+$deleted = null;
+try {
+    db_transaction(function () use ($c3, $third, &$deleted): void {
+        db_run('DELETE FROM users WHERE id = ?', [$c3['id']]);
+        $deleted = !db_value('SELECT 1 FROM favorites WHERE user_id = ?', [$c3['id']])
+            && db_value('SELECT 1 FROM reviews WHERE session_id = ? AND user_id IS NULL', [$third['id']]);
+        throw new RuntimeException('roll back');
+    });
+} catch (RuntimeException) {}
+check('deleting a customer removes their saved parking and keeps their reviews', (bool)$deleted);
 check('no reservation or parking_spaces table', !db_all("SHOW TABLES LIKE '%space%'") && !db_all("SHOW TABLES LIKE '%reserv%'") && !db_all("SHOW TABLES LIKE '%book%'"));
 echo "\n$pass passed, $fail failed\n";
 exit($fail ? 1 : 0);
