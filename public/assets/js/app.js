@@ -219,6 +219,13 @@
     el.textContent = `${d ? `${d}d ` : ''}${d || h ? `${h}h ` : ''}${m}m`;
   });
   if ($('[data-since]')) setInterval(tick, 30000);
+  // Countdowns to a reservation's arrival or the end of its grace period (data-until = Unix time)
+  const countdown = () => $$('[data-until]').forEach((el) => {
+    const s = Math.max(0, Math.floor(Number(el.dataset.until) - Date.now() / 1000));
+    el.textContent = s >= 3600 ? `${Math.floor(s / 3600)}h ${Math.floor(s % 3600 / 60)}m` : `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`;
+    el.closest('.countdown')?.classList.toggle('is-over', s === 0);
+  });
+  if ($('[data-until]')) { countdown(); setInterval(countdown, 1000); }
 
   // Live occupancy: refresh every 20 seconds while the page is visible
   const liveNodes = $$('[data-live]');

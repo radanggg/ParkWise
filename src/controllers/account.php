@@ -17,6 +17,11 @@ function do_login(): void {
     $returnTo = $_SESSION['return_to'] ?? null;
     begin_session($user);
     log_activity('account', 'Signed in', $user['full_name'], '', ['user_id' => $user['id']], $user);
+    redirect_signed_in($user, $returnTo);
+}
+
+/** After sign-in or sign-up: the page that asked for it (e.g. Reserve), when the account may open it; else the role's home. */
+function redirect_signed_in(array $user, mixed $returnTo): never {
     if (is_array($returnTo) && is_string($returnTo['r'] ?? null)) {
         $route = $returnTo['r'];
         unset($returnTo['r']);

@@ -61,6 +61,12 @@ function status_badge(string $status): string {
         'Voided' => 'grey', 'Removed' => 'grey'][$status] ?? 'grey');
 }
 
+/** Time left: "12:05" under an hour, otherwise "2h 15m"; "0:00" once passed. app.js keeps data-until elements ticking. */
+function countdown_label(int $seconds): string {
+    $s = max(0, $seconds);
+    return $s >= 3600 ? intdiv($s, 3600) . 'h ' . intdiv($s % 3600, 60) . 'm' : intdiv($s, 60) . ':' . str_pad((string)($s % 60), 2, '0', STR_PAD_LEFT);
+}
+
 /** Session status in plain words. */
 function session_badge(array $s): string {
     return $s['status'] === 'Active' ? badge('Parked', 'blue') : status_badge($s['status']);
@@ -93,7 +99,9 @@ function occupancy(array $lot, bool $large = false): string {
         . '<div><dt>Occupied</dt><dd ' . live($lot, 'occupied') . '>' . $lot['occupied'] . '</dd></div>'
         . '<div><dt>Total Capacity</dt><dd ' . live($lot, 'total') . '>' . $lot['total_spaces'] . '</dd></div></dl>'
         . '<div class="meter" role="img" aria-label="Occupancy rate"><i class="tone-' . e($lot['vacancy_tone']) . '" ' . live($lot, 'bar') . ' style="width:' . $lot['pct'] . '%"></i></div>'
-        . '<p class="meter-label"><span><b ' . live($lot, 'pct') . '>' . $lot['pct'] . '%</b> occupied</span>' . vacancy_badge($lot) . '</p>'
+        . '<p class="meter-label"><span><b ' . live($lot, 'pct') . '>' . $lot['pct'] . '%</b> ' . ($lot['reserve_cap_pct'] > 0 ? 'in use' : 'occupied') . '</span>' . vacancy_badge($lot) . '</p>'
+        // Spaces held for customers arriving within the hour are in use but not occupied yet.
+        . ($lot['reserve_cap_pct'] > 0 ? '<p class="muted small"><b ' . live($lot, 'reserved') . '>' . $lot['reserved'] . '</b> held for reservations arriving soon</p>' : '')
         . type_split($lot) . '</div>';
 }
 
@@ -288,7 +296,8 @@ function navigation(string $role): array {
     $groups = match ($role) {
         'customer' => [
             ['Overview', [$item('customer/dashboard', 'Dashboard', 'grid')]],
-            ['Discover', [$item('find', 'Find Parking', 'search'), $item('customer/favorites', 'Saved Parking', 'heart')]],
+            ['Discover', [$item('find', 'Find Parking', 'search'), $item('customer/favorites', 'Saved Parking', 'heart'), $item('customer/reservations', 'My Reservations', 'calendar', [],
+                (int)db_value("SELECT COUNT(*) FROM reservations WHERE user_id = ? AND status = 'Pending'", [$uid]))]],
             ['My activity', [$item('customer/vehicles', 'My Vehicles', 'car'), $item('customer/history', 'Parking History', 'clock'),
                 $item('customer/reviews', 'My Reviews', 'star')]],
             // After approval the account switches to owner from the account menu.
@@ -347,7 +356,7 @@ function navigation(string $role): array {
 /** Which menu entry is highlighted for pages that are not in the menu themselves. */
 function nav_parent(string $route): string {
     return ['owner/business' => 'owner/businesses', 'admin/business' => 'admin/businesses', 'admin/account' => 'admin/accounts',
-        'admin/application' => 'admin/applications'][$route] ?? $route;
+        'admin/application' => 'admin/applications', 'customer/reservation' => 'customer/reservations', 'reserve' => 'customer/reservations'][$route] ?? $route;
 }
 
 /** "Verified" mark for businesses approved by the Super Admin. */

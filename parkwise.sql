@@ -1,14 +1,15 @@
--- ParkWise database: the complete schema in one file (walk-in parking, Zamboanga City).
+-- ParkWise database: the complete schema in one file (walk-in parking and reservations, Zamboanga City).
 -- Creates the `parkwise` database with every table, the 98 barangays and the amenity list. No accounts or demo data.
 -- Accounts: customers (drivers), parking business owners (and owner applicants), guards and the Super Admin.
 -- A customer account is optional. Without one, drivers browse, save parking in their browser and review a visit
--- with its receipt number. With one, they also keep saved parking, vehicles and parking history in their account.
+-- with its receipt number. With one, they also reserve a space and keep saved parking, vehicles and parking history.
 -- Import:  C:\xampp\mysql\bin\mysql -u root < parkwise.sql
 -- To reinstall, back up and drop the old `parkwise` database first; importing does not keep existing data.
 --
 -- Occupancy is never stored. It is derived per vehicle type:
 --   occupied  = COUNT(parking_sessions WHERE status = 'Active' AND vehicle_type = <type>)
---   available = lot_rates.capacity - occupied
+--   reserved  = COUNT(reservations WHERE status = 'Pending' AND arrival_at <= NOW() + 60 minutes AND expires_at > NOW())
+--   available = lot_rates.capacity - occupied - reserved
 
 -- The file is UTF-8 (barangay names such as Santo Niño). Without this line the Windows mysql client reads it as cp850.
 SET NAMES utf8mb4;
@@ -90,6 +91,10 @@ CREATE TABLE parking_lots (
   longitude DECIMAL(10,7) DEFAULT NULL,
   -- Free minutes before any fee; applies to every vehicle type. Capacity and rates are in lot_rates.
   grace_minutes INT NOT NULL DEFAULT 0,
+  -- Reservations: minutes a reserved space waits after the arrival time (5 to 15), and the share of each vehicle
+  -- type's spaces that may be reserved at once (0 turns reservations off)
+  reservation_grace TINYINT NOT NULL DEFAULT 10,
+  reserve_cap_pct TINYINT NOT NULL DEFAULT 60,
   is_24h TINYINT(1) NOT NULL DEFAULT 1,
   opens_at TIME DEFAULT NULL,
   closes_at TIME DEFAULT NULL,
@@ -103,7 +108,8 @@ CREATE TABLE parking_lots (
   KEY idx_lots_area (area_id),
   CONSTRAINT fk_lots_owner FOREIGN KEY (owner_id) REFERENCES users(id),
   CONSTRAINT fk_lots_area FOREIGN KEY (area_id) REFERENCES areas(id),
-  CONSTRAINT chk_grace CHECK (grace_minutes >= 0)
+  CONSTRAINT chk_grace CHECK (grace_minutes >= 0),
+  CONSTRAINT chk_reservation_rules CHECK (reservation_grace BETWEEN 5 AND 15 AND reserve_cap_pct BETWEEN 0 AND 100)
 ) ENGINE=InnoDB;
 
 -- Vehicle types a business accepts, each with its own capacity and rates. Copied onto each visit at entry.
@@ -210,6 +216,50 @@ CREATE TABLE parking_sessions (
   CONSTRAINT chk_times CHECK (time_out IS NULL OR time_out >= time_in)
 ) ENGINE=InnoDB;
 
+-- Reservations. A customer books a space for an arrival time; spaces are counted, not numbered. A Pending
+-- reservation takes one space of its vehicle type from 60 minutes before arrival until expires_at (arrival time +
+-- grace period + a one-time extension). The guard confirms the arrival, which records the visit (session_id).
+-- Not confirmed by expires_at: No-show, and the space is free again. active_plate is NULL unless Pending, so the
+-- unique key allows one pending reservation per plate.
+CREATE TABLE reservations (
+  id INT AUTO_INCREMENT PRIMARY KEY,
+  code VARCHAR(12) NOT NULL,
+  user_id INT DEFAULT NULL,
+  lot_id INT NOT NULL,
+  vehicle_type ENUM('Car','Motorcycle') NOT NULL DEFAULT 'Car',
+  plate_number VARCHAR(30) NOT NULL,
+  plate_key VARCHAR(20) NOT NULL,
+  first_name VARCHAR(60) NOT NULL,
+  middle_name VARCHAR(60) DEFAULT NULL,
+  last_name VARCHAR(60) NOT NULL,
+  phone VARCHAR(40) NOT NULL,
+  arrival_at DATETIME NOT NULL,
+  -- Copied from the business at booking, so a later change never shortens a reservation already made
+  grace_minutes TINYINT NOT NULL,
+  extended_min TINYINT NOT NULL DEFAULT 0,
+  expires_at DATETIME NOT NULL,
+  status ENUM('Pending','Confirmed','Completed','Cancelled','No-show') NOT NULL DEFAULT 'Pending',
+  session_id INT DEFAULT NULL,
+  confirmed_by INT DEFAULT NULL,
+  confirmed_at DATETIME DEFAULT NULL,
+  cancelled_at DATETIME DEFAULT NULL,
+  reminded_at DATETIME DEFAULT NULL,
+  created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  active_plate VARCHAR(20) GENERATED ALWAYS AS (IF(status = 'Pending', plate_key, NULL)) STORED,
+  UNIQUE KEY uq_reservation_code (code),
+  UNIQUE KEY uq_reservation_plate (active_plate),
+  UNIQUE KEY uq_reservation_session (session_id),
+  KEY idx_res_due (status, expires_at),
+  KEY idx_res_lot (lot_id, status, arrival_at),
+  KEY idx_res_plate (plate_key, status),
+  KEY idx_res_user (user_id, status),
+  CONSTRAINT fk_res_user FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE SET NULL,
+  CONSTRAINT fk_res_lot FOREIGN KEY (lot_id) REFERENCES parking_lots(id) ON DELETE CASCADE,
+  CONSTRAINT fk_res_session FOREIGN KEY (session_id) REFERENCES parking_sessions(id) ON DELETE SET NULL,
+  CONSTRAINT fk_res_guard FOREIGN KEY (confirmed_by) REFERENCES users(id) ON DELETE SET NULL,
+  CONSTRAINT chk_res_times CHECK (expires_at > arrival_at)
+) ENGINE=InnoDB;
+
 -- A customer's vehicles. A plate joins an account with the receipt number of a paid visit, and that account's
 -- parking history starts at that visit (verified_from), so nobody can follow a car by typing its plate number.
 -- A plate is on one account at a time: a newer receipt moves it to the account that shows it.
@@ -314,8 +364,8 @@ CREATE TABLE approval_records (
 CREATE TABLE notifications (
   id INT AUTO_INCREMENT PRIMARY KEY,
   user_id INT NOT NULL,
-  -- parking: entry and exit alerts for a customer's vehicles
-  category ENUM('account','approval','business','review','parking') NOT NULL,
+  -- parking: entry and exit alerts for a customer's vehicles; reservation: booking, reminder, release
+  category ENUM('account','approval','business','review','parking','reservation') NOT NULL,
   title VARCHAR(160) NOT NULL,
   body VARCHAR(400) DEFAULT NULL,
   link VARCHAR(255) DEFAULT NULL,
@@ -339,7 +389,7 @@ CREATE TABLE activity_logs (
   action VARCHAR(160) NOT NULL,
   target VARCHAR(160) NOT NULL,
   note TEXT DEFAULT NULL,
-  category ENUM('account','approval','business','guard','parking','review') NOT NULL DEFAULT 'account',
+  category ENUM('account','approval','business','guard','parking','review','reservation') NOT NULL DEFAULT 'account',
   actor_id INT DEFAULT NULL,
   target_user_id INT DEFAULT NULL,
   lot_id INT DEFAULT NULL,

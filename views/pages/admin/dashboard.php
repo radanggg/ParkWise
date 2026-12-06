@@ -1,8 +1,8 @@
 <?= page_header('Platform Overview') ?>
 <?= stats([
   ['Visits Today', (string)$visitsToday, 'Vehicle entries on the platform', '', 'car'],
-  ['Business Owners', (string)($roles['owner'] ?? 0), 'Verified owners', '', 'building'],
-  ['Parking Guards', (string)($roles['guard'] ?? 0), 'Guard accounts', '', 'shield'],
+  ['Business Owners', (string)($roles['owner'] ?? 0), 'Verified owners · ' . ($roles['guard'] ?? 0) . ' guards', '', 'building'],
+  ['Upcoming Reservations', (string)(int)$reservations['pending'], (int)$reservations['decided'] ? round($reservations['no_shows'] / $reservations['decided'] * 100) . '% no-shows in 30 days' : 'No-show rate after the first arrivals', '', 'calendar'],
   ['Customers', (string)($roles['customer'] ?? 0), 'Optional driver accounts', '', 'user'],
   ['Approved Businesses', (string)($approval['Approved'] ?? 0), 'Visible to drivers · ' . array_sum($approval) . ' registered', '', 'check'],
   ['Pending Approvals', (string)(($approval['Pending'] ?? 0) + $pendingAppCount), $pendingAppCount . ' owners, ' . ($approval['Pending'] ?? 0) . ' businesses', '', 'file'],

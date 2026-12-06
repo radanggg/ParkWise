@@ -186,9 +186,9 @@ function api_occupancy(): void {
     }
     $out = [];
     foreach (find_lots("l.id IN ($marks) AND ($visible)", $params) as $l) {
-        $out[$l['id']] = ['total' => $l['total_spaces'], 'occupied' => $l['occupied'], 'available' => $l['available'], 'pct' => $l['pct'],
+        $out[$l['id']] = ['total' => $l['total_spaces'], 'occupied' => $l['occupied'], 'reserved' => $l['reserved'], 'available' => $l['available'], 'pct' => $l['pct'],
             'state' => $l['state'], 'stateTone' => $l['state_tone'], 'vacancy' => $l['vacancy'], 'vacancyTone' => $l['vacancy_tone'],
-            'types' => (object)array_map(static fn(array $r) => ['total' => $r['capacity'], 'occupied' => $r['occupied'], 'available' => $r['available'],
+            'types' => (object)array_map(static fn(array $r) => ['total' => $r['capacity'], 'occupied' => $r['occupied'], 'reserved' => $r['reserved'], 'available' => $r['available'],
                 'pct' => $r['pct'], 'vacancy' => $r['vacancy'], 'vacancyTone' => $r['vacancy_tone']], $l['rates'])];
     }
     json_response(['lots' => (object)$out]);

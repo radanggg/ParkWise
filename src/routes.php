@@ -47,6 +47,12 @@ return [
     'customer/history' => ['GET', 'customer', 'customer_history'],
     'customer/reviews' => ['GET', 'customer', 'customer_reviews'],
     'customer/review' => ['POST', 'customer', 'customer_review_save'],
+    'reserve' => ['GET', 'customer', 'page_reserve'],
+    'reserve/submit' => ['POST', 'customer', 'do_reserve'],
+    'customer/reservations' => ['GET', 'customer', 'customer_reservations'],
+    'customer/reservation' => ['GET', 'customer', 'customer_reservation'],
+    'customer/reservation/cancel' => ['POST', 'customer', 'customer_reservation_cancel'],
+    'customer/reservation/extend' => ['POST', 'customer', 'customer_reservation_extend'],
 
     // Applicants (Register Your Business) and customers (Become an Owner). The handler checks the role.
     'apply' => ['GET', 'auth', 'page_apply'],
@@ -70,6 +76,7 @@ return [
     'guard/entry' => ['POST', 'guard', 'guard_entry'],
     'guard/exit' => ['POST', 'guard', 'guard_exit'],
     'guard/payment' => ['POST', 'guard', 'guard_payment'],
+    'guard/reservation/confirm' => ['POST', 'guard', 'guard_reservation_confirm'],
     'guard/records' => ['GET', 'guard', 'guard_records'],
 
     'admin/dashboard' => ['GET', 'superadmin', 'admin_dashboard'],

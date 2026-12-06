@@ -24,7 +24,7 @@ function owner_businesses(): void {
         'mapData' => array_map(static fn($l) => lot_map_data($l, 'owner/business'), $filtered)]);
 }
 
-const OWNER_TABS = ['overview' => 'Overview', 'transactions' => 'Transactions', 'reports' => 'Reports',
+const OWNER_TABS = ['overview' => 'Overview', 'transactions' => 'Transactions', 'reservations' => 'Reservations', 'reports' => 'Reports',
     'guards' => 'Guards', 'reviews' => 'Reviews', 'settings' => 'Settings'];
 /** Former tabs, now part of Reports. Old links keep working. */
 const OWNER_TAB_ALIASES = ['history' => 'reports', 'revenue' => 'reports'];
@@ -57,6 +57,24 @@ function owner_business(): void {
             [$from, $params, $order] = session_filters($lot['id']);
             $data['list'] = paginate('SELECT s.*', $from, $params, $order);
             break;
+        case 'reservations':
+            // Arrivals from a week ago to tomorrow by default: bookings reach 24 hours ahead.
+            $to = valid_date(query('to')) ?? date('Y-m-d', strtotime('+1 day'));
+            $from = valid_date(query('from')) ?? date('Y-m-d', strtotime('-6 days'));
+            if ($from > $to) {
+                [$from, $to] = [$to, $from];
+            }
+            $from = max($from, date('Y-m-d', strtotime("$to -366 days")));
+            $status = isset(RESERVATION_TONES[query('status')]) ? query('status') : '';
+            $where = 'FROM reservations v LEFT JOIN users g ON g.id = v.confirmed_by WHERE v.lot_id = ? AND v.arrival_at >= ? AND v.arrival_at < ? + INTERVAL 1 DAY';
+            $params = [$lot['id'], $from, $to];
+            if ($status !== '') {
+                $where .= ' AND v.status = ?';
+                $params[] = $status;
+            }
+            $data += ['from' => $from, 'to' => $to, 'status' => $status, 'stats' => reservation_stats($lot['id'], $from, $to),
+                'list' => paginate('SELECT v.*, g.full_name AS guard_name', $where, $params, 'v.arrival_at DESC, v.id DESC')];
+            break;
         case 'reports':
             [$from, $to] = date_range(14);
             $data += ['from' => $from, 'to' => $to, 'days' => daily_activity($lot['id'], $from, $to),
@@ -65,7 +83,7 @@ function owner_business(): void {
                 'peak' => db_one("SELECT HOUR(time_in) h, COUNT(*) n FROM parking_sessions WHERE lot_id = ? AND status <> 'Voided' AND time_in >= ? AND time_in < ? + INTERVAL 1 DAY GROUP BY h ORDER BY n DESC, h LIMIT 1", [$lot['id'], $from, $to]),
                 'months' => db_all("SELECT DATE_FORMAT(time_out, '%Y-%m') m, COUNT(*) n, SUM(total_amount) fees, SUM(IF(is_paid, total_amount, 0)) paid FROM parking_sessions
                     WHERE lot_id = ? AND status = 'Completed' AND time_out >= DATE_FORMAT(CURDATE(), '%Y-%m-01') - INTERVAL 11 MONTH GROUP BY m ORDER BY m DESC", [$lot['id']]),
-                'logs' => paginate('SELECT *', "FROM activity_logs WHERE lot_id = ? AND category IN ('parking','guard','business') AND created_at >= ? AND created_at < ? + INTERVAL 1 DAY",
+                'logs' => paginate('SELECT *', "FROM activity_logs WHERE lot_id = ? AND category IN ('parking','reservation','guard','business') AND created_at >= ? AND created_at < ? + INTERVAL 1 DAY",
                     [$lot['id'], $from, $to], 'id DESC', 25)];
             break;
         case 'guards':
@@ -169,9 +187,12 @@ function owner_photo_action(): void {
 function owner_business_toggle(): void {
     $lot = posted_lot();
     $closed = input('closed') === '1' ? 1 : 0;
-    db_run('UPDATE parking_lots SET is_closed = ? WHERE id = ?', [$closed, $lot['id']]);
-    log_activity('business', $closed ? 'Business temporarily closed' : 'Business reopened', $lot['name'], '', ['lot_id' => $lot['id']]);
-    flash($closed ? 'Business closed to new entries.' : 'Business reopened.');
+    $cancelled = db_transaction(function () use ($lot, $closed): int {
+        db_run('UPDATE parking_lots SET is_closed = ? WHERE id = ?', [$closed, $lot['id']]);
+        log_activity('business', $closed ? 'Business temporarily closed' : 'Business reopened', $lot['name'], '', ['lot_id' => $lot['id']]);
+        return $closed ? cancel_lot_reservations($lot['id'], CLOSED_RESERVATION_NOTE) : 0;
+    });
+    flash($closed ? 'Business closed to new entries.' . ($cancelled ? " $cancelled upcoming reservation" . ($cancelled === 1 ? ' was cancelled and the customer' : 's were cancelled and the customers') . ' notified.' : '') : 'Business reopened.');
     redirect('owner/business', ['id' => $lot['id']]);
 }
 

@@ -90,19 +90,32 @@ function record_entry(int $lotId, array $guard, string $plateInput, string $type
             if (db_value("SELECT id FROM parking_sessions WHERE lot_id = ? AND plate_key = ? AND status = 'Active'", [$lotId, $key])) {
                 throw new UserError("$plate is already parked here. Record its exit first.");
             }
+            // A reserved vehicle: its reservation is confirmed with this entry and it may use its own held space,
+            // never one held for another customer. Arriving before its hold starts, it needs a free space like a walk-in.
+            $reservation = db_one("SELECT * FROM reservations WHERE lot_id = ? AND plate_key = ? AND status = 'Pending' AND expires_at > NOW() FOR UPDATE", [$lotId, $key]);
+            if ($reservation) {
+                $type = $reservation['vehicle_type'];
+            }
             $plural = strtolower(VEHICLE_PLURALS[$type]);
             $rate = db_one('SELECT * FROM lot_rates WHERE lot_id = ? AND vehicle_type = ?', [$lotId, $type])
                 ?? throw new UserError("This parking business does not accept $plural.");
             $rate['grace_minutes'] = $lot['grace_minutes'];
-            if (active_count($lotId, $type) >= (int)$rate['capacity']) {
-                throw new UserError("No " . strtolower($type) . " spaces left. The facility is full for $plural.");
+            $parked = active_count($lotId, $type);
+            $held = reserved_count($lotId, $type, (int)($reservation['id'] ?? 0));
+            if ($parked + $held >= (int)$rate['capacity']) {
+                throw new UserError($parked >= (int)$rate['capacity'] ? "No " . strtolower($type) . " spaces left. The facility is full for $plural."
+                    : "No " . strtolower($type) . " spaces left for walk-ins: " . vehicle_count($held, $type) . ' reserved for arriving customers.');
             }
             $cols = implode(', ', RATE_FIELDS);
             db_run("INSERT INTO parking_sessions (lot_id, plate_number, vehicle_type, plate_key, time_in, recorded_by, guard_in_id, $cols)
                     VALUES (?, ?, ?, ?, NOW(), ?, ?, ?, ?, ?, ?, ?)",
                 [$lotId, $plate, $type, $key, $guard['full_name'], $guard['id'], ...array_map(static fn($f) => $rate[$f], RATE_FIELDS)]);
             $id = (int)db()->lastInsertId();
-            log_activity('parking', 'Vehicle entry', "$plate · {$lot['name']}", $type, ['lot_id' => $lotId], $guard);
+            if ($reservation) {
+                db_run("UPDATE reservations SET status = 'Confirmed', session_id = ?, confirmed_by = ?, confirmed_at = NOW() WHERE id = ?", [$id, $guard['id'], $reservation['id']]);
+                log_activity('reservation', 'Reservation confirmed', "$plate · {$lot['name']}", $reservation['code'], ['lot_id' => $lotId], $guard);
+            }
+            log_activity('parking', 'Vehicle entry', "$plate · {$lot['name']}", $type . ($reservation ? " · reservation {$reservation['code']}" : ''), ['lot_id' => $lotId], $guard);
             notify_vehicle_owner($key, (string)db_value('SELECT time_in FROM parking_sessions WHERE id = ?', [$id]),
                 'Vehicle entry recorded', "$plate entered {$lot['name']}.");
             if (active_count($lotId, $type) >= (int)$rate['capacity']) {
@@ -138,6 +151,7 @@ function record_exit(int $sessionId, int $lotId, array $guard, bool $paid): arra
         if ($paid) {
             mark_paid($sessionId);
         }
+        db_run("UPDATE reservations SET status = 'Completed' WHERE session_id = ? AND status = 'Confirmed'", [$sessionId]);
         log_activity('parking', 'Vehicle exit', "{$s['plate_number']} · {$lot['name']}", money($fee['amount']), ['lot_id' => $lotId], $guard);
         notify_vehicle_owner($s['plate_key'], $s['time_in'], 'Vehicle exit recorded',
             "{$s['plate_number']} left {$lot['name']}. Fee " . money($fee['amount']) . ($paid ? ', paid.' : ', payment pending.'));
@@ -192,12 +206,15 @@ function void_session(int $sessionId, int $lotId, array $owner, string $reason):
             throw new UserError('Only vehicles that are currently parked can be voided.');
         }
         db_run("UPDATE parking_sessions SET status = 'Voided', void_reason = ? WHERE id = ?", [$reason, $sessionId]);
+        // A voided entry cannot count as the customer's arrival.
+        db_run("UPDATE reservations SET status = 'Cancelled', cancelled_at = NOW() WHERE session_id = ? AND status = 'Confirmed'", [$sessionId]);
         log_activity('parking', 'Entry voided', "{$s['plate_number']} · {$lot['name']}", $reason, ['lot_id' => $lotId], $owner);
     });
 }
 
 function find_session(int $id): ?array {
-    return db_one('SELECT s.*, l.name AS lot_name, l.address AS lot_address FROM parking_sessions s JOIN parking_lots l ON l.id = s.lot_id WHERE s.id = ?', [$id]);
+    return db_one('SELECT s.*, l.name AS lot_name, l.address AS lot_address, (SELECT v.code FROM reservations v WHERE v.session_id = s.id) AS reservation_code
+        FROM parking_sessions s JOIN parking_lots l ON l.id = s.lot_id WHERE s.id = ?', [$id]);
 }
 
 /** Filters shared by the owner and guard record tables. @return array{0:string,1:array,2:string} from/where, params, order */

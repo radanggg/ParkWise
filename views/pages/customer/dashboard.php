@@ -14,6 +14,7 @@
   <p class="welcome-note" data-locate-note hidden role="status"></p>
 </section>
 <?php foreach ($parkedNow as $s): ?><div class="alert alert-blue"><span><?= icon('car', 16) ?> <b><?= e($s['plate_number']) ?></b> is parked at <b><?= e($s['lot_name']) ?></b> since <?= e(when($s['time_in'], 'g:i A')) ?> (<span data-since="<?= strtotime($s['time_in']) ?>"><?= e(duration_label($s['time_in'])) ?></span>).</span></div><?php endforeach; ?>
+<?php foreach ($upcoming as $r): $arrival = strtotime($r['arrival_at']); ?><div class="alert alert-blue"><span><?= icon('calendar', 16) ?> Reservation <b><?= e($r['code']) ?></b> at <b><?= e($r['lot_name']) ?></b> for <span class="plate"><?= e($r['plate_number']) ?></span>, <?= e(when($r['arrival_at'], 'M j, g:i A')) ?> · <span class="countdown"><?= $arrival > time() ? 'arrive in' : 'held for' ?> <b data-until="<?= $arrival > time() ? $arrival : strtotime($r['expires_at']) ?>"><?= e(countdown_label(($arrival > time() ? $arrival : strtotime($r['expires_at'])) - time())) ?></b></span></span><a href="<?= e(url('customer/reservation', ['id' => $r['id']])) ?>">View</a></div><?php endforeach; ?>
 <?= stats([
   ['Parking Visits', (string)$visits, 'From your vehicles', '', 'clock'],
   ['Vehicles', (string)count($vehicles), $vehicles ? 'Default: ' . $vehicles[0]['plate_number'] : 'Add one with a receipt', '', 'car'],

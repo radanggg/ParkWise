@@ -5,6 +5,8 @@ $has = static fn(string $code) => in_array($code, $lot['amenities'], true);
 $phone = $lot['contact_phone'] ? '<a href="tel:' . e(preg_replace('/[^+\d]/', '', $lot['contact_phone'])) . '">' . e($lot['contact_phone']) . '</a>' : '<span class="muted">Not provided</span>';
 $security = array_values(array_filter([$has('security') ? 'Security guard' : null, $has('cctv') ? 'CCTV' : null]));
 $reportOpen = form_error('topic') || form_error('details');
+$reservable = reservable_types($lot);
+$canReserve = $reservable && !$isOwnLot && (!current_user() || is_customer());
 ?>
 <a class="crumb" href="<?= e(url('find')) ?>"><?= icon('back', 16) ?>Find Parking</a>
 
@@ -20,7 +22,8 @@ $reportOpen = form_error('topic') || form_error('details');
     </ul>
   </div>
   <div class="actions">
-    <a class="btn btn-primary" target="_blank" rel="noopener" href="<?= e(directions_url($lot)) ?>"><?= icon('nav') ?>Get Directions</a>
+    <?php if ($canReserve): ?><a class="btn btn-primary" href="<?= e(url('reserve', ['lot' => $lot['id']])) ?>"><?= icon('calendar') ?>Reserve a Space</a><?php endif; ?>
+    <a class="btn <?= $canReserve ? '' : 'btn-primary' ?>" target="_blank" rel="noopener" href="<?= e(directions_url($lot)) ?>"><?= icon('nav') ?>Get Directions</a>
     <button type="button" class="btn save-btn" data-save="<?= $lot['id'] ?>" aria-pressed="false" title="Save"><?= icon('heart') ?><span data-save-label>Save</span></button>
   </div>
 </header>
@@ -159,7 +162,9 @@ $reportOpen = form_error('topic') || form_error('details');
     <section class="panel aside-card">
       <div class="panel-body">
         <div class="aside-price"><small>Rates</small><?= vehicle_prices($lot) ?></div>
-        <a class="btn btn-primary btn-block" target="_blank" rel="noopener" href="<?= e(directions_url($lot)) ?>"><?= icon('nav') ?>Get Directions</a>
+        <?php if ($canReserve): ?><a class="btn btn-primary btn-block" href="<?= e(url('reserve', ['lot' => $lot['id']])) ?>"><?= icon('calendar') ?>Reserve a Space</a>
+        <p class="muted small">Held from <?= RESERVATION_LEAD_MINUTES ?> minutes before you arrive until <?= $lot['reservation_grace'] ?> minutes after. No prepayment.<?= current_user() ? '' : ' Needs a free account.' ?></p><?php endif; ?>
+        <a class="btn btn-block <?= $canReserve ? '' : 'btn-primary' ?>" target="_blank" rel="noopener" href="<?= e(directions_url($lot)) ?>"><?= icon('nav') ?>Get Directions</a>
         <?php if ($lot['contact_phone']): ?><a class="btn btn-block" href="tel:<?= e(preg_replace('/[^+\d]/', '', $lot['contact_phone'])) ?>"><?= icon('phone') ?>Call <?= e($lot['contact_phone']) ?></a><?php endif; ?>
       </div>
       <div class="panel-foot aside-report">

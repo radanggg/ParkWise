@@ -1,4 +1,4 @@
-<?php $icons = ['account' => 'user', 'approval' => 'file', 'business' => 'building', 'review' => 'star', 'parking' => 'car']; ?>
+<?php $icons = ['account' => 'user', 'approval' => 'file', 'business' => 'building', 'review' => 'star', 'parking' => 'car', 'reservation' => 'calendar']; ?>
 <ul class="rows notif-list">
 <?php foreach ($items as $n): ?>
   <li class="<?= $n['is_read'] ? '' : 'is-unread' ?>"><span class="tile-icon tile-icon-sm"><?= icon($icons[$n['category']] ?? 'bell', 17) ?></span>

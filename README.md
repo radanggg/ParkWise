@@ -25,6 +25,9 @@ Walk-in parking discovery and management for Zamboanga City. PHP 8.1+, MySQL/Mar
 5. Open http://localhost/parkwise/
 6. Maps: put a MapTiler key in `config/config.local.php` as `'maptiler_key' => '...'` (free at maptiler.com).
    Without a key, pages show a short notice instead of the map.
+7. Optional: schedule `bin/release-reservations.php` every minute (Windows Task Scheduler:
+   `C:\xampp\php\php.exe C:\xampp\htdocs\parkwise\bin\release-reservations.php`). Every page request already
+   releases no-shows and sends arrival reminders; the task does it on time when nobody is using the site.
 
 ## Structure
 
@@ -33,14 +36,15 @@ Walk-in parking discovery and management for Zamboanga City. PHP 8.1+, MySQL/Mar
 | `public/` | The only web-served folder: front controller, assets, uploaded photos |
 | `src/routes.php` | Every page and action with its method and required role |
 | `src/core/` | Sessions, CSRF, login, uploads, UI components |
-| `src/domain/` | Businesses, vehicle sessions, pricing, guards, reviews, customer accounts |
+| `src/domain/` | Businesses, vehicle sessions, pricing, guards, reviews, customer accounts, reservations |
 | `src/controllers/` | One file per role |
 | `views/` | Layouts, partials, pages |
 | `storage/documents/` | Owner documents, outside the web root |
 
 ## Rules worth knowing
 
-- Occupancy is never stored: occupied = active sessions, available = capacity - occupied.
+- Occupancy is never stored: occupied = active sessions, reserved = reservations holding a space right now,
+  available = capacity - occupied - reserved.
 - Each business accepts cars, motorcycles or both (`lot_rates`), each type with its own capacity and rates.
   A full car area never takes motorcycle spaces, and the reverse.
 - Entries and exits lock the business row, so simultaneous guards cannot exceed a vehicle type's capacity.
@@ -62,6 +66,26 @@ Walk-in parking discovery and management for Zamboanga City. PHP 8.1+, MySQL/Mar
 - Amenities come from a fixed list (`amenities`), so Find Parking can filter on them.
 - "Report incorrect info" on a business page creates a `lot_reports` row and notifies the Super Admin.
 - Reviews have a required overall rating and optional scores for Rates, Security, Space and Flood Safety.
+
+### Reservations
+
+- A reservation holds a count, not a numbered space: one space of its vehicle type, from 60 minutes before the
+  arrival time until the grace period ends (`expires_at`). While it holds, walk-ins get one space fewer.
+- Customers book from a business page, 15 minutes to 24 hours ahead, at a time the business is open. Booking needs a
+  customer account; guests see Reserve a Space and are sent to sign in. Owners cannot book at their own business.
+- Owners set two values per business: the reservable share (0-100% of each vehicle type's capacity that may be held
+  at the same time; 0 turns reservations off) and the grace period (5-15 minutes after the arrival time).
+- One upcoming reservation per plate (enforced by a unique key), at most 2 per account. Codes look like `PW-7K3Q9`.
+- At the gate the guard finds the reservation by code or plate (Reservations tab) and confirms the arrival, or simply
+  records the reserved plate as an entry. Either way the entry is linked and the reservation is Confirmed; the exit
+  makes it Completed. A reserved car may use its own held space, never one held for another customer.
+- Customers can cancel before the arrival time and extend once by 10 minutes before the hold ends. A reminder goes
+  out 10 minutes before arrival. A reservation not confirmed by `expires_at` stops holding at once and becomes a
+  No-show. 3 no-shows in 30 days, by plate or by account, pause reservations for 7 days.
+- Closing a business, an admin suspending it, or suspending the owner's or the customer's account cancels the
+  upcoming reservations it affects and notifies the customers. No payment is taken when booking.
+- Reservation logs contain plate numbers, so like vehicle logs they are shown to the business owner, not in the
+  Super Admin's activity log.
 
 ## Tests
 

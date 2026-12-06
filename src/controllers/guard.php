@@ -23,8 +23,17 @@ function guard_context(int $requestedLot): array {
 
 function guard_dashboard(): void {
     [$lots, $lot] = guard_context(query_int('lot'));
-    $data = ['title' => 'Guard Terminal', 'lots' => $lots, 'lot' => $lot, 'mode' => query('mode') === 'exit' ? 'exit' : 'entry'];
+    $mode = in_array(query('mode'), ['exit', 'reservations'], true) ? query('mode') : 'entry';
+    $data = ['title' => 'Guard Terminal', 'lots' => $lots, 'lot' => $lot, 'mode' => $mode];
     if ($lot) {
+        $upcoming = lot_upcoming_reservations($lot['id']);
+        // Arriving within the hold window, or already in their grace period.
+        $data['dueCount'] = count(array_filter($upcoming, static fn($r) => strtotime($r['arrival_at']) <= time() + RESERVATION_LEAD_MINUTES * 60));
+        if ($mode === 'reservations') {
+            $data['q'] = query('q');
+            $data['reservations'] = $data['q'] !== '' ? lot_upcoming_reservations($lot['id'], $data['q']) : $upcoming;
+            $data['dayStats'] = reservation_stats($lot['id'], date('Y-m-d'), date('Y-m-d'));
+        }
         $result = $_SESSION['guard_result'] ?? null;
         unset($_SESSION['guard_result']);
         $session = $result ? find_session((int)$result['id']) : null;
@@ -54,6 +63,20 @@ function guard_entry(): void {
         redirect('guard/dashboard', ['lot' => $lotId]);
     } catch (UserError $ex) {
         back_with_errors(['plate' => $ex->getMessage()], 'guard/dashboard', ['lot' => $lotId]);
+    }
+}
+
+/** The guard confirms a reserved vehicle at the gate; this records its entry. */
+function guard_reservation_confirm(): void {
+    $lotId = (int)input('lot_id');
+    guard_context($lotId);
+    try {
+        $s = confirm_reservation((int)input('reservation_id'), $lotId, current_user());
+        $_SESSION['guard_result'] = ['type' => 'entry', 'id' => $s['id']];
+        redirect('guard/dashboard', ['lot' => $lotId]);
+    } catch (UserError $ex) {
+        flash($ex->getMessage(), 'error');
+        redirect('guard/dashboard', ['lot' => $lotId, 'mode' => 'reservations']);
     }
 }
 

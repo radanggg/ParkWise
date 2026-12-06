@@ -679,3 +679,14 @@ td small.vehicle-tag { display: flex; margin-top: 3px; color: var(--muted); font
 .review-cta { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 10px; } .review-cta .icon { color: #e3a008; vertical-align: -3px; }
 .auth-aside-note { margin-top: 18px; color: #d8e8f8; font-size: .88rem; } .auth-aside-note a { color: #fff; font-weight: 700; text-decoration: underline; }
 .footer-links { display: inline-flex; flex-wrap: wrap; gap: 8px 20px; }
+
+/* ---- Reservations ---- */
+.mode-tabs { grid-template-columns: repeat(3, minmax(0, 1fr)); } .mode-tabs .nav-badge { margin-left: 0; }
+@media (max-width: 560px) { .mode-tabs a { flex-direction: column; gap: 4px; min-height: 76px; font-size: .88rem; text-align: center; } }
+.countdown { font-variant-numeric: tabular-nums; } .countdown b { color: var(--ink); } .countdown.is-urgent b { color: var(--amber); } .countdown.is-over b { color: var(--red); }
+.reservation-pass { display: grid; gap: 14px; justify-items: center; padding: 26px 20px; border: 2px dashed var(--blue-line); border-radius: var(--radius-lg); background: #fbfdff; text-align: center; }
+.reservation-code { font: 800 clamp(2rem, 7vw, 3rem)/1.1 var(--display); letter-spacing: .14em; color: var(--ink); }
+.reservation-pass .countdown { font-size: 1rem; } .reservation-pass .plate { font-size: 1.1rem; }
+.reserve-summary { display: flex; gap: 14px; align-items: center; } .reserve-summary img { width: 64px; height: 64px; flex: none; border-radius: 12px; object-fit: cover; }
+.rule-list { display: grid; gap: 8px; margin: 0; padding: 0; list-style: none; } .rule-list li { display: flex; gap: 8px; align-items: flex-start; color: var(--text); } .rule-list .icon { flex: none; margin-top: 2px; color: var(--blue); }
+.reservation-actions form.inline { display: block; } .reservation-pass small { font-size: .85rem; }

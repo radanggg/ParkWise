@@ -211,6 +211,117 @@ for ($i = 0; $i < REVIEW_MAX_FAILED; $i++) {
 refuses('after 10 wrong receipts, adding a vehicle is blocked for 15 minutes', fn() => add_customer_vehicle($c2, 'NEW 777', $third['receipt_no']));
 db_run("DELETE FROM login_attempts WHERE email LIKE '#%'");
 
+echo "-- Reservations (counts, not slots: a held space is one fewer for walk-ins)\n";
+// Tetuan: 10% reservable, so 3 of 32 car spaces; 10-minute grace.
+db_run('UPDATE parking_lots SET reserve_cap_pct = 10, reservation_grace = 10 WHERE id = ?', [$river]);
+$c4 = $newCustomer('Ana Lim', 'ana@parkwise.test');
+$c5 = $newCustomer('Ben Go', 'ben@parkwise.test');
+$at = static fn(int $minutes): string => date('Y-m-d\TH:i', time() + $minutes * 60);
+$form = static fn(string $plate, int $minutes, string $type = 'Car'): array
+    => ['vehicle_type' => $type, 'plate' => $plate, 'first_name' => 'Lee', 'last_name' => 'Tan', 'phone' => '0917 123 4567', 'arrival' => $at($minutes)];
+$book = static fn(array $u, string $plate, int $minutes, string $type = 'Car'): array => book_reservation($u, $river, $form($plate, $minutes, $type));
+$status = static fn(array $r): string => (string)db_value('SELECT status FROM reservations WHERE id = ?', [$r['id']]);
+$before = find_lot($river);
+$r1 = $book($c2, ' res-001 ', 30);
+check('code is PW- and 5 characters without 0, O, 1 or I', (bool)preg_match('/^PW-[A-HJ-NP-Z2-9]{5}$/', $r1['code']));
+check('held until arrival + grace; plate normalised', $r1['status'] === 'Pending' && strtotime($r1['expires_at']) - strtotime($r1['arrival_at']) === 600 && $r1['plate_number'] === 'RES-001' && $r1['plate_key'] === 'RES001');
+$after = find_lot($river);
+check('arriving within the hour: one car space held, motorcycles untouched', $after['rates']['Car']['reserved'] === 1 && $after['rates']['Car']['available'] === $before['rates']['Car']['available'] - 1
+    && $after['rates']['Motorcycle']['available'] === $before['rates']['Motorcycle']['available']);
+$far = $book($c3, 'RES 002', 100);
+check('arriving later: no space held yet', find_lot($river)['rates']['Car']['reserved'] === 1);
+refuses('one upcoming reservation per plate, in any formatting', fn() => $book($c3, 'RES001', 120));
+try { db_run("INSERT INTO reservations (code, lot_id, vehicle_type, plate_number, plate_key, first_name, last_name, phone, arrival_at, grace_minutes, expires_at)
+    VALUES ('PW-TEST1', ?, 'Car', 'x', 'RES001', 'a', 'b', '1', NOW(), 10, NOW() + INTERVAL 10 MINUTE)", [$river]); check('database keeps one pending reservation per plate', false); } catch (PDOException) { check('database keeps one pending reservation per plate', true); }
+refuses('arrival less than 15 minutes ahead', fn() => $book($c4, 'RES 003', 5));
+refuses('arrival more than 24 hours ahead', fn() => $book($c4, 'RES 003', 25 * 60));
+refuses('invalid contact number', fn() => book_reservation($c4, $river, ['phone' => 'call me'] + $form('RES 003', 60)));
+refuses('vehicle type the business does not take', fn() => book_reservation($c4, $north, $form('RES 003', 60, 'Motorcycle')));
+refuses('owner cannot reserve at their own business', fn() => book_reservation($owner2, $river, $form('RES 003', 60)));
+refuses('closed business', function () use ($book, $c4, $river) { db_run('UPDATE parking_lots SET is_closed = 1 WHERE id = ?', [$river]); try { $book($c4, 'RES 003', 60); } finally { db_run('UPDATE parking_lots SET is_closed = 0 WHERE id = ?', [$river]); } });
+// Canelar opens 07:00-21:00: the next 23:00 is always within 24 hours.
+$late = strtotime('today 23:00') < time() + 1800 ? strtotime('tomorrow 23:00') : strtotime('today 23:00');
+db_run("UPDATE parking_lots SET approval_status = 'Approved' WHERE id = ?", [$harbor]);
+try { book_reservation($c4, $harbor, ['arrival' => date('Y-m-d\TH:i', $late)] + $form('RES 003', 60)); check('business closed at the arrival time', false); }
+catch (UserError $ex) { check('business closed at the arrival time: ' . $ex->getMessage(), str_contains($ex->getMessage(), 'closed at that time')); }
+db_run("UPDATE parking_lots SET approval_status = 'Pending' WHERE id = ?", [$harbor]);
+$r3 = $book($c3, 'RES 003', 50);
+refuses('at most 2 upcoming reservations per account', fn() => $book($c3, 'RES 004', 120));
+refuses('reservable share is a cap: 3 of 32 car spaces around that time', fn() => $book($c4, 'RES 004', 40));
+$r7 = $book($c4, 'RES 007', 600);
+check('the cap counts overlapping holds only: a later time is still free', $r7['status'] === 'Pending');
+check('guard sees upcoming reservations; search by code or plate', count(lot_upcoming_reservations($river)) === 4
+    && array_column(lot_upcoming_reservations($river, strtolower($r3['code'])), 'id') === [$r3['id']] && array_column(lot_upcoming_reservations($river, 'res-003'), 'id') === [$r3['id']]);
+
+// Walk-ins: only spaces nobody holds. Two are held now (RES 001 in 30 min, RES 003 in 50 min).
+$parked = active_count($river, 'Car');
+db_run("UPDATE lot_rates SET capacity = ? WHERE lot_id = ? AND vehicle_type = 'Car'", [$parked + 3, $river]);
+record_entry($river, $guard, 'WALK 1');
+try { record_entry($river, $guard, 'WALK 2'); check('walk-in refused when the free spaces are held', false); } catch (UserError $ex) { check('walk-in refused when the free spaces are held: ' . $ex->getMessage(), str_contains($ex->getMessage(), 'walk-ins')); }
+refuses('a reserved car arriving before its hold cannot take a space held for someone else', fn() => record_entry($river, $guard, 'RES 002'));
+check('... and its reservation stays upcoming', $status($far) === 'Pending');
+$s1 = record_entry($river, $guard, 'RES 001', 'Motorcycle');
+$r1 = find_reservation((int)$r1['id']);
+check('typing the reserved plate confirms the reservation, with its vehicle type', $r1['status'] === 'Confirmed' && (int)$r1['session_id'] === (int)$s1['id'] && $s1['vehicle_type'] === 'Car'
+    && (int)$r1['confirmed_by'] === (int)$guard['id'] && find_session((int)$s1['id'])['reservation_code'] === $r1['code']);
+$s3 = confirm_reservation((int)$r3['id'], $river, $guard);
+check('guard confirms from the list: the last space was its own', $status($r3) === 'Confirmed' && active_count($river, 'Car') === $parked + 3);
+refuses('confirming twice', fn() => confirm_reservation((int)$r3['id'], $river, $guard));
+refuses('confirming at another business', fn() => confirm_reservation((int)$far['id'], $north, $guard));
+record_exit((int)$s1['id'], $river, $guard, true);
+check('exit completes the reservation', $status($r1) === 'Completed');
+void_session((int)$s3['id'], $river, $owner2, 'Typed at the wrong gate');
+check('voiding the entry cancels its reservation', $status($r3) === 'Cancelled');
+db_run("UPDATE lot_rates SET capacity = 32 WHERE lot_id = ? AND vehicle_type = 'Car'", [$river]);
+
+refuses('another customer cannot cancel it', fn() => cancel_reservation($c3, (int)$r7['id']));
+cancel_reservation($c4, (int)$r7['id']);
+check('customer cancels before arrival', $status($r7) === 'Cancelled');
+$r8 = $book($c4, 'RES 008', 120);
+db_run('UPDATE reservations SET arrival_at = NOW() - INTERVAL 2 MINUTE, expires_at = NOW() + INTERVAL 8 MINUTE WHERE id = ?', [$r8['id']]);
+refuses('no cancelling after the arrival time', fn() => cancel_reservation($c4, (int)$r8['id']));
+$x = extend_reservation($c4, (int)$r8['id']);
+check('extend once by 10 minutes', (int)$x['extended_min'] === 10 && strtotime($x['expires_at']) - strtotime($x['arrival_at']) === 1200);
+refuses('extend a second time', fn() => extend_reservation($c4, (int)$r8['id']));
+db_run('UPDATE reservations SET reminded_at = NULL WHERE id = ?', [$r8['id']]);
+release_due_reservations(); release_due_reservations();
+check('one arrival reminder', (int)db_value("SELECT COUNT(*) FROM notifications WHERE user_id = ? AND title LIKE 'Arriving soon%'", [$c4['id']]) === 1);
+db_run('UPDATE reservations SET expires_at = NOW() - INTERVAL 1 SECOND WHERE id = ?', [$r8['id']]);
+check('an expired hold frees its space at once, before any release runs', reserved_count($river, 'Car') === 0);
+check('release marks it a no-show and tells the customer', release_due_reservations() === 1 && $status($r8) === 'No-show'
+    && (int)db_value("SELECT COUNT(*) FROM notifications WHERE user_id = ? AND title = ?", [$c4['id'], "Reservation {$r8['code']} released"]) === 1);
+check('a second release finds nothing', release_due_reservations() === 0);
+refuses('a no-show cannot be confirmed', fn() => confirm_reservation((int)$r8['id'], $river, $guard));
+db_run("INSERT INTO reservations (code, user_id, lot_id, vehicle_type, plate_number, plate_key, first_name, last_name, phone, arrival_at, grace_minutes, expires_at, status)
+    VALUES ('PW-TEST2', ?, ?, 'Car', 'RES 008', 'RES008', 'a', 'b', '1', NOW() - INTERVAL 3 DAY, 10, NOW() - INTERVAL 3 DAY + INTERVAL 10 MINUTE, 'No-show'),
+           ('PW-TEST3', ?, ?, 'Car', 'RES 008', 'RES008', 'a', 'b', '1', NOW() - INTERVAL 9 DAY, 10, NOW() - INTERVAL 9 DAY + INTERVAL 10 MINUTE, 'No-show')", [$c4['id'], $river, $c4['id'], $river]);
+check('3 no-shows in 30 days pause reservations for 7 days', reservation_blocked_until('', (int)$c4['id']) !== null);
+refuses('paused account cannot reserve', fn() => $book($c4, 'RES 009', 120));
+refuses('paused plate cannot reserve from another account', fn() => $book($c5, 'RES 008', 120));
+db_run("UPDATE reservations SET arrival_at = NOW() - INTERVAL 31 DAY, expires_at = NOW() - INTERVAL 31 DAY + INTERVAL 10 MINUTE WHERE code = 'PW-TEST3'");
+check('no-shows older than 30 days do not count', reservation_blocked_until('RES008', (int)$c4['id']) === null);
+
+$m = $book($c5, 'MC 777', 120, 'Motorcycle');
+$data = lot_form_data(find_lot($river)); unset($data['rates']['Motorcycle']);
+db_run("UPDATE parking_sessions SET status = 'Voided', void_reason = 'test' WHERE lot_id = ? AND vehicle_type = 'Motorcycle' AND status = 'Active'", [$river]);
+refuses('cannot remove a vehicle type with upcoming reservations', fn() => update_lot($river, $data));
+$data = lot_form_data(find_lot($river)); $data['is_closed'] = 1;
+update_lot($river, $data);
+check('closing the business cancels upcoming reservations and tells the customers', $status($m) === 'Cancelled' && $status($far) === 'Cancelled'
+    && (int)db_value("SELECT COUNT(*) FROM notifications WHERE user_id = ? AND title = ?", [$c5['id'], "Reservation {$m['code']} cancelled"]) === 1);
+db_run('UPDATE parking_lots SET is_closed = 0 WHERE id = ?', [$river]);
+$cust = $user('customer');
+db_run("UPDATE users SET status = 'Suspended' WHERE id = ?", [$cust['id']]);
+cancel_account_reservations((int)$cust['id']);
+check('suspending an account cancels its upcoming reservations', !db_value("SELECT 1 FROM reservations WHERE user_id = ? AND status = 'Pending'", [$cust['id']]));
+db_run("UPDATE users SET status = 'Active' WHERE id = ?", [$cust['id']]);
+
+$racers = [];
+for ($i = 0; $i < 6; $i++) { $racers[] = ['reserve', $river, $newCustomer("Racer $i", "racer$i@parkwise.test")['id'], "RACE R$i@" . $at(20 * 60)]; }
+$r = race($racers);
+check('6 bookings for 3 reservable spaces at once: exactly 3 accepted (' . implode(',', $r) . ')', count(array_keys($r, 'OK')) === 3 && count(array_keys($r, 'REFUSED')) === 3);
+db_run('UPDATE parking_lots SET reserve_cap_pct = 60 WHERE id = ?', [$river]);
+
 echo "-- Totals\n";
 $t = owner_totals((int)$owner['id']); $sum = ['occupied' => 0, 'capacity' => 0, 'entries_today' => 0, 'exits_today' => 0, 'fees_today' => 0.0];
 foreach (find_lots('l.owner_id = ?', [$owner['id']]) as $l) { $d = lot_today($l['id']); $sum['occupied'] += $l['occupied']; $sum['capacity'] += $l['total_spaces']; $sum['entries_today'] += $d['entries']; $sum['exits_today'] += $d['exits']; $sum['fees_today'] += $d['fees']; }
@@ -232,6 +343,7 @@ try {
     });
 } catch (RuntimeException) {}
 check('deleting a customer removes their saved parking and keeps their reviews', (bool)$deleted);
-check('no reservation or parking_spaces table', !db_all("SHOW TABLES LIKE '%space%'") && !db_all("SHOW TABLES LIKE '%reserv%'") && !db_all("SHOW TABLES LIKE '%book%'"));
+check('no parking_spaces table: reservations count spaces, they never assign one', !db_all("SHOW TABLES LIKE '%space%'"));
+check('no business holds more spaces than its capacity', !db_all("SELECT r.lot_id FROM lot_rates r WHERE (SELECT COUNT(*) FROM reservations v WHERE v.lot_id = r.lot_id AND v.vehicle_type = r.vehicle_type AND " . reservation_holds_sql() . ") > r.capacity"));
 echo "\n$pass passed, $fail failed\n";
 exit($fail ? 1 : 0);

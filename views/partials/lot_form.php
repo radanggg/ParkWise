@@ -45,6 +45,12 @@ $accepted = $isOld ? (array)old('vehicles', []) : ($lot ? $lot['vehicles'] : ['C
   </div>
   <div class="form-grid"><?= field('grace_minutes', 'Grace Period (minutes)', $v('grace_minutes', 0), ['type' => 'number', 'attrs' => 'min="0" max="120"', 'hint' => 'Free when leaving within this time. Applies to all vehicles. Enter 0 for none.']) ?></div>
 </fieldset>
+<fieldset class="form-section"><header><h3>Reservations</h3><p>Customers with an account can book a space up to <?= RESERVATION_MAX_AHEAD_HOURS ?> hours ahead. A space is held from <?= RESERVATION_LEAD_MINUTES ?> minutes before the arrival time until the grace period ends, then released as a no-show.</p></header>
+  <div class="form-grid">
+    <?= field('reserve_cap_pct', 'Reservable Share (%)', $v('reserve_cap_pct', 60), ['type' => 'number', 'attrs' => 'min="0" max="100"', 'hint' => 'Most of each vehicle type\'s capacity that can be reserved at once. The rest stays for walk-ins. Enter 0 to turn reservations off.']) ?>
+    <?= field('reservation_grace', 'Reservation Grace Period (minutes)', $v('reservation_grace', 10), ['type' => 'number', 'attrs' => 'min="5" max="15"', 'hint' => 'How long after the arrival time a reserved space is held: 5 to 15 minutes.']) ?>
+  </div>
+</fieldset>
 <fieldset class="form-section"><header><h3>Operating Hours</h3></header>
   <div class="field <?= form_error('open_days') ? 'has-error' : '' ?>"><span class="legend">Operating Days</span><div class="checks"><?php foreach (WEEK_DAYS as $d): ?><label class="check"><input type="checkbox" name="open_days[]" value="<?= $d ?>" <?= in_array($d, $days, true) ? 'checked' : '' ?>><?= $d ?></label><?php endforeach; ?></div><?php if ($er = form_error('open_days')): ?><p class="field-error"><?= e($er) ?></p><?php endif; ?></div>
   <label class="check"><input type="checkbox" name="is_24h" value="1" data-toggle-target="hoursFields" <?= $is24 ? 'checked' : '' ?>>Open 24 Hours</label>

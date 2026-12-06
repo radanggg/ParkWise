@@ -28,7 +28,9 @@ function admin_dashboard(): void {
         'pendingApps' => db_all("SELECT * FROM owner_applications WHERE status = 'Pending' ORDER BY id LIMIT 5"),
         'pendingAppCount' => (int)db_value("SELECT COUNT(*) FROM owner_applications WHERE status = 'Pending'"),
         'pendingLots' => find_lots("l.approval_status = 'Pending'", [], 'l.id LIMIT 5'),
-        'logs' => db_all("SELECT * FROM activity_logs WHERE category <> 'parking' ORDER BY id DESC LIMIT 6")]);
+        'reservations' => db_one("SELECT SUM(status = 'Pending') pending, SUM(status = 'No-show' AND expires_at >= NOW() - INTERVAL 30 DAY) no_shows,
+            SUM(status IN ('Confirmed','Completed','No-show') AND expires_at >= NOW() - INTERVAL 30 DAY) decided FROM reservations"),
+        'logs' => db_all("SELECT * FROM activity_logs WHERE category NOT IN ('parking','reservation') ORDER BY id DESC LIMIT 6")]);
 }
 
 function admin_accounts(): void {
@@ -61,7 +63,7 @@ function admin_account(): void {
         'lots' => find_lots('l.owner_id = ?', [$u['id']]),
         'assignments' => db_all('SELECT a.*, l.name AS lot_name FROM guard_assignments a JOIN parking_lots l ON l.id = a.lot_id WHERE a.guard_id = ? ORDER BY l.name', [$u['id']]),
         'apps' => db_all('SELECT * FROM owner_applications WHERE user_id = ? ORDER BY id DESC', [$u['id']]),
-        'logs' => db_all("SELECT * FROM activity_logs WHERE category <> 'parking' AND (actor_id = ? OR target_user_id = ?) ORDER BY id DESC LIMIT 30", [$u['id'], $u['id']])]);
+        'logs' => db_all("SELECT * FROM activity_logs WHERE category NOT IN ('parking','reservation') AND (actor_id = ? OR target_user_id = ?) ORDER BY id DESC LIMIT 30", [$u['id'], $u['id']])]);
 }
 
 /** Super Admin accounts, including one's own, cannot be restricted from the web. */
@@ -89,6 +91,9 @@ function admin_account_status(): void {
         db_run('UPDATE users SET status = ?, status_reason = ?, session_version = session_version + ? WHERE id = ?', [$status, $reason, $bump, $u['id']]);
         log_activity('account', $actions[$status], $u['full_name'], $reason, ['user_id' => $u['id']]);
         notify((int)$u['id'], 'account', $actions[$status], $reason);
+        if ($bump) {
+            cancel_account_reservations((int)$u['id']);
+        }
     });
     flash($actions[$status] . '.');
     redirect('admin/account', ['id' => $u['id']]);
@@ -247,6 +252,9 @@ function admin_business_decide(): void {
             db_run("INSERT INTO approval_records (subject_type, subject_id, subject_name, decision, reason, admin_id) VALUES ('business', ?, ?, ?, ?, ?)",
                 [$id, $lot['name'], $label, $reason ?: null, uid()]);
             log_activity('approval', 'Business ' . strtolower($label), $lot['name'], $reason, ['lot_id' => $id, 'user_id' => $lot['owner_id']]);
+            if ($new !== 'Approved') {
+                cancel_lot_reservations($id, UNAVAILABLE_RESERVATION_NOTE);
+            }
             notify((int)$lot['owner_id'], 'approval', "{$lot['name']}: " . strtolower($label), $reason, url('owner/business', ['id' => $id]));
         });
         flash('Decision recorded.');
@@ -260,8 +268,8 @@ function admin_monitoring(): void {
     $tab = in_array(query('tab'), ['parking', 'approvals'], true) ? query('tab') : 'logs';
     $data = ['title' => 'Monitoring', 'tab' => $tab];
     if ($tab === 'logs') {
-        // Vehicle logs contain plate numbers, so they are never listed here.
-        $where = "FROM activity_logs WHERE category <> 'parking'";
+        // Vehicle and reservation logs contain plate numbers, so they are never listed here.
+        $where = "FROM activity_logs WHERE category NOT IN ('parking','reservation')";
         $params = [];
         if (in_array(query('category'), ['account', 'approval', 'business', 'guard', 'review'], true)) {
             $where .= ' AND category = ?';

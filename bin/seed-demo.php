@@ -16,7 +16,7 @@ db_transaction(function () use ($pw): void {
     $o2 = create_user(split_name('Sam Rivera'), 'owner2@parkwise.test', '+63 917 222 3355', $pw, ['owner']);
     $g1 = create_user(split_name('Chris Reyes'), 'guard@parkwise.test', '+63 917 444 5566', $pw, ['guard']);
     $g2 = create_user(split_name('Pat Santos'), 'guard2@parkwise.test', '+63 917 777 8899', $pw, ['guard']);
-    $base = ['description' => null, 'contact_phone' => '+63 62 991 0000', 'grace_minutes' => 0, 'is_24h' => 1,
+    $base = ['description' => null, 'contact_phone' => '+63 62 991 0000', 'grace_minutes' => 0, 'reservation_grace' => 10, 'reserve_cap_pct' => 60, 'is_24h' => 1,
         'opens_at' => null, 'closes_at' => null, 'open_days' => implode(',', WEEK_DAYS), 'is_closed' => 0];
     $area = static fn(string $name): int => (int)db_value('SELECT id FROM areas WHERE name = ?', [$name]);
     $rate = static fn(int $capacity, float $fee, int $hours, float $hourly, ?float $max = null): array
@@ -83,8 +83,18 @@ db_transaction(function () use ($pw): void {
     db_run("INSERT INTO vehicles (user_id, plate_number, plate_key, vehicle_type, make_model, color, is_default, verified_from) VALUES (?, 'ABC 1234', 'ABC1234', 'Car', 'Toyota Vios', 'White', 1, ?)",
         [$c, $proof['time_in']]);
     db_run('INSERT INTO favorites (user_id, lot_id) VALUES (?, ?), (?, ?)', [$c, $lots[0], $c, $lots[3]]);
+    // Reservations: the Pilar Street visit above was reserved, a booking at Tetuan was a no-show, and one is upcoming.
+    $book = static fn(int $lot, int $arrival, string $status, ?array $session = null) => db_run("INSERT INTO reservations (code, user_id, lot_id, vehicle_type,
+            plate_number, plate_key, first_name, last_name, phone, arrival_at, grace_minutes, expires_at, status, session_id, confirmed_by, confirmed_at, created_at)
+            VALUES (?, ?, ?, 'Car', 'ABC 1234', 'ABC1234', 'Jamie', 'Cruz', '+63 917 555 1212', ?, 10, ?, ?, ?, ?, ?, ?)",
+        [reservation_code(), $c, $lot, date('Y-m-d H:i:s', $arrival), date('Y-m-d H:i:s', $arrival + 600), $status, $session['id'] ?? null,
+            $session ? $g1 : null, $session['time_in'] ?? null, date('Y-m-d H:i:s', $arrival - 5400)]);
+    $book($lots[0], strtotime($proof['time_in']) - 300, 'Completed', $proof);
+    $book($lots[3], strtotime('-6 days 17:00'), 'No-show');
+    book_reservation(db_one('SELECT * FROM users WHERE id = ?', [$c]), $lots[0], ['vehicle_type' => 'Car', 'plate' => 'ABC 1234', 'first_name' => 'Jamie',
+        'last_name' => 'Cruz', 'phone' => '+63 917 555 1212', 'arrival' => date('Y-m-d\TH:i', (int)ceil((time() + 7200) / 300) * 300)]);
 });
 $demoReceipt = db_value("SELECT receipt_no FROM parking_sessions WHERE plate_key = 'ABC1234' AND is_paid = 1 ORDER BY id LIMIT 1");
 echo "Demo data loaded. Every password is: $pw\nadmin@parkwise.test, owner@parkwise.test, owner2@parkwise.test, guard@parkwise.test, guard2@parkwise.test\n"
-    . "customer@parkwise.test is an optional driver account that holds plate ABC 1234.\n"
+    . "customer@parkwise.test is an optional driver account that holds plate ABC 1234 and a reservation at Pilar Street Parking in about 2 hours.\n"
     . "Drivers need no account. To try Find My Receipt and reviews: receipt $demoReceipt, plate ABC 1234 (Pilar Street Parking)\n";
