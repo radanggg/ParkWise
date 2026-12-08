@@ -1,135 +1,177 @@
 <?php
 declare(strict_types=1);
-// Loads demo accounts, businesses and 30 days of visits into an EMPTY database.
-// For local demonstrations only: php bin/seed-demo.php
+// Loads demo accounts, businesses, guards, documents, reservations and 30 days of visits, for local demonstrations:
+//   php bin/seed-demo.php
+// It adds to what the database already holds and never changes existing accounts, businesses or visits. Everything
+// is loaded in one transaction, so a failure leaves the database as it was. It runs once: when the demo data is
+// already there, it stops without changing anything.
 if (PHP_SAPI !== 'cli') { exit(1); }
 require __DIR__ . '/../src/bootstrap.php';
-if ((int)db_value('SELECT COUNT(*) FROM users') > 0) {
-    fwrite(STDERR, "The database already contains accounts. Nothing was changed.\n");
+
+const DEMO_EMAIL_DOMAIN = '@parkwise.test';
+const DEMO_BUSINESSES = ['Pilar Street Parking', 'Veterans Avenue Parking', 'Canelar Pay Parking', 'Tetuan Parking Deck'];
+const DEMO_PLATE = 'ABC1234';
+
+// Stop before changing anything when the demo data, or something it needs to be unique, is already there.
+$stop = null;
+if ($email = db_value('SELECT email FROM users WHERE email LIKE ? ORDER BY id LIMIT 1', ['%' . DEMO_EMAIL_DOMAIN])) {
+    $stop = "The demo data is already loaded: the account $email exists.";
+} elseif ($name = db_value('SELECT name FROM parking_lots WHERE name IN (?, ?, ?, ?) LIMIT 1', DEMO_BUSINESSES)) {
+    $stop = "A parking business named \"$name\" already exists, and the demo uses that name.";
+} elseif (db_value('SELECT 1 FROM vehicles WHERE plate_key = ?', [DEMO_PLATE]) || db_value('SELECT 1 FROM reservations WHERE active_plate = ?', [DEMO_PLATE])) {
+    $stop = 'Plate ABC 1234, which the demo customer uses, is already on an account or an upcoming reservation.';
+}
+if ($stop) {
+    fwrite(STDERR, "$stop Nothing was changed.\n");
     exit(1);
 }
+
+$existing = (int)db_value('SELECT COUNT(*) FROM users');
 mt_srand(7);
 $pw = 'Parkwise123';
-db_transaction(function () use ($pw): void {
-    create_user(split_name('Demo Admin'), 'admin@parkwise.test', '', $pw, ['superadmin']);
-    $o1 = create_user(split_name('Alex Morgan'), 'owner@parkwise.test', '+63 917 222 3344', $pw, ['owner']);
-    $o2 = create_user(split_name('Sam Rivera'), 'owner2@parkwise.test', '+63 917 222 3355', $pw, ['owner']);
-    $g1 = create_user(split_name('Chris Reyes'), 'guard@parkwise.test', '+63 917 444 5566', $pw, ['guard']);
-    $g2 = create_user(split_name('Pat Santos'), 'guard2@parkwise.test', '+63 917 777 8899', $pw, ['guard']);
-    $base = ['description' => null, 'contact_phone' => '+63 62 991 0000', 'grace_minutes' => 0, 'reservation_grace' => 10, 'reserve_cap_pct' => 60, 'is_24h' => 1,
-        'opens_at' => null, 'closes_at' => null, 'open_days' => implode(',', WEEK_DAYS), 'is_closed' => 0];
-    $area = static fn(string $name): int => (int)db_value('SELECT id FROM areas WHERE name = ?', [$name]);
-    $rate = static fn(int $capacity, float $fee, int $hours, float $hourly, ?float $max = null): array
-        => ['capacity' => $capacity, 'initial_fee' => $fee, 'initial_hours' => $hours, 'hourly_rate' => $hourly, 'daily_max' => $max];
-    // Demo businesses in Zamboanga City. Names are fictional; coordinates are approximate.
-    $lots = [
-        create_lot($o1, ['name' => 'Pilar Street Parking', 'area_id' => $area('Zone II (Poblacion)'), 'lot_type' => 'Parking Lot', 'address' => 'Pilar Street', 'latitude' => 6.9071, 'longitude' => 122.0772,
-            'rates' => ['Car' => $rate(40, 25, 1, 25)],
-            'amenities' => ['covered', 'cctv', 'security', 'pwd', 'restroom'], 'description' => 'Covered parking in the downtown business district, a short walk from the city hall area.'] + $base),
-        create_lot($o1, ['name' => 'Veterans Avenue Parking', 'area_id' => $area('Zone IV (Poblacion)'), 'lot_type' => 'Street Parking', 'address' => 'Veterans Avenue', 'latitude' => 6.9118, 'longitude' => 122.0790, 'grace_minutes' => 10,
-            'rates' => ['Car' => $rate(10, 50, 3, 15, 250), 'Motorcycle' => $rate(15, 20, 3, 5, 100)], 'amenities' => ['well_lit']] + $base),
-        create_lot($o1, ['name' => 'Canelar Pay Parking', 'area_id' => $area('Canelar'), 'lot_type' => 'Parking Lot', 'address' => 'Canelar Road', 'latitude' => null, 'longitude' => null,
-            'rates' => ['Car' => $rate(20, 20, 1, 20), 'Motorcycle' => $rate(10, 10, 1, 10)], 'is_24h' => 0, 'opens_at' => '07:00', 'closes_at' => '21:00', 'amenities' => []] + $base),
-        create_lot($o2, ['name' => 'Tetuan Parking Deck', 'area_id' => $area('Tetuan'), 'lot_type' => 'Parking Building', 'address' => 'Don Alfaro Street', 'latitude' => 6.9212, 'longitude' => 122.0893,
-            'rates' => ['Car' => $rate(32, 20, 1, 20), 'Motorcycle' => $rate(20, 10, 2, 5)], 'amenities' => ['cctv', 'security', 'ev']] + $base),
-    ];
-    db_run("UPDATE parking_lots SET approval_status = 'Approved' WHERE id <> ?", [$lots[2]]);
-    // Business documents: sample PDFs (fixed file names, so running the seed again replaces them). Verified for the
-    // approved businesses; waiting for review at Canelar, which is waiting for approval.
-    $samplePdf = static function (string $file, array $lines): int {
-        $text = 'BT /F1 22 Tf 72 770 Td (' . array_shift($lines) . ') Tj /F1 12 Tf';
-        foreach ($lines as $line) {
-            $text .= ' 0 -24 Td (' . $line . ') Tj';
-        }
-        $text .= ' ET';
-        $objects = ['<< /Type /Catalog /Pages 2 0 R >>', '<< /Type /Pages /Kids [3 0 R] /Count 1 >>',
-            '<< /Type /Page /Parent 2 0 R /MediaBox [0 0 595 842] /Contents 4 0 R /Resources << /Font << /F1 5 0 R >> >> >>',
-            '<< /Length ' . strlen($text) . " >>\nstream\n$text\nendstream", '<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>'];
-        $pdf = "%PDF-1.4\n";
-        $offsets = [];
-        foreach ($objects as $i => $o) {
-            $offsets[] = strlen($pdf);
-            $pdf .= ($i + 1) . " 0 obj\n$o\nendobj\n";
-        }
-        $xref = strlen($pdf);
-        $pdf .= "xref\n0 " . (count($objects) + 1) . "\n0000000000 65535 f \n" . implode('', array_map(static fn($o) => sprintf("%010d 00000 n \n", $o), $offsets))
-            . "trailer\n<< /Size " . (count($objects) + 1) . " /Root 1 0 R >>\nstartxref\n$xref\n%%EOF\n";
-        return (int)file_put_contents(DOCUMENT_DIR . '/' . $file, $pdf);
-    };
-    foreach ($lots as $i => $lotId) {
-        $lot = db_one('SELECT l.name, u.full_name FROM parking_lots l JOIN users u ON u.id = l.owner_id WHERE l.id = ?', [$lotId]);
-        foreach (LOT_DOCUMENTS as $type => $_) {
-            $file = 'demo-' . $lotId . '-' . strtolower(str_replace(' ', '-', $type)) . '.pdf';
-            $size = $samplePdf($file, ["Sample $type", "Business: {$lot['name']}", "Name: {$lot['full_name']}", 'Demo data for testing ParkWise. Not a real document.']);
-            db_run('INSERT INTO lot_documents (lot_id, doc_type, name_on_doc, file_path, file_name, file_size, status, reviewed_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)',
-                [$lotId, $type, $lot['full_name'], $file, "sample-$file", $size, $lotId === $lots[2] ? 'pending' : 'verified', $lotId === $lots[2] ? null : date('Y-m-d H:i:s')]);
-        }
-    }
-    foreach ([[$g1, $lots[0], $o1], [$g1, $lots[1], $o1], [$g1, $lots[3], $o2], [$g2, $lots[0], $o1]] as $a) {
-        db_run('INSERT INTO guard_assignments (guard_id, lot_id, assigned_by) VALUES (?, ?, ?)', $a);
-    }
-    $visit = static function (int $lotId, string $plate, int $in, ?int $out, bool $paid, string $type = 'Car') use ($g1): void {
-        $r = db_one('SELECT r.*, l.grace_minutes FROM lot_rates r JOIN parking_lots l ON l.id = r.lot_id WHERE r.lot_id = ? AND r.vehicle_type = ?', [$lotId, $type]);
-        $fee = $out ? parking_fee($r, $out - $in) : null;
-        db_run('INSERT INTO parking_sessions (lot_id, plate_number, vehicle_type, plate_key, time_in, time_out, hours, total_amount, status, is_paid, paid_at, recorded_by, recorded_out_by, guard_in_id, guard_out_id, hourly_rate, initial_hours, initial_fee, grace_minutes, daily_max)
-            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)', [$lotId, $plate, $type, plate_key($plate), date('Y-m-d H:i:s', $in), $out ? date('Y-m-d H:i:s', $out) : null,
-            $fee['hours'] ?? null, $fee['amount'] ?? null, $out ? 'Completed' : 'Active', (int)$paid, $paid ? date('Y-m-d H:i:s', $out) : null, 'Chris Reyes', $out ? 'Chris Reyes' : null, $g1, $out ? $g1 : null,
-            $r['hourly_rate'], $r['initial_hours'], $r['initial_fee'], $r['grace_minutes'], $r['daily_max']]);
-    };
-    $plate = static fn(): string => chr(mt_rand(65, 90)) . chr(mt_rand(65, 90)) . chr(mt_rand(65, 90)) . ' ' . mt_rand(1000, 9999);
-    foreach ([$lots[0], $lots[1], $lots[3]] as $lot) {
-        for ($d = 29; $d >= 1; $d--) {
-            for ($i = mt_rand(2, 7); $i > 0; $i--) {
-                $in = strtotime("-$d days 07:00") + mt_rand(0, 9 * 3600);
-                $visit($lot, $plate(), $in, $in + mt_rand(600, 6 * 3600), mt_rand(1, 10) > 1);
+$written = []; // sample document files, removed again if loading fails
+try {
+    $receipt = db_transaction(function () use ($pw, &$written): string {
+        create_user(split_name('Demo Admin'), 'admin@parkwise.test', '', $pw, ['superadmin']);
+        $o1 = create_user(split_name('Alex Morgan'), 'owner@parkwise.test', '+63 917 222 3344', $pw, ['owner']);
+        $o2 = create_user(split_name('Sam Rivera'), 'owner2@parkwise.test', '+63 917 222 3355', $pw, ['owner']);
+        $g1 = create_user(split_name('Chris Reyes'), 'guard@parkwise.test', '+63 917 444 5566', $pw, ['guard']);
+        $g2 = create_user(split_name('Pat Santos'), 'guard2@parkwise.test', '+63 917 777 8899', $pw, ['guard']);
+        $base = ['description' => null, 'contact_phone' => '+63 62 991 0000', 'grace_minutes' => 0, 'reservation_grace' => 10, 'reserve_cap_pct' => 60, 'is_24h' => 1,
+            'opens_at' => null, 'closes_at' => null, 'open_days' => implode(',', WEEK_DAYS), 'is_closed' => 0];
+        $area = static fn(string $name): int => (int)db_value('SELECT id FROM areas WHERE name = ?', [$name]);
+        $rate = static fn(int $capacity, float $fee, int $hours, float $hourly, ?float $max = null): array
+            => ['capacity' => $capacity, 'initial_fee' => $fee, 'initial_hours' => $hours, 'hourly_rate' => $hourly, 'daily_max' => $max];
+        // Demo businesses in Zamboanga City. Names are fictional; coordinates are approximate.
+        $lots = [
+            create_lot($o1, ['name' => 'Pilar Street Parking', 'area_id' => $area('Zone II (Poblacion)'), 'lot_type' => 'Parking Lot', 'address' => 'Pilar Street', 'latitude' => 6.9071, 'longitude' => 122.0772,
+                'rates' => ['Car' => $rate(40, 25, 1, 25)],
+                'amenities' => ['covered', 'cctv', 'security', 'pwd', 'restroom'], 'description' => 'Covered parking in the downtown business district, a short walk from the city hall area.'] + $base),
+            create_lot($o1, ['name' => 'Veterans Avenue Parking', 'area_id' => $area('Zone IV (Poblacion)'), 'lot_type' => 'Street Parking', 'address' => 'Veterans Avenue', 'latitude' => 6.9118, 'longitude' => 122.0790, 'grace_minutes' => 10,
+                'rates' => ['Car' => $rate(10, 50, 3, 15, 250), 'Motorcycle' => $rate(15, 20, 3, 5, 100)], 'amenities' => ['well_lit']] + $base),
+            create_lot($o1, ['name' => 'Canelar Pay Parking', 'area_id' => $area('Canelar'), 'lot_type' => 'Parking Lot', 'address' => 'Canelar Road', 'latitude' => null, 'longitude' => null,
+                'rates' => ['Car' => $rate(20, 20, 1, 20), 'Motorcycle' => $rate(10, 10, 1, 10)], 'is_24h' => 0, 'opens_at' => '07:00', 'closes_at' => '21:00', 'amenities' => []] + $base),
+            create_lot($o2, ['name' => 'Tetuan Parking Deck', 'area_id' => $area('Tetuan'), 'lot_type' => 'Parking Building', 'address' => 'Don Alfaro Street', 'latitude' => 6.9212, 'longitude' => 122.0893,
+                'rates' => ['Car' => $rate(32, 20, 1, 20), 'Motorcycle' => $rate(20, 10, 2, 5)], 'amenities' => ['cctv', 'security', 'ev']] + $base),
+        ];
+        // Only the demo businesses: Canelar stays waiting for approval, as a business to review.
+        $demoLots = implode(',', $lots);
+        db_run('UPDATE parking_lots SET approval_status = ? WHERE id IN (?, ?, ?)', ['Approved', $lots[0], $lots[1], $lots[3]]);
+
+        // Business documents: sample PDFs named after the business id. Verified for the approved businesses; waiting
+        // for review at Canelar.
+        $samplePdf = static function (string $file, array $lines): int {
+            $text = 'BT /F1 22 Tf 72 770 Td (' . array_shift($lines) . ') Tj /F1 12 Tf';
+            foreach ($lines as $line) {
+                $text .= ' 0 -24 Td (' . $line . ') Tj';
+            }
+            $text .= ' ET';
+            $objects = ['<< /Type /Catalog /Pages 2 0 R >>', '<< /Type /Pages /Kids [3 0 R] /Count 1 >>',
+                '<< /Type /Page /Parent 2 0 R /MediaBox [0 0 595 842] /Contents 4 0 R /Resources << /Font << /F1 5 0 R >> >> >>',
+                '<< /Length ' . strlen($text) . " >>\nstream\n$text\nendstream", '<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>'];
+            $pdf = "%PDF-1.4\n";
+            $offsets = [];
+            foreach ($objects as $i => $o) {
+                $offsets[] = strlen($pdf);
+                $pdf .= ($i + 1) . " 0 obj\n$o\nendobj\n";
+            }
+            $xref = strlen($pdf);
+            $pdf .= "xref\n0 " . (count($objects) + 1) . "\n0000000000 65535 f \n" . implode('', array_map(static fn($o) => sprintf("%010d 00000 n \n", $o), $offsets))
+                . "trailer\n<< /Size " . (count($objects) + 1) . " /Root 1 0 R >>\nstartxref\n$xref\n%%EOF\n";
+            $size = file_put_contents(DOCUMENT_DIR . '/' . $file, $pdf);
+            if ($size === false) {
+                throw new RuntimeException('Could not write ' . DOCUMENT_DIR . '/' . $file);
+            }
+            return $size;
+        };
+        foreach ($lots as $lotId) {
+            $lot = db_one('SELECT l.name, u.full_name FROM parking_lots l JOIN users u ON u.id = l.owner_id WHERE l.id = ?', [$lotId]);
+            foreach (LOT_DOCUMENTS as $type => $_) {
+                $file = 'demo-' . $lotId . '-' . strtolower(str_replace(' ', '-', $type)) . '.pdf';
+                $size = $samplePdf($file, ["Sample $type", "Business: {$lot['name']}", "Name: {$lot['full_name']}", 'Demo data for testing ParkWise. Not a real document.']);
+                $written[] = $file;
+                db_run('INSERT INTO lot_documents (lot_id, doc_type, name_on_doc, file_path, file_name, file_size, status, reviewed_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)',
+                    [$lotId, $type, $lot['full_name'], $file, "sample-$file", $size, $lotId === $lots[2] ? 'pending' : 'verified', $lotId === $lots[2] ? null : date('Y-m-d H:i:s')]);
             }
         }
-    }
-    $in = strtotime('-2 days 09:10');
-    $visit($lots[0], 'ABC 1234', $in, $in + 6900, true);
-    foreach ([[$lots[0], 12], [$lots[1], 8], [$lots[3], 5]] as [$lot, $n]) {
-        while ($n-- > 0) {
-            $visit($lot, $plate(), time() - mt_rand(300, 5 * 3600), null, false);
+
+        foreach ([[$g1, $lots[0], $o1], [$g1, $lots[1], $o1], [$g1, $lots[3], $o2], [$g2, $lots[0], $o1]] as $a) {
+            db_run('INSERT INTO guard_assignments (guard_id, lot_id, assigned_by) VALUES (?, ?, ?)', $a);
         }
-    }
-    // Motorcycles: 30 days of visits and some parked now, where motorcycles are accepted
-    foreach ([[$lots[1], 4], [$lots[3], 3]] as [$lot, $parked]) {
-        for ($d = 29; $d >= 1; $d--) {
-            for ($i = mt_rand(1, 4); $i > 0; $i--) {
-                $in = strtotime("-$d days 07:00") + mt_rand(0, 10 * 3600);
-                $visit($lot, $plate(), $in, $in + mt_rand(600, 5 * 3600), mt_rand(1, 10) > 1, 'Motorcycle');
+        $visit = static function (int $lotId, string $plate, int $in, ?int $out, bool $paid, string $type = 'Car') use ($g1): void {
+            $r = db_one('SELECT r.*, l.grace_minutes FROM lot_rates r JOIN parking_lots l ON l.id = r.lot_id WHERE r.lot_id = ? AND r.vehicle_type = ?', [$lotId, $type]);
+            $fee = $out ? parking_fee($r, $out - $in) : null;
+            db_run('INSERT INTO parking_sessions (lot_id, plate_number, vehicle_type, plate_key, time_in, time_out, hours, total_amount, status, is_paid, paid_at, recorded_by, recorded_out_by, guard_in_id, guard_out_id, hourly_rate, initial_hours, initial_fee, grace_minutes, daily_max)
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)', [$lotId, $plate, $type, plate_key($plate), date('Y-m-d H:i:s', $in), $out ? date('Y-m-d H:i:s', $out) : null,
+                $fee['hours'] ?? null, $fee['amount'] ?? null, $out ? 'Completed' : 'Active', (int)$paid, $paid ? date('Y-m-d H:i:s', $out) : null, 'Chris Reyes', $out ? 'Chris Reyes' : null, $g1, $out ? $g1 : null,
+                $r['hourly_rate'], $r['initial_hours'], $r['initial_fee'], $r['grace_minutes'], $r['daily_max']]);
+        };
+        $plate = static fn(): string => chr(mt_rand(65, 90)) . chr(mt_rand(65, 90)) . chr(mt_rand(65, 90)) . ' ' . mt_rand(1000, 9999);
+        foreach ([$lots[0], $lots[1], $lots[3]] as $lot) {
+            for ($d = 29; $d >= 1; $d--) {
+                for ($i = mt_rand(2, 7); $i > 0; $i--) {
+                    $in = strtotime("-$d days 07:00") + mt_rand(0, 9 * 3600);
+                    $visit($lot, $plate(), $in, $in + mt_rand(600, 6 * 3600), mt_rand(1, 10) > 1);
+                }
             }
         }
-        while ($parked-- > 0) {
-            $visit($lot, $plate(), time() - mt_rand(300, 4 * 3600), null, false, 'Motorcycle');
+        $in = strtotime('-2 days 09:10');
+        $visit($lots[0], 'ABC 1234', $in, $in + 6900, true);
+        foreach ([[$lots[0], 12], [$lots[1], 8], [$lots[3], 5]] as [$lot, $n]) {
+            while ($n-- > 0) {
+                $visit($lot, $plate(), time() - mt_rand(300, 5 * 3600), null, false);
+            }
         }
+        // Motorcycles: 30 days of visits and some parked now, where motorcycles are accepted
+        foreach ([[$lots[1], 4], [$lots[3], 3]] as [$lot, $parked]) {
+            for ($d = 29; $d >= 1; $d--) {
+                for ($i = mt_rand(1, 4); $i > 0; $i--) {
+                    $in = strtotime("-$d days 07:00") + mt_rand(0, 10 * 3600);
+                    $visit($lot, $plate(), $in, $in + mt_rand(600, 5 * 3600), mt_rand(1, 10) > 1, 'Motorcycle');
+                }
+            }
+            while ($parked-- > 0) {
+                $visit($lot, $plate(), time() - mt_rand(300, 4 * 3600), null, false, 'Motorcycle');
+            }
+        }
+        // Receipt numbers of the demo visits, in the format of mark_paid(): date, visit number and a random ending.
+        foreach (db_all("SELECT id FROM parking_sessions WHERE is_paid = 1 AND lot_id IN ($demoLots)") as $r) {
+            db_run("UPDATE parking_sessions SET receipt_no = CONCAT('PW-', DATE_FORMAT(paid_at, '%Y%m%d'), '-', LPAD(id, 6, '0'), '-', ?) WHERE id = ?", [receipt_suffix(), $r['id']]);
+        }
+
+        // An optional driver account: ABC 1234 added with the receipt of its Pilar Street visit, and two saved businesses.
+        $c = create_user(split_name('Jamie Cruz'), 'customer@parkwise.test', '+63 917 555 1212', $pw, ['customer']);
+        $proof = db_one('SELECT * FROM parking_sessions WHERE plate_key = ? AND is_paid = 1 AND lot_id = ? ORDER BY id LIMIT 1', [DEMO_PLATE, $lots[0]]);
+        db_run("INSERT INTO vehicles (user_id, plate_number, plate_key, vehicle_type, make_model, color, is_default, verified_from) VALUES (?, 'ABC 1234', ?, 'Car', 'Toyota Vios', 'White', 1, ?)",
+            [$c, DEMO_PLATE, $proof['time_in']]);
+        db_run('INSERT INTO favorites (user_id, lot_id) VALUES (?, ?), (?, ?)', [$c, $lots[0], $c, $lots[3]]);
+        // Reservations: the Pilar Street visit above was reserved, a booking at Tetuan was a no-show, and one is upcoming.
+        $book = static fn(int $lot, int $arrival, string $status, ?array $session = null) => db_run("INSERT INTO reservations (code, user_id, lot_id, vehicle_type,
+                plate_number, plate_key, first_name, last_name, phone, arrival_at, grace_minutes, expires_at, status, session_id, confirmed_by, confirmed_at, created_at)
+                VALUES (?, ?, ?, 'Car', 'ABC 1234', ?, 'Jamie', 'Cruz', '+63 917 555 1212', ?, 10, ?, ?, ?, ?, ?, ?)",
+            [reservation_code(), $c, $lot, DEMO_PLATE, date('Y-m-d H:i:s', $arrival), date('Y-m-d H:i:s', $arrival + 600), $status, $session['id'] ?? null,
+                $session ? $g1 : null, $session['time_in'] ?? null, date('Y-m-d H:i:s', $arrival - 5400)]);
+        $book($lots[0], strtotime($proof['time_in']) - 300, 'Completed', $proof);
+        $book($lots[3], strtotime('-6 days 17:00'), 'No-show');
+        book_reservation(db_one('SELECT * FROM users WHERE id = ?', [$c]), $lots[0], ['vehicle_type' => 'Car', 'plate' => 'ABC 1234', 'first_name' => 'Jamie',
+            'last_name' => 'Cruz', 'phone' => '+63 917 555 1212', 'arrival' => date('Y-m-d\TH:i', (int)ceil((time() + 7200) / 300) * 300)]);
+
+        // A guard added the current way: by name and contact number only, with no email or password.
+        assign_guard($lots[3], db_one('SELECT * FROM users WHERE id = ?', [$o2]), split_name('Dana Lim'), '+63 917 888 1234', 'Main entrance', '4 PM - 12 AM');
+        return (string)$proof['receipt_no'];
+    });
+} catch (Throwable $ex) {
+    foreach ($written as $file) {
+        @unlink(DOCUMENT_DIR . '/' . $file);
     }
-    // Same format as mark_paid(): date, visit number and a random ending.
-    foreach (db_all('SELECT id FROM parking_sessions WHERE is_paid = 1') as $r) {
-        db_run("UPDATE parking_sessions SET receipt_no = CONCAT('PW-', DATE_FORMAT(paid_at, '%Y%m%d'), '-', LPAD(id, 6, '0'), '-', ?) WHERE id = ?", [receipt_suffix(), $r['id']]);
-    }
-    // An optional driver account: ABC 1234 added with the receipt of its Pilar Street visit, and two saved businesses.
-    $c = create_user(split_name('Jamie Cruz'), 'customer@parkwise.test', '+63 917 555 1212', $pw, ['customer']);
-    $proof = db_one("SELECT * FROM parking_sessions WHERE plate_key = 'ABC1234' AND is_paid = 1 ORDER BY id LIMIT 1");
-    db_run("INSERT INTO vehicles (user_id, plate_number, plate_key, vehicle_type, make_model, color, is_default, verified_from) VALUES (?, 'ABC 1234', 'ABC1234', 'Car', 'Toyota Vios', 'White', 1, ?)",
-        [$c, $proof['time_in']]);
-    db_run('INSERT INTO favorites (user_id, lot_id) VALUES (?, ?), (?, ?)', [$c, $lots[0], $c, $lots[3]]);
-    // Reservations: the Pilar Street visit above was reserved, a booking at Tetuan was a no-show, and one is upcoming.
-    $book = static fn(int $lot, int $arrival, string $status, ?array $session = null) => db_run("INSERT INTO reservations (code, user_id, lot_id, vehicle_type,
-            plate_number, plate_key, first_name, last_name, phone, arrival_at, grace_minutes, expires_at, status, session_id, confirmed_by, confirmed_at, created_at)
-            VALUES (?, ?, ?, 'Car', 'ABC 1234', 'ABC1234', 'Jamie', 'Cruz', '+63 917 555 1212', ?, 10, ?, ?, ?, ?, ?, ?)",
-        [reservation_code(), $c, $lot, date('Y-m-d H:i:s', $arrival), date('Y-m-d H:i:s', $arrival + 600), $status, $session['id'] ?? null,
-            $session ? $g1 : null, $session['time_in'] ?? null, date('Y-m-d H:i:s', $arrival - 5400)]);
-    $book($lots[0], strtotime($proof['time_in']) - 300, 'Completed', $proof);
-    $book($lots[3], strtotime('-6 days 17:00'), 'No-show');
-    book_reservation(db_one('SELECT * FROM users WHERE id = ?', [$c]), $lots[0], ['vehicle_type' => 'Car', 'plate' => 'ABC 1234', 'first_name' => 'Jamie',
-        'last_name' => 'Cruz', 'phone' => '+63 917 555 1212', 'arrival' => date('Y-m-d\TH:i', (int)ceil((time() + 7200) / 300) * 300)]);
-});
-// A guard added the current way: by name and contact number only, no email or password.
-assign_guard((int)db_value("SELECT id FROM parking_lots WHERE name = 'Tetuan Parking Deck'"), db_one("SELECT * FROM users WHERE email = 'owner2@parkwise.test'"),
-    split_name('Dana Lim'), '+63 917 888 1234', 'Main entrance', '4 PM - 12 AM');
-$demoReceipt = db_value("SELECT receipt_no FROM parking_sessions WHERE plate_key = 'ABC1234' AND is_paid = 1 ORDER BY id LIMIT 1");
-echo "Demo data loaded. Every password is: $pw\nadmin@parkwise.test, owner@parkwise.test, owner2@parkwise.test, guard@parkwise.test, guard2@parkwise.test\n"
-    . "Guards sign in with Parking Guard on the sign-in page: e.g. Pilar Street Parking + \"Chris Reyes\", or Tetuan Parking Deck + \"Dana Lim\".\n"
-    . "customer@parkwise.test is an optional driver account that holds plate ABC 1234 and a reservation at Pilar Street Parking in about 2 hours.\n"
-    . "Drivers need no account. To try Find My Receipt and reviews: receipt $demoReceipt, plate ABC 1234 (Pilar Street Parking)\n";
+    fwrite(STDERR, 'The demo data could not be loaded, so nothing was changed: ' . $ex->getMessage() . "\n");
+    exit(1);
+}
+
+echo "Demo data loaded. Every demo password is $pw\n"
+    . "Super Admin: admin@parkwise.test · Owners: owner@parkwise.test, owner2@parkwise.test · Driver: customer@parkwise.test\n"
+    . "Guards sign in with Parking Guard on the sign-in page: Pilar Street Parking + \"Chris Reyes\", or Tetuan Parking Deck + \"Dana Lim\".\n"
+    . "(Chris Reyes and Pat Santos can also sign in with guard@parkwise.test and guard2@parkwise.test.)\n"
+    . "customer@parkwise.test holds plate ABC 1234 and a reservation at Pilar Street Parking in about 2 hours.\n"
+    . "Drivers need no account. To try Find My Receipt and reviews: receipt $receipt, plate ABC 1234 (Pilar Street Parking)\n"
+    . ($existing ? "The $existing account" . ($existing === 1 ? '' : 's') . " already in the database " . ($existing === 1 ? 'was' : 'were') . " not changed.\n" : '');

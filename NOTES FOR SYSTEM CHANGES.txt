@@ -1,0 +1,23 @@
+Note: Every action like login, logout, remove, added, archived or updated shall have a pop notify below or above the screen. 
+
+Landing page:
+- remove "use my location" in find parking.
+- Don't leave blank white space.
+- Create a card above in find parking for search bar and amenities.
+- Find Parking description should describe in a short sentence how it works. 
+- Red location icon can be pin on map base on owners business location and hover for business brief details to show like hourly rate, ratings and reviews (if it has).
+- Make the map wide, selected business shows full business details and shall be shown on the left side as a card.
+- Make the amenities an option button when clicked amenities will be shown below.
+- Entering password or creating shall have an eye icon where users can briefly see the entered characters.
+- Remove owner promotion below the "Already have an account? Sign In"
+- Create a "Forgot Password" option for sign in and an OTP or confirmation for the email shall be provided then password can be change once confirm and customer has entered the OTP.
+- OTP verification for email shall be provided to verify if the email provided exists.
+- Description of optional account should not be very specific and straight forward maybe a few sentence may do.
+- Don't leave blank space after the reminder below password.
+
+CUSTOMER
+Dashboard: 
+- Contact info is required to be given upon sign up.
+- Make the greeting card a bit more big. 
+- Instead of nearby parking on dashboard, Create a feed of reviews and rates for recent parking businesses activity related to the customers activity. If the customer often go to that business show some reviews and maybe some recently reviewed and rated parking businesses.
+- 

@@ -21,7 +21,9 @@ Walk-in parking discovery and management for Zamboanga City. PHP 8.1+, MySQL/Mar
        ];
 4. Create the first Super Admin: `C:\xampp\php\php bin/create-admin.php "First Last" you@example.com`
    The first word becomes the first name, the last word the last name, and any words between the middle name.
-   Or load demo accounts into an empty database: `C:\xampp\php\php bin/seed-demo.php`
+   Or load demo data: `C:\xampp\php\php bin/seed-demo.php`. It adds demo accounts (all `@parkwise.test`, password
+   `Parkwise123`), businesses, guards, documents and 30 days of visits next to what the database already holds, and
+   never changes existing accounts or businesses. It loads everything or nothing, and runs once.
 5. Open http://localhost/parkwise/
 6. Maps: put a MapTiler key in `config/config.local.php` as `'maptiler_key' => '...'` (free at maptiler.com).
    Without a key, pages show a short notice instead of the map.
