@@ -136,11 +136,11 @@ function admin_document_decide(): void {
     $back = ['id' => $app['id']];
     $verify = input('decision') === 'verify';
     $reason = input('reason');
-    $isTitle = $doc['doc_type'] === 'Land Title';
+    $isId = $doc['doc_type'] === 'Valid ID';
     $problem = match (true) {
         $app['status'] !== 'Pending' => 'This application was already decided.',
         $verify && !$doc['file_path'] => 'There is no file to verify.',
-        $verify && $isTitle && input('title_match') !== '1' => 'Confirm that the name on the land title matches the applicant.',
+        $verify && $isId && input('name_match') !== '1' => 'Confirm that the name on the ID matches the applicant.',
         !$verify && mb_strlen($reason) < 5 => 'Give a reason of at least 5 characters to reject a document.',
         default => null,
     };
@@ -148,11 +148,11 @@ function admin_document_decide(): void {
         flash($problem, 'error');
         redirect('admin/application', $back);
     }
-    db_transaction(function () use ($doc, $app, $verify, $reason, $isTitle): void {
+    db_transaction(function () use ($doc, $app, $verify, $reason, $isId): void {
         db_run('UPDATE application_documents SET status = ?, reject_reason = ? WHERE id = ?',
             [$verify ? 'verified' : 'rejected', $verify ? null : $reason, $doc['id']]);
-        if ($isTitle) {
-            db_run('UPDATE owner_applications SET title_matches = ? WHERE id = ?', [(int)$verify, $app['id']]);
+        if ($isId) {
+            db_run('UPDATE owner_applications SET name_matches = ? WHERE id = ?', [(int)$verify, $app['id']]);
         }
         log_activity('approval', ($verify ? 'Verified' : 'Rejected') . ' document', "{$app['applicant_name']} · {$doc['doc_type']}", $verify ? '' : $reason, ['user_id' => $app['user_id']]);
     });
@@ -176,8 +176,8 @@ function admin_application_decide(): void {
             if ($approve) {
                 $docs = application_documents($id);
                 $verified = count(array_filter($docs, static fn($d) => $d['status'] === 'verified'));
-                if (!$docs || $verified < count($docs) || !$app['title_matches']) {
-                    throw new UserError('All documents must be verified and the land title name must match before approval.');
+                if (!$docs || $verified < count($docs) || !$app['name_matches']) {
+                    throw new UserError('The valid ID must be verified, with a name matching the applicant, before approval.');
                 }
                 if (!$app['user_id']) {
                     throw new UserError('The applicant no longer has an account.');
@@ -188,7 +188,7 @@ function admin_application_decide(): void {
             $status = $approve ? 'Approved' : 'Rejected';
             db_run('UPDATE owner_applications SET status = ?, rejection_reason = ? WHERE id = ?', [$status, $approve ? null : $reason, $id]);
             db_run("INSERT INTO approval_records (subject_type, subject_id, subject_name, decision, reason, admin_id) VALUES ('owner_application', ?, ?, ?, ?, ?)",
-                [$id, mb_substr("{$app['applicant_name']} · {$app['business_name']}", 0, 160), $status, $reason ?: null, uid()]);
+                [$id, mb_substr($app['applicant_name'] . ($app['business_name'] ? " · {$app['business_name']}" : ''), 0, 160), $status, $reason ?: null, uid()]);
             log_activity('approval', "Owner application " . strtolower($status), "{$app['applicant_name']} · {$app['business_name']}", $reason, ['user_id' => $app['user_id']]);
             if ($app['user_id']) {
                 notify((int)$app['user_id'], 'approval', 'Owner application ' . strtolower($status),
@@ -224,6 +224,7 @@ function admin_business(): void {
     $lot = find_lot(query_int('id')) ?? throw new HttpError(404, 'Business not found.');
     send_security_headers('maptiler');
     render('admin/business', maptiler_assets() + ['title' => $lot['name'], 'lot' => $lot, 'images' => lot_images($lot['id']), 'mapData' => [lot_map_data($lot, 'admin/business')],
+        'docs' => lot_documents($lot['id']), 'docsReady' => lot_documents_ready($lot['id']),
         'guardCount' => (int)db_value("SELECT COUNT(*) FROM guard_assignments WHERE lot_id = ? AND status = 'Active'", [$lot['id']]),
         'history' => db_all("SELECT r.*, u.full_name AS admin_name FROM approval_records r LEFT JOIN users u ON u.id = r.admin_id WHERE subject_type = 'business' AND subject_id = ? ORDER BY r.id DESC", [$lot['id']])]);
 }
@@ -247,6 +248,9 @@ function admin_business_decide(): void {
             if (in_array($action, ['reject', 'suspend'], true) && mb_strlen($reason) < 5) {
                 throw new UserError('Give a reason of at least 5 characters.');
             }
+            if ($action === 'approve' && !lot_documents_ready($id)) {
+                throw new UserError('Verify the land title and business permit of this business before approving it.');
+            }
             db_run('UPDATE parking_lots SET approval_status = ?, approval_note = ? WHERE id = ?', [$new, $reason ?: null, $id]);
             $label = $action === 'reinstate' ? 'Reinstated' : $new;
             db_run("INSERT INTO approval_records (subject_type, subject_id, subject_name, decision, reason, admin_id) VALUES ('business', ?, ?, ?, ?, ?)",
@@ -262,6 +266,38 @@ function admin_business_decide(): void {
         flash($ex->getMessage(), 'error');
     }
     redirect('admin/business', ['id' => $id]);
+}
+
+/**
+ * Verifies or rejects one document of a business. Verifying the land title also confirms that the name on it
+ * matches the owner. A rejection tells the owner what to upload again.
+ */
+function admin_lot_document_decide(): void {
+    $doc = db_one('SELECT d.*, l.name AS lot_name, l.owner_id, u.full_name AS owner_name FROM lot_documents d
+        JOIN parking_lots l ON l.id = d.lot_id JOIN users u ON u.id = l.owner_id WHERE d.id = ?', [(int)input('id')]) ?? throw new HttpError(404, 'Document not found.');
+    $verify = input('decision') === 'verify';
+    $reason = input('reason');
+    $problem = match (true) {
+        $verify && $doc['doc_type'] === 'Land Title' && input('name_match') !== '1' => "Confirm that the name on the land title matches the owner, {$doc['owner_name']}.",
+        !$verify && mb_strlen($reason) < 5 => 'Give a reason of at least 5 characters to reject a document.',
+        default => null,
+    };
+    if ($problem) {
+        flash($problem, 'error');
+        redirect('admin/business', ['id' => $doc['lot_id']]);
+    }
+    db_transaction(function () use ($doc, $verify, $reason): void {
+        db_run('UPDATE lot_documents SET status = ?, reject_reason = ?, reviewed_by = ?, reviewed_at = NOW() WHERE id = ?',
+            [$verify ? 'verified' : 'rejected', $verify ? null : $reason, uid(), $doc['id']]);
+        log_activity('approval', ($verify ? 'Verified' : 'Rejected') . ' business document', "{$doc['lot_name']} · {$doc['doc_type']}", $verify ? '' : $reason,
+            ['lot_id' => $doc['lot_id'], 'user_id' => $doc['owner_id']]);
+        if (!$verify) {
+            notify((int)$doc['owner_id'], 'approval', "{$doc['lot_name']}: {$doc['doc_type']} rejected", "$reason Upload a new file under Documents.",
+                url('owner/business', ['id' => $doc['lot_id'], 'tab' => 'documents']));
+        }
+    });
+    flash($doc['doc_type'] . ($verify ? ' verified.' : ' rejected. The owner was notified.'));
+    redirect('admin/business', ['id' => $doc['lot_id']]);
 }
 
 function admin_monitoring(): void {

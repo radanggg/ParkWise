@@ -4,6 +4,15 @@ declare(strict_types=1);
 /** The guard's lots and the selected one. The selection is checked against active assignments on every request. */
 function guard_context(int $requestedLot): array {
     $lots = guard_lots(uid());
+    // Signed in at the gate: only the business the guard signed in at.
+    if (gate_lot()) {
+        $lots = array_values(array_filter($lots, static fn(array $l) => $l['id'] === gate_lot()));
+        if (!$lots) {
+            end_session();
+            flash('Your assignment at this business is no longer active. Ask the owner.', 'warning');
+            redirect('login', ['as' => 'guard']);
+        }
+    }
     $wanted = $requestedLot ?: (int)($_SESSION['guard_lot'] ?? 0);
     $selected = null;
     foreach ($lots as $l) {

@@ -2,8 +2,9 @@
 declare(strict_types=1);
 
 /**
- * Owner applications, from two places: applicants (accounts made with Register Your Business) and
- * customers (Become an Owner). Both wait for Super Admin approval; a customer keeps customer access after it.
+ * Owner applications: a customer chooses Become an Owner and proves their identity with a valid ID. After the
+ * Super Admin approves, they add parking businesses, each with its own ownership documents, and keep customer access.
+ * Applicants (accounts from the retired Register Your Business page) can still follow their application here.
  */
 
 function latest_application(): ?array {
@@ -41,8 +42,8 @@ function do_apply_submit(): void {
     if ((latest_application()['status'] ?? '') === 'Pending') {
         throw new UserError('An application is already under review.');
     }
-    [$business, $phone] = [input('business_name'), input('phone')];
-    $errors = application_errors($business, $phone);
+    $phone = input('phone');
+    $errors = application_errors($phone);
     if (!password_verify((string)($_POST['password'] ?? ''), $user['password_hash'])) {
         $errors['password'] = 'The password is incorrect.';
     }
@@ -54,11 +55,11 @@ function do_apply_submit(): void {
         back_with_errors($fileErrors, 'apply');
     }
     try {
-        db_transaction(fn() => save_owner_application($user, $business, $phone, $stored));
+        db_transaction(fn() => save_owner_application($user, $phone, $stored));
     } catch (Throwable $ex) {
         discard_documents($stored);
         if ($ex instanceof UserError) {
-            back_with_errors(['business_name' => $ex->getMessage()], 'apply');
+            back_with_errors(['phone' => $ex->getMessage()], 'apply');
         }
         throw $ex;
     }

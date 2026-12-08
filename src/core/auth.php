@@ -39,6 +39,10 @@ function current_user(): ?array {
         $reason = 'Your session has expired. Please sign in again.';
     }
     $roles = $row ? user_roles((int)$row['id']) : [];
+    // A guard who signed in at the gate by name holds only the guard terminal, never the person's other accounts.
+    if (!empty($_SESSION['gate_lot'])) {
+        $roles = array_values(array_intersect($roles, ['guard']));
+    }
     if (!$reason && !$roles) {
         $reason = 'This account has no active role.';
     }
@@ -95,6 +99,23 @@ function begin_session(array $user): void {
     ];
 }
 
+/**
+ * Gate sign-in of a guard (the business and the guard's name, see find_gate_guard()). The session opens only the
+ * guard terminal of that one business.
+ */
+function begin_gate_session(array $guard, int $lotId): void {
+    begin_session($guard);
+    $_SESSION['role'] = 'guard';
+    $_SESSION['gate_lot'] = $lotId;
+    $_SESSION['guard_lot'] = $lotId;
+}
+
+/** The business a gate session is locked to, or 0 for a normal sign-in. */
+function gate_lot(): int {
+    return (int)($_SESSION['gate_lot'] ?? 0);
+}
+
+const GATE_LOGIN_MAX_FAILED = 10;
 const LOGIN_MAX_PER_EMAIL = 5;
 const LOGIN_MAX_PER_IP = 30;
 
@@ -137,7 +158,7 @@ function set_password(int $userId, string $password, bool $mustChange = false): 
 
 /** @param array{first:string,middle:string,last:string} $name */
 /** $acceptedTerms: the person agreed to the Terms and Conditions when signing up (accounts made by others have not). */
-function create_user(array $name, string $email, string $phone, string $password, array $roles, bool $mustChange = false, bool $acceptedTerms = false): int {
+function create_user(array $name, ?string $email, string $phone, string $password, array $roles, bool $mustChange = false, bool $acceptedTerms = false): int {
     return db_transaction(function () use ($name, $email, $phone, $password, $roles, $mustChange, $acceptedTerms): int {
         db_run('INSERT INTO users (first_name, middle_name, last_name, email, phone, password_hash, must_change_password, terms_accepted_at) VALUES (?, ?, ?, ?, ?, ?, ?, ' . ($acceptedTerms ? 'NOW()' : 'NULL') . ')',
             [$name['first'], $name['middle'] ?: null, $name['last'], $email, $phone ?: null, password_hash($password, PASSWORD_DEFAULT), (int)$mustChange]);

@@ -109,7 +109,7 @@ $withParking = count(array_filter($barangays, static fn($b) => $b['lots'] > 0));
       <div class="lp-empty" data-reveal>
         <span class="lp-empty-icon"><?= icon('building', 26) ?></span>
         <div><h3>The first parking businesses are on their way.</h3><p>Owners are submitting their documents for verification. Approved businesses appear here with their live space counts.</p></div>
-        <a class="btn btn-primary" href="<?= e(url('register')) ?>">List Your Parking Business</a>
+        <a class="btn btn-primary" href="<?= e(url(current_user() ? 'apply' : 'signup')) ?>"><?= current_user() ? 'Become an Owner' : 'Create an Account' ?></a>
       </div>
     <?php endif; ?>
   </div>
@@ -120,8 +120,9 @@ $withParking = count(array_filter($barangays, static fn($b) => $b['lots'] > 0));
     <div class="lp-owner-media" data-reveal>
       <img src="https://images.unsplash.com/photo-1470224114660-3f6686c562eb?auto=format&amp;fit=crop&amp;w=1200&amp;q=75" alt="Marked parking spaces with a car parked in one of them" loading="lazy">
       <ol class="lp-owner-card" aria-label="How a business goes live">
-        <li class="done"><span><?= icon('file', 16) ?></span><div><b>Apply</b><small>Business details and documents</small></div></li>
-        <li class="done"><span><?= icon('shield', 16) ?></span><div><b>Get verified</b><small>Land title, permit and ID checked</small></div></li>
+        <li class="done"><span><?= icon('user', 16) ?></span><div><b>Create an account</b><small>The same free account drivers use</small></div></li>
+        <li class="done"><span><?= icon('shield', 16) ?></span><div><b>Become an Owner</b><small>Confirm your identity with a valid ID</small></div></li>
+        <li class="done"><span><?= icon('file', 16) ?></span><div><b>Add each business</b><small>With its land title and business permit</small></div></li>
         <li class="live"><span><?= icon('check', 16) ?></span><div><b>Go live</b><small>Drivers see your free spaces</small></div></li>
       </ol>
     </div>
@@ -136,8 +137,9 @@ $withParking = count(array_filter($barangays, static fn($b) => $b['lots'] > 0));
         <li data-reveal><span><?= icon('chart', 19) ?></span><div><b>Reports</b><p>Entries, peak hours, average stay and revenue for any date range, ready to export.</p></div></li>
       </ul>
       <div class="lp-owner-cta" data-reveal>
-        <a class="btn btn-primary btn-lg" href="<?= e(url('register')) ?>"><?= icon('building', 18) ?>Apply as an Owner</a>
-        <p class="muted small">Free to apply. Your documents are reviewed by the ParkWise administrator.<br>Already a driver on ParkWise? <a href="<?= e(url('login')) ?>">Sign in</a> and choose Become an Owner.</p>
+        <?php if (current_user()): ?><a class="btn btn-primary btn-lg" href="<?= e(url('apply')) ?>"><?= icon('building', 18) ?>Become an Owner</a>
+        <?php else: ?><a class="btn btn-primary btn-lg" href="<?= e(url('signup')) ?>"><?= icon('user', 18) ?>Create a Free Account</a><?php endif; ?>
+        <p class="muted small">Owners start with a ParkWise account, then choose Become an Owner.<br>Already have one? <a href="<?= e(url('login')) ?>">Sign in</a> and choose Become an Owner from the menu.</p>
       </div>
     </div>
   </div>

@@ -12,20 +12,20 @@ $isCustomer ??= false;
   <div class="feature-hero-copy">
     <p class="eyebrow eyebrow-light"><?= $isCustomer ? 'For parking owners' : 'Owner application' ?></p>
     <h1><?= $pending ? 'Your application is being reviewed.' : ($app ? 'Your application needs changes.' : ($isCustomer ? 'Your parking space deserves more drivers.' : 'Apply for owner access.')) ?></h1>
-    <p><?= $pending ? 'The Super Admin checks your documents. You will get a notification when it is decided.'
-      : ($app ? 'Correct the details below and send the documents again.' : 'Publish live availability, assign guards, and track revenue across your locations.') ?></p>
+    <p><?= $pending ? 'The administrator checks your valid ID. You will get a notification when it is decided.'
+      : ($app ? 'Correct the details below and send your ID again.' : 'Confirm who you are with a valid ID. After approval you add your parking businesses, each with its land title and business permit.') ?></p>
     <?php if ($canApply): ?><a class="btn btn-white btn-lg" href="#apply"><?= $app ? 'Apply Again' : 'Start Application' ?> →</a><?php endif; ?>
   </div>
   <ol class="feature-steps" aria-label="How approval works">
-    <li class="<?= $app ? 'done' : 'current' ?>"><span>1</span><div><b>Submit Documents</b><small>Land title, business permit, valid ID</small></div></li>
+    <li class="<?= $app ? 'done' : 'current' ?>"><span>1</span><div><b>Confirm Your Identity</b><small>A valid government ID</small></div></li>
     <li class="<?= $pending ? 'current' : '' ?>"><span>2</span><div><b>Verification</b><small>Reviewed by the Super Admin</small></div></li>
-    <li><span>3</span><div><b>Owner Access</b><small><?= $isCustomer ? 'Your customer account is kept' : 'Add your parking businesses and guards' ?></small></div></li>
+    <li><span>3</span><div><b>Add Your Businesses</b><small>Each with its land title and business permit</small></div></li>
   </ol>
 </section>
 
 <?php if ($app): ?>
 <section class="panel">
-  <div class="panel-head"><div><h2>Application Status</h2><p class="muted small"><?= e($app['business_name']) ?> · submitted <?= e(when($app['created_at'], 'M j, Y')) ?></p></div><?= status_badge($app['status']) ?></div>
+  <div class="panel-head"><div><h2>Application Status</h2><p class="muted small">Submitted <?= e(when($app['created_at'], 'M j, Y')) ?></p></div><?= status_badge($app['status']) ?></div>
   <?php if ($app['rejection_reason']): ?><div class="panel-body"><div class="alert alert-red"><span><b>Reason:</b> <?= e($app['rejection_reason']) ?></span></div></div><?php endif; ?>
   <div class="doc-grid panel-body">
     <?php foreach ($docs as $d): ?>
@@ -41,13 +41,13 @@ $isCustomer ??= false;
 
 <?php if ($canApply): ?>
 <section class="panel" id="apply">
-  <div class="panel-head"><div><h2><?= $app ? 'Apply Again' : 'Owner Application' ?></h2><p class="muted small">All documents are required.</p></div></div>
+  <div class="panel-head"><div><h2><?= $app ? 'Apply Again' : 'Owner Application' ?></h2><p class="muted small">Your ID is seen only by you and the ParkWise administrator.</p></div></div>
   <div class="panel-body">
     <form class="form" method="post" action="<?= e(url('apply/submit')) ?>" enctype="multipart/form-data"><?= csrf_field() ?>
-      <fieldset class="form-section"><header><h3><span class="step-no">1</span>Business Information</h3></header>
-        <div class="form-grid"><?= field('business_name', 'Business Name', $app['business_name'] ?? '', ['required' => true, 'attrs' => 'maxlength="150"']) ?><?= field('phone', 'Contact Number', $user['phone'], ['type' => 'tel', 'required' => true]) ?></div>
+      <fieldset class="form-section"><header><h3><span class="step-no">1</span>Contact</h3></header>
+        <div class="form-grid"><?= field('phone', 'Contact Number', $user['phone'], ['type' => 'tel', 'required' => true]) ?></div>
       </fieldset>
-      <fieldset class="form-section"><header><h3><span class="step-no">2</span>Ownership Documents</h3><p>JPG, PNG or PDF, up to 8 MB each.</p></header>
+      <fieldset class="form-section"><header><h3><span class="step-no">2</span>Valid ID</h3><p>A government-issued photo ID in your name. JPG, PNG or PDF, up to 8 MB. Land titles and business permits are attached later, to each business.</p></header>
         <?= partial('application_documents', ['applicant' => $user['full_name']]) ?>
       </fieldset>
       <fieldset class="form-section"><header><h3><span class="step-no">3</span>Confirmation</h3></header>

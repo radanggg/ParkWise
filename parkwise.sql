@@ -23,7 +23,8 @@ CREATE TABLE users (
   last_name VARCHAR(60) NOT NULL,
   -- Filled in by the database from the name parts; used wherever a name is displayed.
   full_name VARCHAR(185) GENERATED ALWAYS AS (CONCAT_WS(' ', first_name, NULLIF(middle_name, ''), NULLIF(last_name, ''))) STORED,
-  email VARCHAR(160) NOT NULL,
+  -- NULL for guards added by an owner: they sign in at the gate with the business and their name.
+  email VARCHAR(160) DEFAULT NULL,
   phone VARCHAR(40) DEFAULT NULL,
   password_hash VARCHAR(255) NOT NULL,
   status ENUM('Active','Warned','Suspended','Revoked') NOT NULL DEFAULT 'Active',
@@ -158,6 +159,25 @@ CREATE TABLE lot_images (
   created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
   KEY idx_images_lot (lot_id),
   CONSTRAINT fk_images_lot FOREIGN KEY (lot_id) REFERENCES parking_lots(id) ON DELETE CASCADE
+) ENGINE=InnoDB;
+
+-- Each business proves that its lot belongs to the owner and that it may operate: verified by the Super Admin before approval.
+CREATE TABLE lot_documents (
+  id INT AUTO_INCREMENT PRIMARY KEY,
+  lot_id INT NOT NULL,
+  doc_type VARCHAR(60) NOT NULL,
+  name_on_doc VARCHAR(120) DEFAULT NULL,
+  file_path VARCHAR(255) NOT NULL,
+  file_name VARCHAR(255) DEFAULT NULL,
+  file_size INT DEFAULT NULL,
+  status ENUM('pending','verified','rejected') NOT NULL DEFAULT 'pending',
+  reject_reason TEXT DEFAULT NULL,
+  uploaded_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  reviewed_by INT DEFAULT NULL,
+  reviewed_at DATETIME DEFAULT NULL,
+  UNIQUE KEY uq_lot_doc (lot_id, doc_type),
+  CONSTRAINT fk_lotdoc_lot FOREIGN KEY (lot_id) REFERENCES parking_lots(id) ON DELETE CASCADE,
+  CONSTRAINT fk_lotdoc_admin FOREIGN KEY (reviewed_by) REFERENCES users(id) ON DELETE SET NULL
 ) ENGINE=InnoDB;
 
 
@@ -330,7 +350,8 @@ CREATE TABLE owner_applications (
   business_name VARCHAR(150) DEFAULT NULL,
   status ENUM('Pending','Approved','Rejected') NOT NULL DEFAULT 'Pending',
   rejection_reason TEXT DEFAULT NULL,
-  title_matches TINYINT(1) NOT NULL DEFAULT 0,
+  -- The Super Admin confirmed that the name on the valid ID matches the applicant.
+  name_matches TINYINT(1) NOT NULL DEFAULT 0,
   created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
   KEY idx_app_status (status),
   CONSTRAINT fk_app_user FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE SET NULL

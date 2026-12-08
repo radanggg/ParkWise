@@ -50,44 +50,91 @@ function guard_lots(int $guardId): array {
 }
 
 function lot_guards(int $lotId): array {
-    return db_all("SELECT a.*, u.full_name, u.email, u.phone, u.status AS account_status,
+    return db_all("SELECT a.*, u.full_name, u.first_name, u.last_name, u.email, u.phone, u.status AS account_status,
             (SELECT COUNT(*) FROM parking_sessions s WHERE s.lot_id = a.lot_id AND s.guard_in_id = a.guard_id AND s.time_in >= CURDATE()) AS entries_today
         FROM guard_assignments a JOIN users u ON u.id = a.guard_id WHERE a.lot_id = ? AND a.status <> 'Removed' ORDER BY u.full_name", [$lotId]);
 }
 
+/** Names are typed by hand at the gate: compare them without letter case, dots, commas or extra spaces. */
+function person_key(string $name): string {
+    $plain = (string)preg_replace('/[^\p{L}\p{N}\s-]/u', '', mb_strtolower($name));
+    return trim((string)preg_replace('/\s+/u', ' ', $plain));
+}
+
+/** Contact numbers in any format: digits only, +63 written as 0. */
+function phone_key(string $phone): string {
+    $digits = (string)preg_replace('/\D/', '', $phone);
+    return str_starts_with($digits, '63') && strlen($digits) === 12 ? '0' . substr($digits, 2) : $digits;
+}
+
+/** The ways a guard's name can be typed at the gate: full name, or first and last name. */
+function guard_name_keys(array $user): array {
+    return array_unique([person_key((string)$user['full_name']), person_key($user['first_name'] . ' ' . $user['last_name'])]);
+}
+
 /**
- * Assigns an existing guard by email, or creates the guard account.
- * @return string|null temporary password when an account was created
+ * Adds a guard to a business by name and contact number. Guards have no email or password: they sign in at the
+ * gate by choosing the business and typing their name. A guard already working elsewhere (same name and contact
+ * number, for any owner) is the same person and now also works here; otherwise the guard is created.
+ * @return array{guard_id:int, existing:bool, name:string}
  */
-function assign_guard(int $lotId, array $owner, array $name, string $email, string $phone, string $entrance, string $shift): ?string {
-    return db_transaction(function () use ($lotId, $owner, $name, $email, $phone, $entrance, $shift): ?string {
-        $lot = find_lot($lotId);
-        $user = db_one('SELECT * FROM users WHERE email = ?', [$email]);
-        $temp = null;
-        if ($user) {
-            if (!in_array('guard', user_roles((int)$user['id']), true)) {
-                throw new UserError('This email is registered to a non-guard account.');
+function assign_guard(int $lotId, array $owner, array $name, string $phone, string $entrance, string $shift): array {
+    return db_transaction(function () use ($lotId, $owner, $name, $phone, $entrance, $shift): array {
+        // Serialise adds at this business, so two guards with the same name cannot slip in together.
+        $lot = db_one('SELECT id, name FROM parking_lots WHERE id = ? FOR UPDATE', [$lotId]) ?? throw new UserError('Business not found.');
+        $wanted = person_key(implode(' ', array_filter($name)));
+        $existing = null;
+        foreach (db_all("SELECT u.* FROM users u JOIN user_roles r ON r.user_id = u.id AND r.role = 'guard' WHERE u.last_name = ?", [$name['last']]) as $u) {
+            if (in_array($wanted, guard_name_keys($u), true) && $u['phone'] !== null && phone_key($u['phone']) === phone_key($phone)) {
+                $existing = $u;
+                break;
             }
-            if (!in_array($user['status'], LOGIN_ALLOWED, true)) {
-                throw new UserError('This guard account is suspended by the platform administrator.');
-            }
-            $guardId = (int)$user['id'];
-        } else {
-            $temp = temporary_password();
-            $guardId = create_user($name, $email, $phone, $temp, ['guard'], true);
         }
-        $current = db_value('SELECT status FROM guard_assignments WHERE guard_id = ? AND lot_id = ?', [$guardId, $lotId]);
-        if ($current !== false && $current !== 'Removed') {
-            throw new UserError('This guard is already assigned to this business.');
+        if ($existing && !in_array($existing['status'], LOGIN_ALLOWED, true)) {
+            throw new UserError('This guard is ' . strtolower($existing['status']) . ' by the ParkWise administrator.');
+        }
+        $guardId = $existing ? (int)$existing['id'] : 0;
+        // At one business, every guard's name must be different: the name is how a guard signs in there.
+        foreach (lot_guards($lotId) as $g) {
+            if ((int)$g['guard_id'] === $guardId) {
+                throw new UserError("{$g['full_name']} is already a guard at this business.");
+            }
+            if (array_intersect([$wanted, person_key($name['first'] . ' ' . $name['last'])], guard_name_keys($g))) {
+                throw new UserError("Another guard at this business is named {$g['full_name']}. Add a middle name or initial so each guard can sign in by name.");
+            }
+        }
+        if (!$existing) {
+            // An unusable random password: guards added here never sign in with a password.
+            $guardId = create_user($name, null, $phone, bin2hex(random_bytes(24)), ['guard']);
         }
         db_run("INSERT INTO guard_assignments (guard_id, lot_id, entrance, shift_hours, assigned_by) VALUES (?, ?, ?, ?, ?)
                 ON DUPLICATE KEY UPDATE entrance = VALUES(entrance), shift_hours = VALUES(shift_hours), assigned_by = VALUES(assigned_by), status = 'Active'",
             [$guardId, $lotId, $entrance, $shift, $owner['id']]);
-        $guardName = $user['full_name'] ?? implode(' ', array_filter($name));
-        log_activity('guard', 'Guard assigned', "$guardName · {$lot['name']}", '', ['user_id' => $guardId, 'lot_id' => $lotId], $owner);
-        notify($guardId, 'account', 'New assignment', "You are now assigned to {$lot['name']} ($entrance, $shift).", url('guard/dashboard', ['lot' => $lotId]));
-        return $temp;
+        $guardName = $existing['full_name'] ?? implode(' ', array_filter($name));
+        log_activity('guard', 'Guard assigned', "$guardName · {$lot['name']}", $existing ? 'Already a guard at other businesses' : 'New guard',
+            ['user_id' => $guardId, 'lot_id' => $lotId], $owner);
+        notify($guardId, 'account', 'New assignment', "You are now a guard at {$lot['name']} ($entrance, $shift).", url('guard/dashboard'));
+        return ['guard_id' => $guardId, 'existing' => (bool)$existing, 'name' => $guardName];
     });
+}
+
+/**
+ * Gate sign-in: the active guard of this business with this name, or null. Throws when two guards there share
+ * the name (possible only for guards assigned before names had to be different).
+ */
+function find_gate_guard(int $lotId, string $typedName): ?array {
+    $key = person_key($typedName);
+    if ($key === '' || mb_strlen($key) > 185) {
+        return null;
+    }
+    $hits = array_values(array_filter(db_all("SELECT u.* FROM guard_assignments a JOIN users u ON u.id = a.guard_id
+            JOIN user_roles r ON r.user_id = u.id AND r.role = 'guard'
+            WHERE a.lot_id = ? AND a.status = 'Active' AND u.status IN ('Active','Warned')", [$lotId]),
+        static fn(array $u) => in_array($key, guard_name_keys($u), true)));
+    if (count($hits) > 1) {
+        throw new UserError('Two guards at this business have that name. Ask the owner to add a middle name to one of them.');
+    }
+    return $hits[0] ?? null;
 }
 
 /** Changes one assignment only. The guard's other businesses are never touched. */

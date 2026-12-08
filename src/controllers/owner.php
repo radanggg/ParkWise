@@ -19,13 +19,24 @@ function owner_businesses(): void {
             default => true,
         };
     }));
+    $ids = array_column($lots, 'id');
+    $in = $ids ? implode(',', array_fill(0, count($ids), '?')) : '0';
     send_security_headers('maptiler');
-    render('owner/businesses', maptiler_assets() + ['title' => 'My Parking Businesses', 'lots' => $filtered, 'allCount' => $all, 'totals' => owner_totals(uid()),
+    render('owner/businesses', maptiler_assets() + ['title' => 'Dashboard', 'lots' => $filtered, 'allCount' => $all, 'totals' => owner_totals(uid()),
+        // Per business: active guards and documents still to upload or fix, for the cards.
+        'guardCounts' => array_column(db_all("SELECT lot_id, COUNT(*) n FROM guard_assignments WHERE status = 'Active' AND lot_id IN ($in) GROUP BY lot_id", $ids), 'n', 'lot_id'),
+        'docState' => array_combine($ids, array_map('lot_document_state', $ids)),
+        // Every guard working at the owner's businesses, with those businesses. A guard may also work for other owners.
+        'guards' => db_all("SELECT u.id, u.full_name, u.phone, u.status AS account_status, COUNT(*) AS jobs, SUM(a.status = 'Active') AS active,
+                GROUP_CONCAT(CONCAT(l.name, IF(a.status = 'Active', '', ' (suspended)')) ORDER BY l.name SEPARATOR '|') AS businesses
+            FROM guard_assignments a JOIN users u ON u.id = a.guard_id JOIN parking_lots l ON l.id = a.lot_id
+            WHERE l.owner_id = ? AND a.status <> 'Removed' GROUP BY u.id, u.full_name, u.phone, u.status ORDER BY u.full_name", [uid()]),
+        'openAdd' => query('add') === '1',
         'mapData' => array_map(static fn($l) => lot_map_data($l, 'owner/business'), $filtered)]);
 }
 
 const OWNER_TABS = ['overview' => 'Overview', 'transactions' => 'Transactions', 'reservations' => 'Reservations', 'reports' => 'Reports',
-    'guards' => 'Guards', 'reviews' => 'Reviews', 'settings' => 'Settings'];
+    'guards' => 'Guards', 'documents' => 'Documents', 'reviews' => 'Reviews', 'settings' => 'Settings'];
 /** Former tabs, now part of Reports. Old links keep working. */
 const OWNER_TAB_ALIASES = ['history' => 'reports', 'revenue' => 'reports'];
 
@@ -46,11 +57,12 @@ function owner_business(): void {
     $lot = owned_lot(query_int('id'), uid());
     $tab = OWNER_TAB_ALIASES[query('tab')] ?? query('tab');
     $tab = isset(OWNER_TABS[$tab]) ? $tab : 'overview';
-    $data = ['title' => $lot['name'], 'lot' => $lot, 'tab' => $tab];
+    $data = ['title' => $lot['name'], 'lot' => $lot, 'tab' => $tab, 'docsToFix' => lot_documents_to_fix($lot['id'])];
     switch ($tab) {
         case 'overview':
             $data += ['today' => lot_today($lot['id']), 'images' => lot_images($lot['id']), 'mapData' => [lot_map_data($lot, 'owner/business')],
-                'guards' => lot_guards($lot['id']),
+                'guards' => lot_guards($lot['id']), 'docs' => lot_documents($lot['id']),
+                'upcoming' => count(lot_upcoming_reservations($lot['id'])),
                 'recent' => db_all('SELECT * FROM parking_sessions WHERE lot_id = ? ORDER BY COALESCE(time_out, time_in) DESC, id DESC LIMIT 6', [$lot['id']])];
             break;
         case 'transactions':
@@ -89,6 +101,9 @@ function owner_business(): void {
         case 'guards':
             $data['guards'] = lot_guards($lot['id']);
             break;
+        case 'documents':
+            $data['docs'] = lot_documents($lot['id']);
+            break;
         case 'reviews':
             $data['reviews'] = lot_reviews($lot['id']);
             break;
@@ -104,27 +119,39 @@ function owner_business(): void {
     render('owner/business', $data);
 }
 
+/** Adding a business is a pop-up form on the dashboard; this address opens it. */
 function owner_business_new(): void {
-    send_security_headers('maptiler');
-    render('owner/business_new', maptiler_assets() + ['title' => 'Add Parking Business']);
+    redirect('owner/businesses', ['add' => 1]);
 }
 
+/** A new business with its ownership documents, sent for Super Admin approval. */
 function owner_business_create(): void {
     [$d, $errors] = validate_lot_input();
+    $errors += lot_document_errors();
     $files = uploaded_files('photos');
     if (count($files) > MAX_LOT_IMAGES) {
         $errors['photos'] = 'You can upload up to ' . MAX_LOT_IMAGES . ' photos.';
     }
     if ($errors) {
-        back_with_errors($errors, 'owner/business/new');
+        back_with_errors($errors, 'owner/businesses', ['add' => 1]);
     }
-    // The business, its rates and amenities are saved together or not at all.
-    $id = db_transaction(function () use ($d): int {
-        $id = create_lot(uid(), $d);
-        log_activity('business', 'Business registered', $d['name'], '', ['lot_id' => $id]);
-        notify_admins('New business registration', "{$d['name']} is waiting for approval.", url('admin/business', ['id' => $id]));
-        return $id;
-    });
+    [$stored, $fileErrors] = store_lot_documents();
+    if ($fileErrors) {
+        back_with_errors($fileErrors, 'owner/businesses', ['add' => 1]);
+    }
+    // The business, its rates, amenities and documents are saved together or not at all.
+    try {
+        $id = db_transaction(function () use ($d, $stored): int {
+            $id = create_lot(uid(), $d);
+            save_lot_documents($id, $stored, current_user()['full_name']);
+            log_activity('business', 'Business registered', $d['name'], 'Documents: ' . implode(', ', array_keys($stored)), ['lot_id' => $id]);
+            notify_admins('New business registration', "{$d['name']} and its documents are waiting for approval.", url('admin/business', ['id' => $id]));
+            return $id;
+        });
+    } catch (Throwable $ex) {
+        discard_documents($stored);
+        throw $ex;
+    }
     try {
         add_lot_images($id, $files);
         flash("{$d['name']} submitted for approval.");
@@ -201,6 +228,10 @@ function owner_business_resubmit(): void {
     if ($lot['approval_status'] !== 'Rejected') {
         throw new UserError('Only rejected businesses can be resubmitted.');
     }
+    if (lot_documents_to_fix($lot['id'])) {
+        flash('Upload the missing or rejected documents first, under Documents.', 'error');
+        redirect('owner/business', ['id' => $lot['id'], 'tab' => 'documents']);
+    }
     db_run("UPDATE parking_lots SET approval_status = 'Pending' WHERE id = ?", [$lot['id']]);
     log_activity('business', 'Business resubmitted', $lot['name'], '', ['lot_id' => $lot['id']]);
     notify_admins('Business resubmitted', "{$lot['name']} is waiting for approval.", url('admin/business', ['id' => $lot['id']]));
@@ -208,17 +239,14 @@ function owner_business_resubmit(): void {
     redirect('owner/business', ['id' => $lot['id']]);
 }
 
+/** Adds a guard by name and contact number. No email or password: the guard signs in at the gate by name. */
 function owner_guard_assign(): void {
     $lot = posted_lot();
-    [$name, $email, $phone] = [name_input(), strtolower(input('email')), input('phone')];
-    $errors = [];
-    $exists = (bool)db_value('SELECT 1 FROM users WHERE email = ?', [$email]);
-    $personErrors = person_errors($name, $email, $phone);
-    if ($exists) {
-        // An existing guard keeps their own name and phone, so only the email matters.
-        $personErrors = [];
+    [$name, $phone] = [name_input(), input('phone')];
+    $errors = name_errors($name);
+    if (!preg_match('/^\+?[0-9 ()-]{7,20}$/', $phone)) {
+        $errors['phone'] = 'Enter the guard\'s contact number. It tells guards with the same name apart.';
     }
-    $errors += $personErrors;
     $entrance = input('entrance') ?: 'Main entrance';
     $shift = input('shift_hours') ?: '8 AM - 4 PM';
     if (mb_strlen($entrance) > 100 || mb_strlen($shift) > 80) {
@@ -226,18 +254,43 @@ function owner_guard_assign(): void {
     }
     if (!$errors) {
         try {
-            $temp = assign_guard($lot['id'], current_user(), $name, $email, $phone, $entrance, $shift);
+            $added = assign_guard($lot['id'], current_user(), $name, $phone, $entrance, $shift);
         } catch (UserError $ex) {
-            $errors['email'] = $ex->getMessage();
+            $errors['first_name'] = $ex->getMessage();
         }
     }
     if ($errors) {
         back_with_errors($errors, 'owner/business', ['id' => $lot['id'], 'tab' => 'guards']);
     }
-    flash($temp
-        ? "Guard account created for $email. Temporary password: $temp (displayed once; change required at first sign-in)."
-        : 'Guard assigned.', $temp ? 'sticky' : 'success');
+    flash($added['existing']
+        ? "{$added['name']} already works as a guard at other businesses and is now a guard here too."
+        : "{$added['name']} was added. They sign in at the gate by choosing {$lot['name']} and typing their name.");
     redirect('owner/business', ['id' => $lot['id'], 'tab' => 'guards']);
+}
+
+/** Uploads or replaces one document of a business. It goes back to pending review by the Super Admin. */
+function owner_document_upload(): void {
+    $lot = posted_lot();
+    $type = input('doc_type');
+    if (!isset(LOT_DOCUMENTS[$type])) {
+        throw new HttpError(400, 'Unknown document.');
+    }
+    $field = lot_document_field($type);
+    $back = ['id' => $lot['id'], 'tab' => 'documents'];
+    if (($_FILES[$field]['error'] ?? UPLOAD_ERR_NO_FILE) === UPLOAD_ERR_NO_FILE) {
+        back_with_errors([$field => "Choose the $type file."], 'owner/business', $back);
+    }
+    [$stored, $errors] = store_documents([$type => $field]);
+    if ($errors) {
+        back_with_errors($errors, 'owner/business', $back);
+    }
+    db_transaction(function () use ($lot, $stored, $type): void {
+        save_lot_documents($lot['id'], $stored, current_user()['full_name']);
+        log_activity('business', 'Document uploaded', "{$lot['name']} · $type", '', ['lot_id' => $lot['id']]);
+        notify_admins('Business document uploaded', "{$lot['name']}: a new $type is waiting for verification.", url('admin/business', ['id' => $lot['id']]));
+    });
+    flash("$type uploaded. The administrator will verify it" . ($lot['approval_status'] === 'Rejected' ? '; resubmit the business when every document is uploaded.' : '.'));
+    redirect('owner/business', $back);
 }
 
 function owner_guard_update(): void {

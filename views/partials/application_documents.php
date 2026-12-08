@@ -1,6 +1,6 @@
 <?php
-/** Upload cards for the three ownership documents. @var string $applicant default name on the land title and ID */
-$docHelp = ['Land Title' => 'Must match the applicant name.', 'Business Permit' => 'Valid permit to operate.', 'Valid ID' => 'Government-issued photo ID.'];
+/** Upload card for the owner application's valid ID (DOCUMENT_LABELS). @var string $applicant default name on the ID */
+$docHelp = ['Land Title' => 'Must match the applicant name.', 'Business Permit' => 'Valid permit to operate.', 'Valid ID' => 'Passport, driver\'s license, UMID, PhilSys or another government photo ID.'];
 $docIcons = ['Land Title' => 'file', 'Business Permit' => 'building', 'Valid ID' => 'user'];
 ?>
 <div class="doc-grid">

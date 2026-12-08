@@ -50,8 +50,13 @@ try {
     if ($method === 'POST') {
         verify_csrf();
     }
+    // A guard signed in at the gate by name uses the guard terminal only: no profile, password or other pages.
+    if ($user && gate_lot() && !in_array($access, ['public', 'guest'], true) && !str_starts_with($route, 'guard/')
+        && !in_array($route, ['logout', 'notifications/open', 'notifications/read', 'receipt'], true)) {
+        redirect('guard/dashboard');
+    }
     $passwordRoutes = ['password/change', 'profile/password', 'logout'];
-    if ($user && $user['must_change_password'] && !in_array($route, $passwordRoutes, true) && $route !== 'api/occupancy') {
+    if ($user && !gate_lot() && $user['must_change_password'] && !in_array($route, $passwordRoutes, true) && $route !== 'api/occupancy') {
         redirect('password/change');
     }
     $handler();

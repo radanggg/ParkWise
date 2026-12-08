@@ -34,6 +34,37 @@ db_transaction(function () use ($pw): void {
             'rates' => ['Car' => $rate(32, 20, 1, 20), 'Motorcycle' => $rate(20, 10, 2, 5)], 'amenities' => ['cctv', 'security', 'ev']] + $base),
     ];
     db_run("UPDATE parking_lots SET approval_status = 'Approved' WHERE id <> ?", [$lots[2]]);
+    // Business documents: sample PDFs (fixed file names, so running the seed again replaces them). Verified for the
+    // approved businesses; waiting for review at Canelar, which is waiting for approval.
+    $samplePdf = static function (string $file, array $lines): int {
+        $text = 'BT /F1 22 Tf 72 770 Td (' . array_shift($lines) . ') Tj /F1 12 Tf';
+        foreach ($lines as $line) {
+            $text .= ' 0 -24 Td (' . $line . ') Tj';
+        }
+        $text .= ' ET';
+        $objects = ['<< /Type /Catalog /Pages 2 0 R >>', '<< /Type /Pages /Kids [3 0 R] /Count 1 >>',
+            '<< /Type /Page /Parent 2 0 R /MediaBox [0 0 595 842] /Contents 4 0 R /Resources << /Font << /F1 5 0 R >> >> >>',
+            '<< /Length ' . strlen($text) . " >>\nstream\n$text\nendstream", '<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>'];
+        $pdf = "%PDF-1.4\n";
+        $offsets = [];
+        foreach ($objects as $i => $o) {
+            $offsets[] = strlen($pdf);
+            $pdf .= ($i + 1) . " 0 obj\n$o\nendobj\n";
+        }
+        $xref = strlen($pdf);
+        $pdf .= "xref\n0 " . (count($objects) + 1) . "\n0000000000 65535 f \n" . implode('', array_map(static fn($o) => sprintf("%010d 00000 n \n", $o), $offsets))
+            . "trailer\n<< /Size " . (count($objects) + 1) . " /Root 1 0 R >>\nstartxref\n$xref\n%%EOF\n";
+        return (int)file_put_contents(DOCUMENT_DIR . '/' . $file, $pdf);
+    };
+    foreach ($lots as $i => $lotId) {
+        $lot = db_one('SELECT l.name, u.full_name FROM parking_lots l JOIN users u ON u.id = l.owner_id WHERE l.id = ?', [$lotId]);
+        foreach (LOT_DOCUMENTS as $type => $_) {
+            $file = 'demo-' . $lotId . '-' . strtolower(str_replace(' ', '-', $type)) . '.pdf';
+            $size = $samplePdf($file, ["Sample $type", "Business: {$lot['name']}", "Name: {$lot['full_name']}", 'Demo data for testing ParkWise. Not a real document.']);
+            db_run('INSERT INTO lot_documents (lot_id, doc_type, name_on_doc, file_path, file_name, file_size, status, reviewed_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)',
+                [$lotId, $type, $lot['full_name'], $file, "sample-$file", $size, $lotId === $lots[2] ? 'pending' : 'verified', $lotId === $lots[2] ? null : date('Y-m-d H:i:s')]);
+        }
+    }
     foreach ([[$g1, $lots[0], $o1], [$g1, $lots[1], $o1], [$g1, $lots[3], $o2], [$g2, $lots[0], $o1]] as $a) {
         db_run('INSERT INTO guard_assignments (guard_id, lot_id, assigned_by) VALUES (?, ?, ?)', $a);
     }
@@ -94,7 +125,11 @@ db_transaction(function () use ($pw): void {
     book_reservation(db_one('SELECT * FROM users WHERE id = ?', [$c]), $lots[0], ['vehicle_type' => 'Car', 'plate' => 'ABC 1234', 'first_name' => 'Jamie',
         'last_name' => 'Cruz', 'phone' => '+63 917 555 1212', 'arrival' => date('Y-m-d\TH:i', (int)ceil((time() + 7200) / 300) * 300)]);
 });
+// A guard added the current way: by name and contact number only, no email or password.
+assign_guard((int)db_value("SELECT id FROM parking_lots WHERE name = 'Tetuan Parking Deck'"), db_one("SELECT * FROM users WHERE email = 'owner2@parkwise.test'"),
+    split_name('Dana Lim'), '+63 917 888 1234', 'Main entrance', '4 PM - 12 AM');
 $demoReceipt = db_value("SELECT receipt_no FROM parking_sessions WHERE plate_key = 'ABC1234' AND is_paid = 1 ORDER BY id LIMIT 1");
 echo "Demo data loaded. Every password is: $pw\nadmin@parkwise.test, owner@parkwise.test, owner2@parkwise.test, guard@parkwise.test, guard2@parkwise.test\n"
+    . "Guards sign in with Parking Guard on the sign-in page: e.g. Pilar Street Parking + \"Chris Reyes\", or Tetuan Parking Deck + \"Dana Lim\".\n"
     . "customer@parkwise.test is an optional driver account that holds plate ABC 1234 and a reservation at Pilar Street Parking in about 2 hours.\n"
     . "Drivers need no account. To try Find My Receipt and reviews: receipt $demoReceipt, plate ABC 1234 (Pilar Street Parking)\n";

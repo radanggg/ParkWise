@@ -58,10 +58,23 @@ Walk-in parking discovery and management for Zamboanga City. PHP 8.1+, MySQL/Mar
 - A plate joins a customer account only with the receipt number of a paid visit with that plate, and the history starts
   at that visit (`vehicles.verified_from`). Each plate is on one account at a time. A newer receipt moves it to another
   account, and the previous account is told. So knowing a plate number is not enough to follow a car.
-- Accounts: customers (optional, for drivers), owners (an applicant until the Super Admin approves the application),
-  guards (created by owners) and the Super Admin.
-- Owners apply in two ways: Register Your Business (a new applicant account), or Become an Owner from a customer
-  account, which keeps customer access after approval. Each business also needs Super Admin approval.
+- Accounts: customers (optional, for drivers), owners (customers whose Become an Owner application was approved),
+  guards (added by owners) and the Super Admin.
+- Owners start as customers. Become an Owner asks for a valid government ID, and the Super Admin confirms that the
+  name on it matches the account. The owner keeps customer access. There is no separate owner registration: the old
+  `?r=register` address leads to sign-up.
+- Each parking business needs its own documents (`lot_documents`): a land title or deed of sale in the owner's name,
+  and the business permit. The owner attaches them in the Add Parking Business pop-up, and can replace them under
+  the business's Documents tab. The Super Admin verifies both, confirming that the name on the title matches the
+  owner, before Approve is available. A rejected document goes back to the owner with the reason.
+- Guards have no email or password. An owner adds a guard to a business by name and contact number, and can add
+  any number of guards. The same name and contact number added by another owner is the same person, so one guard
+  can work at businesses of different owners. At one business, every guard's name must be different.
+- A guard signs in with Parking Guard on the sign-in page by choosing the business and typing their name. ParkWise
+  checks for an active guard with that name there (`find_gate_guard()`). The session opens only that business's
+  guard terminal: no profile, no other business, and none of the person's other roles. Failed tries are rate-limited.
+  Anyone who knows a guard's name and business can open that terminal, so owners should suspend or remove guards
+  who leave.
 - Coverage is Zamboanga City: every business belongs to one of the 98 barangays in the `areas` table.
 - Amenities come from a fixed list (`amenities`), so Find Parking can filter on them.
 - "Report incorrect info" on a business page creates a `lot_reports` row and notifies the Super Admin.
@@ -107,7 +120,7 @@ Walk-in parking discovery and management for Zamboanga City. PHP 8.1+, MySQL/Mar
   barangay, all generated from OpenStreetMap data, so the page credits OpenStreetMap contributors. Business pins
   use each business's own map location.
 - The Terms and Conditions, with the Data Privacy Notice, are at `?r=terms` and in `views/partials/terms_content.php`.
-  Signing up and Register Your Business require ticking the agreement, then confirming the details in a modal.
+  Signing up requires ticking the agreement, then confirming the details in a modal.
   `users.terms_accepted_at` records when the person agreed. Change `TERMS_EFFECTIVE` in `src/core/auth.php` when the
   terms change.
 
@@ -124,3 +137,5 @@ In Command Prompt, from the project folder:
 
 The second line imports `parkwise.sql` without its `CREATE DATABASE` and `USE` lines, which would otherwise switch to
 the live database. The tests change data, so run all five lines again for a fresh start.
+The demo data includes sample business documents, written to `storage/documents` as `demo-*.pdf`. Delete those
+files afterwards if the live site does not use the demo data.

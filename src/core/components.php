@@ -333,7 +333,7 @@ function navigation(string $role): array {
             ['Owner application', [$item('apply', 'My Application', 'file')]],
         ],
         'owner' => [
-            ['Overview', [$item('owner/businesses', 'My Parking Businesses', 'grid'), $item('owner/business/new', 'Add Parking Business', 'plus')]],
+            ['Overview', [$item('owner/businesses', 'Dashboard', 'grid'), $item('owner/businesses', 'Add Parking Business', 'plus', ['add' => 1])]],
             // Quick links into each business details page; the overview stays the one main dashboard.
             ['My businesses', array_map(static fn(array $l) => $item('owner/business', $l['name'], 'building', ['id' => (int)$l['id']]),
                 db_all('SELECT id, name FROM parking_lots WHERE owner_id = ? ORDER BY name LIMIT 8', [$uid]))],

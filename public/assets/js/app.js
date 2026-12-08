@@ -103,6 +103,48 @@
     form.dataset.sent = '1';
     setTimeout(() => $$('button', form).forEach((b) => { b.disabled = true; }), 0);
   });
+  // Pop-up forms in steps (Add Parking Business): one section at a time, each checked before the next. The form is
+  // novalidate so the browser never tries to point at a field in a hidden step; these checks do it step by step.
+  $$('form[data-wizard]').forEach((form) => {
+    const sections = $$('[data-step]', form);
+    const count = Math.max(...sections.map((s) => Number(s.dataset.step)));
+    let now = 1;
+    const fieldsOf = (n) => sections.filter((s) => Number(s.dataset.step) === n).flatMap((s) => $$('input, select, textarea', s));
+    const show = (n) => {
+      now = Math.min(Math.max(n, 1), count);
+      sections.forEach((s) => { s.hidden = Number(s.dataset.step) !== now; });
+      $$('[data-step-tab]', form).forEach((t) => {
+        const k = Number(t.dataset.stepTab);
+        t.classList.toggle('is-on', k === now);
+        t.classList.toggle('is-done', k < now);
+        if (k === now) t.setAttribute('aria-current', 'step'); else t.removeAttribute('aria-current');
+      });
+      $('[data-wizard-now]', form).textContent = now;
+      $('[data-wizard-back]', form).disabled = now === 1;
+      $('[data-wizard-next]', form).hidden = now === count;
+      $('[data-wizard-submit]', form).hidden = now !== count;
+      const body = $('.wizard-body', form);
+      if (body) body.scrollTop = 0;
+    };
+    const valid = (n) => {
+      const bad = fieldsOf(n).find((el) => !el.disabled && !el.closest('fieldset[disabled]') && !el.checkValidity());
+      if (!bad) return true;
+      show(n);
+      bad.reportValidity();
+      return false;
+    };
+    $('[data-wizard-next]', form).addEventListener('click', () => { if (valid(now)) show(now + 1); });
+    $('[data-wizard-back]', form).addEventListener('click', () => show(now - 1));
+    form.addEventListener('submit', (e) => {
+      for (let i = 1; i <= count; i++) {
+        if (!valid(i)) { e.preventDefault(); e.stopImmediatePropagation(); return; }
+      }
+    });
+    // After a failed submit the form opens again on the first step with a problem.
+    const firstError = sections.find((s) => $('.has-error, .field-error, .alert-red', s));
+    show(firstError ? Number(firstError.dataset.step) : 1);
+  });
+
   // Returning with the browser's Back button restores the page as it was left.
   window.addEventListener('pageshow', (e) => {
     if (!e.persisted) return;

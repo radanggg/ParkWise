@@ -116,11 +116,40 @@ set_assignment_status($a, $central, 'Removed', $owner);
 check('removal affects one business only', count(guard_lots((int)$guard['id'])) === $was - 1);
 refuses('removed guard cannot record there', fn() => record_entry($central, $guard, 'TST 010'));
 refuses('assignment of another business', fn() => set_assignment_status($a, $river, 'Active', $owner2));
-check('existing guard reassigned without new password', assign_guard($central, $owner, split_name(''), 'guard@parkwise.test', '', 'Main entrance', 'Day') === null && count(guard_lots((int)$guard['id'])) === $was);
-refuses('another owner\'s email cannot become a guard', fn() => assign_guard($north, $owner, split_name(''), 'owner2@parkwise.test', '', 'a', 'b'));
-$temp = assign_guard($north, $owner, split_name('New Guard'), 'newguard@parkwise.test', '', 'Gate 2', 'Night');
-$ng = db_one("SELECT * FROM users WHERE email = 'newguard@parkwise.test'");
-check('new guard account with forced password change', password_verify((string)$temp, $ng['password_hash']) && (int)$ng['must_change_password'] === 1 && user_roles((int)$ng['id']) === ['guard']);
+$back = assign_guard($central, $owner, split_name('Chris Reyes'), '0917 444 5566', 'Main entrance', 'Day');
+check('same name and contact number: the existing guard is added back', $back['existing'] && $back['guard_id'] === (int)$guard['id'] && count(guard_lots((int)$guard['id'])) === $was);
+$lara = assign_guard($north, $owner, split_name('Lara Cruz'), '0918 555 0000', 'Gate 2', 'Night');
+$ng = db_one('SELECT * FROM users WHERE id = ?', [$lara['guard_id']]);
+check('new guard added by name only: no email, no password to change', !$lara['existing'] && $ng['email'] === null && (int)$ng['must_change_password'] === 0 && user_roles((int)$ng['id']) === ['guard']);
+$again = assign_guard($river, $owner2, split_name('Lara Cruz'), '+63 918 555 0000', 'Main entrance', 'Day');
+check('another owner adding the same name and number gets the same person', $again['existing'] && $again['guard_id'] === $lara['guard_id']
+    && count(array_unique(array_column(guard_lots($lara['guard_id']), 'owner_id'))) === 2);
+refuses('already a guard at this business', fn() => assign_guard($north, $owner, split_name('Lara Cruz'), '0918 555 0000', 'a', 'b'));
+refuses('two guards with the same name at one business', fn() => assign_guard($north, $owner, split_name('lara  cruz'), '0999 111 2222', 'a', 'b'));
+check('the same name at another business is fine', !assign_guard($central, $owner, split_name('Lara Cruz'), '0999 111 2222', 'a', 'b')['existing']);
+
+echo "-- Guard sign-in at the gate (business and name)\n";
+check('name typed in any case and spacing finds the guard', (int)(find_gate_guard($north, '  lara   CRUZ. ')['id'] ?? 0) === $lara['guard_id']);
+check('a guard who also has an email account signs in by name too', (int)(find_gate_guard($north, 'Chris Reyes')['id'] ?? 0) === (int)$guard['id']);
+check('unknown name: no sign-in', find_gate_guard($north, 'Nobody Here') === null);
+check('a guard of another business cannot sign in here', find_gate_guard($harbor, 'Lara Cruz') === null);
+$la = (int)db_value('SELECT id FROM guard_assignments WHERE guard_id = ? AND lot_id = ?', [$lara['guard_id'], $north]);
+set_assignment_status($la, $north, 'Suspended', $owner);
+check('suspended at this business: no sign-in there', find_gate_guard($north, 'Lara Cruz') === null && find_gate_guard($river, 'Lara Cruz') !== null);
+set_assignment_status($la, $north, 'Active', $owner);
+check('an empty name never matches', find_gate_guard($north, ' ') === null);
+
+echo "-- Business documents\n";
+check('a new business starts without documents: 2 to upload', lot_documents_to_fix(create_lot((int)$owner['id'], ['name' => 'Doc Test Lot', 'area_id' => (int)db_value('SELECT id FROM areas LIMIT 1'),
+    'lot_type' => 'Parking Lot', 'address' => 'Test Street', 'latitude' => null, 'longitude' => null, 'description' => null, 'contact_phone' => null, 'grace_minutes' => 0,
+    'reservation_grace' => 10, 'reserve_cap_pct' => 0, 'is_24h' => 1, 'opens_at' => null, 'closes_at' => null, 'open_days' => implode(',', WEEK_DAYS), 'is_closed' => 0,
+    'rates' => ['Car' => ['capacity' => 5, 'initial_fee' => 20, 'initial_hours' => 1, 'hourly_rate' => 20, 'daily_max' => null]], 'amenities' => []])) === 2);
+check('documents waiting for review: not ready to approve', !lot_documents_ready($harbor) && lot_document_state($harbor) === ['fix' => 0, 'pending' => 2, 'verified' => 0]);
+db_run("UPDATE lot_documents SET status = 'rejected', reject_reason = 'Blurred' WHERE lot_id = ? AND doc_type = 'Land Title'", [$harbor]);
+check('a rejected document must be uploaded again', lot_documents_to_fix($harbor) === 1 && !lot_documents_ready($harbor));
+db_run("UPDATE lot_documents SET status = 'verified' WHERE lot_id = ?", [$harbor]);
+check('both documents verified: ready to approve', lot_documents_ready($harbor) && lot_documents_to_fix($harbor) === 0);
+db_run("UPDATE lot_documents SET status = 'pending' WHERE lot_id = ?", [$harbor]);
 refuses('owner cannot open another owner\'s business', fn() => owned_lot($river, (int)$owner['id']));
 
 echo "-- Reviews (no account: receipt number and plate number of a paid visit)\n";

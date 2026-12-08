@@ -2,202 +2,205 @@
  * ParkWise map (Leaflet + MapTiler), used on every page with a map.
  * The JSON inside [data-parking-map] holds the markers. With "picker", the map instead sets the
  * business form's latitude and longitude fields: click the map, drag the pin, or use the current location.
+ * A page can hold several maps, e.g. the owner dashboard's map and the location picker of the Add Parking Business form.
  */
 (() => {
   'use strict';
-  const panel = document.querySelector('[data-parking-map]');
-  if (!panel) return;
-  const config = JSON.parse(panel.querySelector('script[type="application/json"]').textContent);
-  const picker = Boolean(config.picker);
-  const instead = picker ? 'Type the coordinates instead.' : 'Use the list on this page.';
-  const fail = (message) => {
-    panel.querySelector('.map-canvas').hidden = true;
-    panel.classList.add('is-fallback');
-    const box = panel.querySelector('.map-fallback');
-    box.textContent = message;
-    box.hidden = false;
-    document.querySelectorAll('[data-show-on-map]').forEach((b) => { b.hidden = true; });
-  };
-  const el = (tag, props = {}, ...children) => {
-    const n = Object.assign(document.createElement(tag), props);
-    n.append(...children);
-    return n;
-  };
-  // Distances still work without the map, so location is requested either way (not on the business form).
-  const askLocation = () => { if (!picker) document.querySelector('[data-locate]')?.click(); };
-
-  if (!config.key) { fail(`The map is not configured yet. ${instead}`); askLocation(); return; }
-  const plugin = window.L && (L.maptiler || window.leafletmaptilersdk);
-  if (!plugin || !window.maptilersdk) { fail(`The map could not be loaded. Check the internet connection and reload, or ${instead.toLowerCase()}`); askLocation(); return; }
-
-  // With a panel floating over the left of the map (signed-in Find Parking), zoom buttons go right and pins are fitted beside it.
-  const map = L.map(panel.querySelector('.map-canvas'), { center: [config.center.lat, config.center.lng], zoom: 13, zoomControl: !config.overlay });
-  if (config.overlay) L.control.zoom({ position: 'bottomright' }).addTo(map);
-  const fitOptions = () => {
-    const cover = config.overlay && window.innerWidth > 900 ? document.querySelector('.explorer-panel') : null;
-    const left = cover ? Math.max(0, cover.getBoundingClientRect().right - panel.getBoundingClientRect().left) : 0;
-    return { paddingTopLeft: [48 + left, 48], paddingBottomRight: [48, 48], maxZoom: 16 };
-  };
-
-  // Base map: satellite imagery with street labels (hybrid) or plain streets. The choice is remembered on this device.
-  const STYLES = { satellite: ['Satellite', plugin.MapStyle.HYBRID], streets: ['Streets', plugin.MapStyle.STREETS] };
-  const saved = (() => { try { return localStorage.getItem('pw_map_style'); } catch { return null; } })();
-  let styleName = STYLES[saved] ? saved : 'satellite';
-  let layer = null;
-  let ready = false;
-  let toggle = null;
-  const setBase = (name) => {
-    styleName = name;
-    try { localStorage.setItem('pw_map_style', name); } catch { /* storage blocked: keep the choice for this page only */ }
-    try {
-      const next = plugin.maptilerLayer({ apiKey: config.key, style: STYLES[name][1], language: plugin.Language.ENGLISH });
-      next.on('ready', () => { ready = true; });
-      // Single tile errors after loading are harmless; a failed start means a bad key or no WebGL.
-      next.on('error', () => { if (!ready) fail(`The map could not be loaded. ${instead}`); });
-      if (layer) map.removeLayer(layer);
-      next.addTo(map);
-      layer = next;
-    } catch {
-      fail(`The map could not be loaded. ${instead}`);
-    }
-    toggle?.update();
-  };
-  const StyleToggle = L.Control.extend({
-    options: { position: 'topright' },
-    onAdd() {
-      const box = L.DomUtil.create('div', 'map-style-toggle');
-      box.setAttribute('role', 'group');
-      box.setAttribute('aria-label', 'Map style');
-      this.buttons = Object.entries(STYLES).map(([name, [label]]) => {
-        const b = L.DomUtil.create('button', '', box);
-        b.type = 'button';
-        b.textContent = label;
-        b.dataset.style = name;
-        L.DomEvent.on(b, 'click', (e) => { L.DomEvent.stop(e); if (name !== styleName) setBase(name); });
-        return b;
-      });
-      // Clicks on the toggle must not reach the map (the location picker places its pin on map clicks).
-      L.DomEvent.disableClickPropagation(box);
-      L.DomEvent.disableScrollPropagation(box);
-      this.update();
-      return box;
-    },
-    update() {
-      this.buttons?.forEach((b) => { const on = b.dataset.style === styleName; b.classList.toggle('is-on', on); b.setAttribute('aria-pressed', String(on)); });
-    },
-  });
-  setBase(styleName);
-  toggle = new StyleToggle().addTo(map);
-  setTimeout(() => { if (!ready) fail(`The map is taking too long to load. ${instead}`); }, 20000);
-  new ResizeObserver(() => map.invalidateSize()).observe(panel);
-
-  // Business form: the pin follows the latitude and longitude fields, and setting the pin fills them in.
-  if (picker) {
-    const lat = document.querySelector('[name=latitude]');
-    const lng = document.querySelector('[name=longitude]');
-    const fromFields = () => {
-      const a = Number.parseFloat(lat.value);
-      const b = Number.parseFloat(lng.value);
-      return Number.isFinite(a) && Number.isFinite(b) && Math.abs(a) <= 90 && Math.abs(b) <= 180 ? L.latLng(a, b) : null;
+  const initMap = (panel) => {
+    const config = JSON.parse(panel.querySelector('script[type="application/json"]').textContent);
+    const picker = Boolean(config.picker);
+    const instead = picker ? 'Type the coordinates instead.' : 'Use the list on this page.';
+    const fail = (message) => {
+      panel.querySelector('.map-canvas').hidden = true;
+      panel.classList.add('is-fallback');
+      const box = panel.querySelector('.map-fallback');
+      box.textContent = message;
+      box.hidden = false;
+      document.querySelectorAll('[data-show-on-map]').forEach((b) => { b.hidden = true; });
     };
-    const start = fromFields();
-    const pin = L.marker(start || map.getCenter(), { draggable: true, title: 'Business location', opacity: start ? 1 : 0.55 }).addTo(map);
-    if (start) map.setView(start, 16);
-    const place = (point, zoom) => {
-      pin.setLatLng(point).setOpacity(1);
-      lat.value = point.lat.toFixed(7);
-      lng.value = point.lng.toFixed(7);
-      if (zoom) map.setView(point, Math.max(map.getZoom(), 16));
+    const el = (tag, props = {}, ...children) => {
+      const n = Object.assign(document.createElement(tag), props);
+      n.append(...children);
+      return n;
     };
-    map.on('click', (e) => place(e.latlng));
-    pin.on('dragend', () => place(pin.getLatLng()));
-    [lat, lng].forEach((input) => input.addEventListener('change', () => {
-      const point = fromFields();
-      if (point) { pin.setLatLng(point).setOpacity(1); map.setView(point, 16); }
-    }));
-    document.addEventListener('parkwise:location', ({ detail }) => place(L.latLng(detail.lat, detail.lng), true));
-    return;
-  }
+    // Distances still work without the map, so location is requested either way (not on the business form, nor where
+    // the page says not to, such as the owner dashboard).
+    const askLocation = () => { if (!picker && config.ask !== false) document.querySelector('[data-locate]:not([data-locate-picker])')?.click(); };
 
-  const pinIcon = (lot) => L.divIcon({ className: '', html: el('div', { className: `map-pin tone-${lot.tone}`, textContent: lot.available }).outerHTML, iconSize: [40, 28] });
-  const popup = (lot) => el('div', { className: 'map-info' },
-    el('b', { textContent: lot.name }), el('p', { textContent: lot.address }), el('p', { textContent: `${lot.state} · ${lot.vacancy}` }),
-    el('p', { textContent: lot.vehicle ? `${lot.available} of ${lot.total} ${lot.vehicle.toLowerCase()} spaces free`
-      : `${lot.available} available · ${lot.occupied} occupied · ${lot.total} total` }), el('p', { textContent: lot.rate }),
-    el('p', {}, el('a', { href: lot.url, textContent: 'View details' }), ' · ',
-      el('a', { href: `https://www.google.com/maps/dir/?api=1&destination=${lot.lat},${lot.lng}`, target: '_blank', rel: 'noopener', textContent: 'Directions' }),
-      ...(lot.reserve ? [' · ', el('a', { href: lot.reserve, textContent: 'Reserve' })] : [])));
+    if (!config.key) { fail(`The map is not configured yet. ${instead}`); askLocation(); return; }
+    const plugin = window.L && (L.maptiler || window.leafletmaptilersdk);
+    if (!plugin || !window.maptilersdk) { fail(`The map could not be loaded. Check the internet connection and reload, or ${instead.toLowerCase()}`); askLocation(); return; }
 
-  const markers = new Map();
-  config.lots.filter((l) => l.lat !== null).forEach((lot) => {
-    const marker = L.marker([lot.lat, lot.lng], { icon: pinIcon(lot), title: lot.name, alt: lot.name }).addTo(map).bindPopup(() => popup(lot));
-    marker.on('popupopen', () => document.querySelectorAll('[data-lot-card]').forEach((c) => {
-      const on = c.dataset.lotCard === String(lot.id);
-      c.classList.toggle('is-selected', on);
-    }));
-    marker.on('click', () => document.querySelector(`[data-lot-card="${lot.id}"]`)?.scrollIntoView({ block: 'nearest', behavior: 'smooth' }));
-    marker.on('popupclose', () => document.querySelector(`[data-lot-card="${lot.id}"]`)?.classList.remove('is-selected'));
-    markers.set(lot.id, { marker, lot });
-  });
-  const points = () => [...markers.values()].map((m) => m.marker.getLatLng());
-  if (markers.size > 1) map.fitBounds(L.latLngBounds(points()), fitOptions());
-  else if (markers.size === 1) map.setView(points()[0], 16);
+    // With a panel floating over the left of the map (signed-in Find Parking), zoom buttons go right and pins are fitted beside it.
+    const map = L.map(panel.querySelector('.map-canvas'), { center: [config.center.lat, config.center.lng], zoom: 13, zoomControl: !config.overlay });
+    if (config.overlay) L.control.zoom({ position: 'bottomright' }).addTo(map);
+    const fitOptions = () => {
+      const cover = config.overlay && window.innerWidth > 900 ? document.querySelector('.explorer-panel') : null;
+      const left = cover ? Math.max(0, cover.getBoundingClientRect().right - panel.getBoundingClientRect().left) : 0;
+      return { paddingTopLeft: [48 + left, 48], paddingBottomRight: [48, 48], maxZoom: 16 };
+    };
 
-  document.addEventListener('click', (e) => {
-    const button = e.target.closest('[data-show-on-map]');
-    const hit = button && markers.get(Number(button.dataset.showOnMap));
-    if (!hit) return;
-    // On small screens the map has just been shown, so let it measure itself first.
-    setTimeout(() => {
-      map.invalidateSize();
-      map.setView(hit.marker.getLatLng(), 16, { animate: false });
-      // Centre the pin in the part of the map that the floating panel does not cover.
-      const left = fitOptions().paddingTopLeft[0] - 48;
-      if (left) map.panBy([-left / 2, 0], { animate: false });
-      hit.marker.openPopup();
-      panel.scrollIntoView({ block: 'nearest', behavior: 'smooth' });
-    }, 60);
-  });
+    // Base map: satellite imagery with street labels (hybrid) or plain streets. The choice is remembered on this device.
+    const STYLES = { satellite: ['Satellite', plugin.MapStyle.HYBRID], streets: ['Streets', plugin.MapStyle.STREETS] };
+    const saved = (() => { try { return localStorage.getItem('pw_map_style'); } catch { return null; } })();
+    let styleName = STYLES[saved] ? saved : 'satellite';
+    let layer = null;
+    let ready = false;
+    let toggle = null;
+    const setBase = (name) => {
+      styleName = name;
+      try { localStorage.setItem('pw_map_style', name); } catch { /* storage blocked: keep the choice for this page only */ }
+      try {
+        const next = plugin.maptilerLayer({ apiKey: config.key, style: STYLES[name][1], language: plugin.Language.ENGLISH });
+        next.on('ready', () => { ready = true; });
+        // Single tile errors after loading are harmless; a failed start means a bad key or no WebGL.
+        next.on('error', () => { if (!ready) fail(`The map could not be loaded. ${instead}`); });
+        if (layer) map.removeLayer(layer);
+        next.addTo(map);
+        layer = next;
+      } catch {
+        fail(`The map could not be loaded. ${instead}`);
+      }
+      toggle?.update();
+    };
+    const StyleToggle = L.Control.extend({
+      options: { position: 'topright' },
+      onAdd() {
+        const box = L.DomUtil.create('div', 'map-style-toggle');
+        box.setAttribute('role', 'group');
+        box.setAttribute('aria-label', 'Map style');
+        this.buttons = Object.entries(STYLES).map(([name, [label]]) => {
+          const b = L.DomUtil.create('button', '', box);
+          b.type = 'button';
+          b.textContent = label;
+          b.dataset.style = name;
+          L.DomEvent.on(b, 'click', (e) => { L.DomEvent.stop(e); if (name !== styleName) setBase(name); });
+          return b;
+        });
+        // Clicks on the toggle must not reach the map (the location picker places its pin on map clicks).
+        L.DomEvent.disableClickPropagation(box);
+        L.DomEvent.disableScrollPropagation(box);
+        this.update();
+        return box;
+      },
+      update() {
+        this.buttons?.forEach((b) => { const on = b.dataset.style === styleName; b.classList.toggle('is-on', on); b.setAttribute('aria-pressed', String(on)); });
+      },
+    });
+    setBase(styleName);
+    toggle = new StyleToggle().addTo(map);
+    setTimeout(() => { if (!ready) fail(`The map is taking too long to load. ${instead}`); }, 20000);
+    new ResizeObserver(() => map.invalidateSize()).observe(panel);
 
-  // Pointing at a result highlights its pin
-  const highlight = (card, on) => {
-    const hit = markers.get(Number(card.dataset.lotCard));
-    const el = hit?.marker.getElement();
-    if (!el) return;
-    el.classList.toggle('pin-active', on);
-    hit.marker.setZIndexOffset(on ? 1000 : 0);
-  };
-  document.querySelectorAll('[data-lot-card]').forEach((card) => {
-    card.addEventListener('mouseenter', () => highlight(card, true));
-    card.addEventListener('mouseleave', () => highlight(card, false));
-    card.addEventListener('focusin', () => highlight(card, true));
-    card.addEventListener('focusout', () => highlight(card, false));
-  });
-
-  document.addEventListener('parkwise:occupancy', ({ detail }) => markers.forEach(({ marker, lot }) => {
-    const live = detail[lot.id];
-    if (!live) return;
-    // With a vehicle filter, pins show that type's spaces
-    const src = lot.vehicle ? { ...live, ...(live.types?.[lot.vehicle] || {}) } : live;
-    Object.assign(lot, src, { tone: live.state === 'Open' ? src.vacancyTone : live.stateTone });
-    marker.setIcon(pinIcon(lot));
-    if (marker.isPopupOpen()) marker.getPopup().update();
-  }));
-
-  // Driver position: one marker that moves, and a circle for its accuracy
-  let me = null;
-  let circle = null;
-  document.addEventListener('parkwise:location', ({ detail }) => {
-    const point = L.latLng(detail.lat, detail.lng);
-    if (!me) {
-      circle = L.circle(point, { radius: detail.accuracy, color: '#1d5fd1', weight: 1, fillOpacity: 0.12, interactive: false }).addTo(map);
-      me = L.marker(point, { icon: L.divIcon({ className: 'map-me', iconSize: [18, 18] }), title: 'Your location', zIndexOffset: 1000 }).addTo(map).bindPopup('You are here');
+    // Business form: the pin follows the latitude and longitude fields, and setting the pin fills them in.
+    if (picker) {
+      const lat = document.querySelector('[name=latitude]');
+      const lng = document.querySelector('[name=longitude]');
+      const fromFields = () => {
+        const a = Number.parseFloat(lat.value);
+        const b = Number.parseFloat(lng.value);
+        return Number.isFinite(a) && Number.isFinite(b) && Math.abs(a) <= 90 && Math.abs(b) <= 180 ? L.latLng(a, b) : null;
+      };
+      const start = fromFields();
+      const pin = L.marker(start || map.getCenter(), { draggable: true, title: 'Business location', opacity: start ? 1 : 0.55 }).addTo(map);
+      if (start) map.setView(start, 16);
+      const place = (point, zoom) => {
+        pin.setLatLng(point).setOpacity(1);
+        lat.value = point.lat.toFixed(7);
+        lng.value = point.lng.toFixed(7);
+        if (zoom) map.setView(point, Math.max(map.getZoom(), 16));
+      };
+      map.on('click', (e) => place(e.latlng));
+      pin.on('dragend', () => place(pin.getLatLng()));
+      [lat, lng].forEach((input) => input.addEventListener('change', () => {
+        const point = fromFields();
+        if (point) { pin.setLatLng(point).setOpacity(1); map.setView(point, 16); }
+      }));
+      document.addEventListener('parkwise:location', ({ detail }) => place(L.latLng(detail.lat, detail.lng), true));
+      return;
     }
-    me.setLatLng(point);
-    circle.setLatLng(point).setRadius(detail.accuracy);
-    // Show the driver together with the three nearest businesses.
-    const nearest = points().sort((a, b) => point.distanceTo(a) - point.distanceTo(b)).slice(0, 3);
-    map.fitBounds(L.latLngBounds([point, ...nearest]), fitOptions());
-  });
-  askLocation();
+
+    const pinIcon = (lot) => L.divIcon({ className: '', html: el('div', { className: `map-pin tone-${lot.tone}`, textContent: lot.available }).outerHTML, iconSize: [40, 28] });
+    const popup = (lot) => el('div', { className: 'map-info' },
+      el('b', { textContent: lot.name }), el('p', { textContent: lot.address }), el('p', { textContent: `${lot.state} · ${lot.vacancy}` }),
+      el('p', { textContent: lot.vehicle ? `${lot.available} of ${lot.total} ${lot.vehicle.toLowerCase()} spaces free`
+        : `${lot.available} available · ${lot.occupied} occupied · ${lot.total} total` }), el('p', { textContent: lot.rate }),
+      el('p', {}, el('a', { href: lot.url, textContent: 'View details' }), ' · ',
+        el('a', { href: `https://www.google.com/maps/dir/?api=1&destination=${lot.lat},${lot.lng}`, target: '_blank', rel: 'noopener', textContent: 'Directions' }),
+        ...(lot.reserve ? [' · ', el('a', { href: lot.reserve, textContent: 'Reserve' })] : [])));
+
+    const markers = new Map();
+    config.lots.filter((l) => l.lat !== null).forEach((lot) => {
+      const marker = L.marker([lot.lat, lot.lng], { icon: pinIcon(lot), title: lot.name, alt: lot.name }).addTo(map).bindPopup(() => popup(lot));
+      marker.on('popupopen', () => document.querySelectorAll('[data-lot-card]').forEach((c) => {
+        const on = c.dataset.lotCard === String(lot.id);
+        c.classList.toggle('is-selected', on);
+      }));
+      marker.on('click', () => document.querySelector(`[data-lot-card="${lot.id}"]`)?.scrollIntoView({ block: 'nearest', behavior: 'smooth' }));
+      marker.on('popupclose', () => document.querySelector(`[data-lot-card="${lot.id}"]`)?.classList.remove('is-selected'));
+      markers.set(lot.id, { marker, lot });
+    });
+    const points = () => [...markers.values()].map((m) => m.marker.getLatLng());
+    if (markers.size > 1) map.fitBounds(L.latLngBounds(points()), fitOptions());
+    else if (markers.size === 1) map.setView(points()[0], 16);
+
+    document.addEventListener('click', (e) => {
+      const button = e.target.closest('[data-show-on-map]');
+      const hit = button && markers.get(Number(button.dataset.showOnMap));
+      if (!hit) return;
+      // On small screens the map has just been shown, so let it measure itself first.
+      setTimeout(() => {
+        map.invalidateSize();
+        map.setView(hit.marker.getLatLng(), 16, { animate: false });
+        // Centre the pin in the part of the map that the floating panel does not cover.
+        const left = fitOptions().paddingTopLeft[0] - 48;
+        if (left) map.panBy([-left / 2, 0], { animate: false });
+        hit.marker.openPopup();
+        panel.scrollIntoView({ block: 'nearest', behavior: 'smooth' });
+      }, 60);
+    });
+
+    // Pointing at a result highlights its pin
+    const highlight = (card, on) => {
+      const hit = markers.get(Number(card.dataset.lotCard));
+      const el = hit?.marker.getElement();
+      if (!el) return;
+      el.classList.toggle('pin-active', on);
+      hit.marker.setZIndexOffset(on ? 1000 : 0);
+    };
+    document.querySelectorAll('[data-lot-card]').forEach((card) => {
+      card.addEventListener('mouseenter', () => highlight(card, true));
+      card.addEventListener('mouseleave', () => highlight(card, false));
+      card.addEventListener('focusin', () => highlight(card, true));
+      card.addEventListener('focusout', () => highlight(card, false));
+    });
+
+    document.addEventListener('parkwise:occupancy', ({ detail }) => markers.forEach(({ marker, lot }) => {
+      const live = detail[lot.id];
+      if (!live) return;
+      // With a vehicle filter, pins show that type's spaces
+      const src = lot.vehicle ? { ...live, ...(live.types?.[lot.vehicle] || {}) } : live;
+      Object.assign(lot, src, { tone: live.state === 'Open' ? src.vacancyTone : live.stateTone });
+      marker.setIcon(pinIcon(lot));
+      if (marker.isPopupOpen()) marker.getPopup().update();
+    }));
+
+    // Driver position: one marker that moves, and a circle for its accuracy
+    let me = null;
+    let circle = null;
+    document.addEventListener('parkwise:location', ({ detail }) => {
+      const point = L.latLng(detail.lat, detail.lng);
+      if (!me) {
+        circle = L.circle(point, { radius: detail.accuracy, color: '#1d5fd1', weight: 1, fillOpacity: 0.12, interactive: false }).addTo(map);
+        me = L.marker(point, { icon: L.divIcon({ className: 'map-me', iconSize: [18, 18] }), title: 'Your location', zIndexOffset: 1000 }).addTo(map).bindPopup('You are here');
+      }
+      me.setLatLng(point);
+      circle.setLatLng(point).setRadius(detail.accuracy);
+      // Show the driver together with the three nearest businesses.
+      const nearest = points().sort((a, b) => point.distanceTo(a) - point.distanceTo(b)).slice(0, 3);
+      map.fitBounds(L.latLngBounds([point, ...nearest]), fitOptions());
+    });
+    askLocation();
+  };
+  document.querySelectorAll('[data-parking-map]').forEach(initMap);
 })();

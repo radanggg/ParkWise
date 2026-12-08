@@ -4,7 +4,40 @@ declare(strict_types=1);
 /** Login, registration, profile, notifications, receipts. */
 
 function page_login(): void {
-    render('auth/login', ['title' => 'Sign In'], 'public');
+    render('auth/login', ['title' => 'Sign In', 'asGuard' => query('as') === 'guard' || form_error('guard_name') !== null,
+        // Businesses a guard can sign in at: approved, with an owner in good standing.
+        'gateLots' => db_all('SELECT l.id, l.name, a.name AS area FROM parking_lots l JOIN users u ON u.id = l.owner_id JOIN areas a ON a.id = l.area_id
+            WHERE ' . LOT_PUBLIC . ' ORDER BY l.name')], 'public');
+}
+
+/**
+ * Guards sign in at the gate without an email or password: they choose the business and type their name, and
+ * ParkWise checks that a guard with that name is assigned there by its owner. Failed tries are rate-limited.
+ */
+function do_guard_login(): void {
+    $lotId = (int)input('lot_id');
+    $name = input('guard_name');
+    $fail = static fn(string $message) => back_with_errors(['guard_name' => $message], 'login', ['as' => 'guard']);
+    if (attempts_exceeded('gate', GATE_LOGIN_MAX_FAILED)) {
+        $fail('Too many attempts. Try again in 15 minutes.');
+    }
+    $lot = db_one('SELECT l.id, l.name FROM parking_lots l JOIN users u ON u.id = l.owner_id WHERE l.id = ? AND ' . LOT_PUBLIC, [$lotId]);
+    if (!$lot) {
+        $fail('Choose the parking business where you work.');
+    }
+    try {
+        $guard = find_gate_guard($lotId, $name);
+    } catch (UserError $ex) {
+        $fail($ex->getMessage());
+    }
+    if (!$guard) {
+        record_attempt('gate');
+        $fail("No guard named \"" . mb_substr(trim($name), 0, 60) . "\" works at {$lot['name']}. Type your name as the owner entered it, or ask the owner to add you.");
+    }
+    begin_gate_session($guard, $lotId);
+    log_activity('guard', 'Guard signed in at the gate', "{$guard['full_name']} · {$lot['name']}", '', ['user_id' => $guard['id'], 'lot_id' => $lotId], $guard);
+    flash("Welcome, {$guard['first_name']}. You are signed in at {$lot['name']}.");
+    redirect('guard/dashboard');
 }
 
 function do_login(): void {
@@ -34,51 +67,10 @@ function redirect_signed_in(array $user, mixed $returnTo): never {
     redirect(ROLE_HOME[$_SESSION['role']]);
 }
 
+/** Owners start as customers and choose Become an Owner, so the old Register Your Business link leads to sign-up. */
 function page_register(): void {
-    render('auth/register', ['title' => 'Register Your Business'], 'public');
-}
-
-/** Creates an applicant account together with its owner application. Owner access comes only with approval. */
-function do_register(): void {
-    [$name, $email, $phone] = [name_input(), strtolower(input('email')), input('phone')];
-    $password = (string)($_POST['password'] ?? '');
-    $business = input('business_name');
-    $errors = person_errors($name, $email, $phone);
-    if ($p = password_problem($password)) {
-        $errors['password'] = $p;
-    } elseif ($password !== ($_POST['password_confirm'] ?? '')) {
-        $errors['password_confirm'] = 'The passwords do not match.';
-    }
-    $errors += application_errors($business, $phone);
-    if (input('terms') !== '1') {
-        $errors['terms'] = TERMS_REQUIRED;
-    }
-    if ($errors) {
-        back_with_errors($errors, 'register');
-    }
-    [$stored, $fileErrors] = store_application_documents();
-    if ($fileErrors) {
-        back_with_errors($fileErrors, 'register');
-    }
-    try {
-        $user = db_transaction(function () use ($name, $email, $phone, $password, $business, $stored): array {
-            $id = create_user($name, $email, $phone, $password, ['applicant'], false, true);
-            $user = db_one('SELECT * FROM users WHERE id = ?', [$id]);
-            log_activity('account', 'Registered', $user['full_name'], '', ['user_id' => $id], $user);
-            save_owner_application($user, $business, $phone, $stored);
-            return $user;
-        });
-    } catch (Throwable $ex) {
-        discard_documents($stored);
-        if ($ex instanceof PDOException && ($ex->errorInfo[1] ?? 0) === 1062) {
-            back_with_errors(['email' => 'An account with this email already exists.'], 'register');
-        }
-        throw $ex;
-    }
-    begin_session($user);
-    notify((int)$user['id'], 'account', 'Welcome to ParkWise', 'Your application is with the Super Admin. You will be notified when it is reviewed.', url('apply'));
-    flash('Account created. Application submitted for review.');
-    redirect('apply');
+    flash('To list a parking business, create a driver account first, then choose Become an Owner.', 'sticky');
+    redirect('signup');
 }
 
 function do_logout(): void {
@@ -239,9 +231,14 @@ function page_receipt_find(): void {
     render('public/receipt_find', ['title' => 'Find My Receipt', 's' => $visit, 'error' => $error], public_layout());
 }
 
-/** Application documents live outside the web root and are only streamed to the applicant or a Super Admin. */
+/**
+ * Documents live outside the web root and are streamed only to their owner or a Super Admin:
+ * an owner application's valid ID, or (kind=business) a parking business's documents.
+ */
 function download_document(): void {
-    $d = db_one('SELECT d.*, a.user_id FROM application_documents d JOIN owner_applications a ON a.id = d.application_id WHERE d.id = ?', [query_int('id')]);
+    $d = query('kind') === 'business'
+        ? db_one('SELECT d.*, l.owner_id AS user_id FROM lot_documents d JOIN parking_lots l ON l.id = d.lot_id WHERE d.id = ?', [query_int('id')])
+        : db_one('SELECT d.*, a.user_id FROM application_documents d JOIN owner_applications a ON a.id = d.application_id WHERE d.id = ?', [query_int('id')]);
     if (!$d || !$d['file_path'] || ((int)$d['user_id'] !== uid() && !in_array('superadmin', current_user()['roles'], true))) {
         throw new HttpError(404, 'Document not found.');
     }

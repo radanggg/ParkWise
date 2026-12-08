@@ -470,8 +470,20 @@ function owner_totals(int $ownerId): array {
     $one = static fn(string $sql) => db_value($sql, [$ownerId]);
     $capacity = (int)$one("SELECT COALESCE(SUM(r.capacity), 0) FROM lot_rates r WHERE r.lot_id IN ($mine)");
     $occupied = (int)$one("SELECT COUNT(*) FROM parking_sessions WHERE status = 'Active' AND lot_id IN ($mine)");
+    $byType = array_column(db_all("SELECT vehicle_type, SUM(capacity) n FROM lot_rates WHERE lot_id IN ($mine) GROUP BY vehicle_type", [$ownerId]), 'n', 'vehicle_type');
+    $docs = db_one("SELECT COUNT(*) AS uploaded, COALESCE(SUM(d.status = 'rejected'), 0) AS rejected, COALESCE(SUM(d.status = 'pending'), 0) AS pending
+        FROM lot_documents d WHERE d.lot_id IN ($mine)", [$ownerId]);
+    $businesses = (int)$one('SELECT COUNT(*) FROM parking_lots WHERE owner_id = ?');
     return [
-        'businesses' => (int)$one('SELECT COUNT(*) FROM parking_lots WHERE owner_id = ?'),
+        'businesses' => $businesses,
+        'approved' => (int)$one("SELECT COUNT(*) FROM parking_lots WHERE owner_id = ? AND approval_status = 'Approved'"),
+        'pending' => (int)$one("SELECT COUNT(*) FROM parking_lots WHERE owner_id = ? AND approval_status = 'Pending'"),
+        'capacity_by_type' => array_map('intval', $byType),
+        // Distinct people: a guard working at two of the owner's businesses counts once.
+        'guards' => (int)$one("SELECT COUNT(DISTINCT guard_id) FROM guard_assignments WHERE status = 'Active' AND lot_id IN ($mine)"),
+        'guard_jobs' => (int)$one("SELECT COUNT(*) FROM guard_assignments WHERE status = 'Active' AND lot_id IN ($mine)"),
+        'docs_to_fix' => $businesses * count(LOT_DOCUMENTS) - (int)$docs['uploaded'] + (int)$docs['rejected'],
+        'docs_pending' => (int)$docs['pending'],
         'capacity' => $capacity,
         'occupied' => $occupied,
         'available' => max(0, $capacity - $occupied),

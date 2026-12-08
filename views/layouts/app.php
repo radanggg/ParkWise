@@ -7,6 +7,8 @@ $otherRoles = array_values(array_diff($me['roles'], [$role]));
 $pinned = ($_COOKIE['pw_sidebar'] ?? '') === 'pinned';
 $unread = unread_count(uid());
 $bare = !empty($bare); // full-width pages without padding, such as the map on Find Parking
+// A guard signed in at the gate by name has the guard terminal only: no profile or account menu.
+$gate = gate_lot() ? db_value('SELECT name FROM parking_lots WHERE id = ?', [gate_lot()]) : null;
 require __DIR__ . '/head.php';
 ?>
 <body class="app role-<?= e($role) ?><?= $pinned ? ' nav-pinned' : '' ?><?= $bare ? ' is-bare' : '' ?>"<?= is_customer() ? ' data-saved-account="' . e(json_encode(favorite_ids(uid()))) . '"' : '' ?>>
@@ -29,7 +31,7 @@ require __DIR__ . '/head.php';
     <?php endforeach; ?>
   </nav>
   <div class="sidebar-foot">
-    <a class="side-profile" href="<?= e(url('profile')) ?>" title="My profile"><span class="avatar"><?= e(initials($me['full_name'])) ?></span><span class="nav-label"><b><?= e($me['full_name']) ?></b><small><?= e(ROLE_LABELS[$role]) ?></small></span></a>
+    <a class="side-profile" href="<?= e(url($gate ? 'guard/dashboard' : 'profile')) ?>" title="<?= $gate ? 'Guard terminal' : 'My profile' ?>"><span class="avatar"><?= e(initials($me['full_name'])) ?></span><span class="nav-label"><b><?= e($me['full_name']) ?></b><small><?= e($gate ? 'Guard at ' . $gate : ROLE_LABELS[$role]) ?></small></span></a>
     <?= logout_form('side-logout', '<span class="nav-ico">' . icon('out') . '</span><span class="nav-label">Sign Out</span>') ?>
   </div>
 </aside>
@@ -44,8 +46,8 @@ require __DIR__ . '/head.php';
     <details class="menu">
       <summary><span class="avatar avatar-sm"><?= e(initials($me['full_name'])) ?></span><span class="menu-name"><b><?= e($me['full_name']) ?></b><small><?= e(ROLE_LABELS[$role]) ?></small></span><?= icon('chevron', 16) ?></summary>
       <div class="menu-panel">
-        <div class="menu-who"><b><?= e($me['full_name']) ?></b><small><?= e($me['email']) ?></small></div><hr>
-        <a href="<?= e(url('profile')) ?>"><?= icon('user') ?>My Profile</a>
+        <div class="menu-who"><b><?= e($me['full_name']) ?></b><small><?= e($gate ? 'Guard at ' . $gate : ($me['email'] ?? ROLE_LABELS[$role])) ?></small></div><hr>
+        <?php if (!$gate): ?><a href="<?= e(url('profile')) ?>"><?= icon('user') ?>My Profile</a><?php endif; ?>
         <?php if ($otherRoles): ?><hr><p class="menu-caption">Switch Account</p><?php endif; ?>
         <?php foreach ($otherRoles as $r): ?>
           <form method="post" action="<?= e(url('role/switch')) ?>"><?= csrf_field() ?><input type="hidden" name="role" value="<?= e($r) ?>"><button><?= icon('users') ?><?= e(ROLE_LABELS[$r]) ?></button></form>

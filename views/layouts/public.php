@@ -29,7 +29,7 @@
       <?php if (!$me): ?><a href="<?= e(url('signup')) ?>">Create an Account</a><a href="<?= e(url('login')) ?>">Sign In</a><?php endif; ?>
     </nav>
     <nav aria-label="Business owners"><h2>Business Owners</h2>
-      <a href="<?= e(url('register')) ?>">Register Your Business</a>
+      <a href="<?= e(url($me ? 'apply' : 'signup')) ?>">Become an Owner</a>
       <a href="<?= e(url()) ?>#owners">How It Works</a>
       <?php if (!$me): ?><a href="<?= e(url('login')) ?>">Owner Sign In</a><?php endif; ?>
     </nav>

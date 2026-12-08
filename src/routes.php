@@ -12,8 +12,10 @@ return [
     'lot' => ['GET', 'public', 'page_lot'],
     'login' => ['GET', 'guest', 'page_login'],
     'login/submit' => ['POST', 'guest', 'do_login'],
-    'register' => ['GET', 'guest', 'page_register'],
-    'register/submit' => ['POST', 'guest', 'do_register'],
+    // Owners start as customers (Become an Owner); the old Register Your Business address leads to sign-up.
+    'register' => ['GET', 'public', 'page_register'],
+    // Guards sign in at the gate with the business and their name.
+    'gate/signin' => ['POST', 'guest', 'do_guard_login'],
     'signup' => ['GET', 'guest', 'page_signup'],
     'signup/submit' => ['POST', 'guest', 'do_signup'],
     'lot/report' => ['POST', 'public', 'do_lot_report'],
@@ -67,6 +69,7 @@ return [
     'owner/business/photo' => ['POST', 'owner', 'owner_photo_action'],
     'owner/business/toggle' => ['POST', 'owner', 'owner_business_toggle'],
     'owner/business/resubmit' => ['POST', 'owner', 'owner_business_resubmit'],
+    'owner/business/document' => ['POST', 'owner', 'owner_document_upload'],
     'owner/guard/assign' => ['POST', 'owner', 'owner_guard_assign'],
     'owner/guard/update' => ['POST', 'owner', 'owner_guard_update'],
     'owner/session/void' => ['POST', 'owner', 'owner_session_void'],
@@ -91,6 +94,7 @@ return [
     'admin/businesses' => ['GET', 'superadmin', 'admin_businesses'],
     'admin/business' => ['GET', 'superadmin', 'admin_business'],
     'admin/business/decide' => ['POST', 'superadmin', 'admin_business_decide'],
+    'admin/business/document' => ['POST', 'superadmin', 'admin_lot_document_decide'],
     'admin/reports' => ['GET', 'superadmin', 'admin_reports'],
     'admin/report/resolve' => ['POST', 'superadmin', 'admin_report_resolve'],
     'admin/monitoring' => ['GET', 'superadmin', 'admin_monitoring'],
