@@ -1,4 +1,4 @@
-Note: Every action like login, logout, remove, added, archived or updated shall have a pop notify below or above the screen. Remove all toggle button and user role/page title on every user and pages. Add a search bar
+Note: Every action like login, logout, remove, added, archived or updated shall have a pop notify below or above the screen. 
 
 Landing page:
 - remove "use my location" in find parking.
