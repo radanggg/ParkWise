@@ -35,7 +35,7 @@
     const map = L.map(panel.querySelector('.map-canvas'), { center: [config.center.lat, config.center.lng], zoom: 13, zoomControl: !config.overlay });
     if (config.overlay) L.control.zoom({ position: 'bottomright' }).addTo(map);
     const fitOptions = () => {
-      const cover = config.overlay && window.innerWidth > 900 ? document.querySelector('.explorer-panel') : null;
+      const cover = (config.overlay || config.select) && window.innerWidth > 900 ? document.querySelector('[data-map-cover], .explorer-panel') : null;
       const left = cover ? Math.max(0, cover.getBoundingClientRect().right - panel.getBoundingClientRect().left) : 0;
       return { paddingTopLeft: [48 + left, 48], paddingBottomRight: [48, 48], maxZoom: 16 };
     };
@@ -120,7 +120,20 @@
       return;
     }
 
-    const pinIcon = (lot) => L.divIcon({ className: '', html: el('div', { className: `map-pin tone-${lot.tone}`, textContent: lot.available }).outerHTML, iconSize: [40, 28] });
+    // Red location pins (Find Parking): pointing shows a summary, a click selects the business ("parkwise:select").
+    const red = Boolean(config.select || config.red);
+    const redPin = '<svg viewBox="0 0 32 42" width="32" height="42" aria-hidden="true"><path d="M16 1C7.7 1 1 7.6 1 15.8 1 27 16 41 16 41s15-14 15-25.2C31 7.6 24.3 1 16 1Z" fill="#e5383b" stroke="#fff" stroke-width="2"/><circle cx="16" cy="15.5" r="5.5" fill="#fff"/></svg>';
+    const pinIcon = (lot) => (red
+      ? L.divIcon({ className: 'map-pin-red', html: redPin, iconSize: [32, 42], iconAnchor: [16, 41], tooltipAnchor: [0, -38] })
+      : L.divIcon({ className: '', html: el('div', { className: `map-pin tone-${lot.tone}`, textContent: lot.available }).outerHTML, iconSize: [40, 28] }));
+    const summary = (lot) => el('div', { className: 'map-tip' }, el('b', { textContent: lot.name }),
+      el('span', { textContent: lot.rate }),
+      el('span', { textContent: lot.rating !== null && lot.rating !== undefined ? `★ ${Number(lot.rating).toFixed(1)} · ${lot.reviews} review${lot.reviews === 1 ? '' : 's'}` : 'No reviews yet' }),
+      el('span', { className: `map-tip-free tone-${lot.tone}`, textContent: `${lot.available} free now` }));
+    const select = (lot) => {
+      markers.forEach(({ marker, lot: l }) => marker.getElement()?.classList.toggle('is-selected', l.id === lot.id));
+      document.dispatchEvent(new CustomEvent('parkwise:select', { detail: lot.id }));
+    };
     const popup = (lot) => el('div', { className: 'map-info' },
       el('b', { textContent: lot.name }), el('p', { textContent: lot.address }), el('p', { textContent: `${lot.state} · ${lot.vacancy}` }),
       el('p', { textContent: lot.vehicle ? `${lot.available} of ${lot.total} ${lot.vehicle.toLowerCase()} spaces free`
@@ -131,12 +144,14 @@
 
     const markers = new Map();
     config.lots.filter((l) => l.lat !== null).forEach((lot) => {
-      const marker = L.marker([lot.lat, lot.lng], { icon: pinIcon(lot), title: lot.name, alt: lot.name }).addTo(map).bindPopup(() => popup(lot));
+      const marker = L.marker([lot.lat, lot.lng], { icon: pinIcon(lot), title: red ? '' : lot.name, alt: lot.name }).addTo(map);
+      if (red) marker.bindTooltip(() => summary(lot), { direction: 'top', className: 'map-tip-box', opacity: 1 });
+      if (config.select) marker.on('click', () => select(lot)); else marker.bindPopup(() => popup(lot));
       marker.on('popupopen', () => document.querySelectorAll('[data-lot-card]').forEach((c) => {
         const on = c.dataset.lotCard === String(lot.id);
         c.classList.toggle('is-selected', on);
       }));
-      marker.on('click', () => document.querySelector(`[data-lot-card="${lot.id}"]`)?.scrollIntoView({ block: 'nearest', behavior: 'smooth' }));
+      if (!config.select) marker.on('click', () => document.querySelector(`[data-lot-card="${lot.id}"]`)?.scrollIntoView({ block: 'nearest', behavior: 'smooth' }));
       marker.on('popupclose', () => document.querySelector(`[data-lot-card="${lot.id}"]`)?.classList.remove('is-selected'));
       markers.set(lot.id, { marker, lot });
     });
@@ -155,7 +170,7 @@
         // Centre the pin in the part of the map that the floating panel does not cover.
         const left = fitOptions().paddingTopLeft[0] - 48;
         if (left) map.panBy([-left / 2, 0], { animate: false });
-        hit.marker.openPopup();
+        if (config.select) select(hit.lot); else hit.marker.openPopup();
         panel.scrollIntoView({ block: 'nearest', behavior: 'smooth' });
       }, 60);
     });
@@ -181,7 +196,7 @@
       // With a vehicle filter, pins show that type's spaces
       const src = lot.vehicle ? { ...live, ...(live.types?.[lot.vehicle] || {}) } : live;
       Object.assign(lot, src, { tone: live.state === 'Open' ? src.vacancyTone : live.stateTone });
-      marker.setIcon(pinIcon(lot));
+      if (!red) marker.setIcon(pinIcon(lot));
       if (marker.isPopupOpen()) marker.getPopup().update();
     }));
 

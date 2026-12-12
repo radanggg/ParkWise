@@ -76,6 +76,8 @@ function query_int(string $key): int {
 function back_with_errors(array $errors, string $route, array $params = []): never {
     $old = array_filter($_POST, static fn($v, $k) => (is_string($v) || is_array($v)) && !str_contains((string)$k, 'password') && $k !== 'csrf_token', ARRAY_FILTER_USE_BOTH);
     $_SESSION['form'] = ['errors' => $errors, 'old' => $old, 'route' => $route];
+    // The first problem also pops up, so a failed action is never silent.
+    flash((string)reset($errors), 'error');
     redirect($route, $params);
 }
 

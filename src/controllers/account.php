@@ -49,6 +49,7 @@ function do_login(): void {
     }
     $returnTo = $_SESSION['return_to'] ?? null;
     begin_session($user);
+    flash('Welcome back, ' . $user['first_name'] . '. You are signed in.');
     log_activity('account', 'Signed in', $user['full_name'], '', ['user_id' => $user['id']], $user);
     redirect_signed_in($user, $returnTo);
 }

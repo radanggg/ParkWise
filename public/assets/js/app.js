@@ -47,6 +47,60 @@
   $$('dialog[data-autoopen]').forEach((d) => d.showModal());
   $$('.alert[data-autohide]').forEach((a) => setTimeout(() => a.remove(), 6000));
 
+  // Pop-up notices after every action: from the server (flash messages) and from actions done in place.
+  const toastBox = $('[data-toasts]') || document.body.appendChild(Object.assign(document.createElement('div'), { className: 'toasts' }));
+  const hideToast = (t) => { t.classList.add('is-leaving'); setTimeout(() => t.remove(), 300); };
+  const armToast = (t) => {
+    requestAnimationFrame(() => t.classList.add('is-in'));
+    const ms = Number(t.dataset.toast ?? 5000);
+    if (ms > 0) setTimeout(() => hideToast(t), ms);
+  };
+  const toast = (message, tone = 'green') => {
+    const t = document.createElement('div');
+    t.className = `toast toast-${tone}`;
+    t.setAttribute('role', tone === 'red' ? 'alert' : 'status');
+    t.dataset.toast = tone === 'red' ? 9000 : 4000;
+    t.innerHTML = '<span class="toast-text"></span><button type="button" class="toast-close" aria-label="Dismiss">×</button>';
+    t.firstChild.textContent = message;
+    toastBox.append(t);
+    armToast(t);
+  };
+  $$('.toast', toastBox).forEach(armToast);
+  // Notices stay above pop-up forms: the stack lives in the top layer and is raised again whenever a dialog opens.
+  const raiseToasts = () => {
+    if (!toastBox.showPopover) return;
+    if (toastBox.matches(':popover-open')) toastBox.hidePopover();
+    toastBox.showPopover();
+  };
+  if (toastBox.showPopover) {
+    toastBox.setAttribute('popover', 'manual');
+    raiseToasts();
+    const showModal = HTMLDialogElement.prototype.showModal;
+    HTMLDialogElement.prototype.showModal = function () { showModal.call(this); raiseToasts(); };
+  }
+  document.addEventListener('click', (e) => { const t = e.target.closest('.toast-close'); if (t) hideToast(t.closest('.toast')); });
+
+  // Password fields: an eye button shows the typed characters while needed.
+  $$('input[type=password]').forEach((input) => {
+    const wrap = document.createElement('span');
+    wrap.className = 'pw-field';
+    input.parentNode.insertBefore(wrap, input);
+    wrap.append(input);
+    const eye = document.createElement('button');
+    eye.type = 'button';
+    eye.className = 'pw-eye';
+    eye.setAttribute('aria-label', 'Show password');
+    eye.innerHTML = '<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7S2 12 2 12Z"/><circle cx="12" cy="12" r="3"/><path class="pw-slash" d="M3 3l18 18"/></svg>';
+    eye.addEventListener('click', () => {
+      const show = input.type === 'password';
+      input.type = show ? 'text' : 'password';
+      eye.classList.toggle('is-shown', show);
+      eye.setAttribute('aria-label', show ? 'Hide password' : 'Show password');
+      input.focus();
+    });
+    wrap.append(eye);
+  });
+
   // Forms: ask in the confirmation modal first (data-confirm, see confirm_attrs() in components.php), never submit twice
   const confirmDialog = $('#confirmDialog');
   const fieldText = (form, names) => names.split(' ').map((name) => {
@@ -167,14 +221,7 @@
     if (!res.ok || !data || data.error) throw new Error(data?.error || 'Could not update saved parking. Reload the page and try again.');
     return data;
   };
-  const showError = (message) => {
-    const alert = document.createElement('div');
-    alert.className = 'alert alert-red';
-    alert.setAttribute('role', 'alert');
-    alert.innerHTML = '<span></span><button type="button" class="alert-close" aria-label="Dismiss">×</button>';
-    alert.firstChild.textContent = message;
-    ($('#main') || document.body).prepend(alert);
-  };
+  const showError = (message) => toast(message, 'red');
   const paintSaved = () => {
     $$('[data-save]').forEach((b) => {
       const on = saved.has(b.dataset.save);
@@ -198,10 +245,12 @@
     paintSaved();
     if (!account) {
       try { localStorage.setItem(SAVED_KEY, JSON.stringify([...saved])); } catch { /* keep for this page only */ }
+      toast(on ? 'Saved to your parking list on this device.' : 'Removed from saved parking.');
       return;
     }
     try {
       saved = new Set((await postJson('api/saved', { lot_id: id, saved: on ? '1' : '0' })).ids.map(String));
+      toast(on ? 'Saved to your parking list.' : 'Removed from saved parking.');
     } catch (err) {
       if (on) saved.delete(id); else saved.add(id);
       showError(err.message);
@@ -263,6 +312,7 @@
         if (!res.ok || !data) throw new Error();
         (one ? [form.closest('[data-notif]')] : $$('[data-notif].is-unread', notifMenu)).forEach(markRead);
         paintCount(data.unread);
+        toast(one ? 'Notification marked as read.' : 'All notifications marked as read.');
         filter();
       } catch {
         form.submit(); // fall back to the plain form post
@@ -373,6 +423,32 @@
       e.target.closest('dialog')?.close();
       box?.focus();
     }
+  });
+
+  // Buttons that open a panel below them (Find Parking: Amenities)
+  document.addEventListener('click', (e) => {
+    const b = e.target.closest('[data-toggle-panel]');
+    if (!b) return;
+    const panel = document.getElementById(b.dataset.togglePanel);
+    if (!panel) return;
+    panel.hidden = !panel.hidden;
+    b.setAttribute('aria-expanded', String(!panel.hidden));
+    b.classList.toggle('is-open', !panel.hidden);
+  });
+
+  // Find Parking: the business picked on the map shows its full details in the card on the left
+  const showDetail = (id) => {
+    let found = false;
+    $$('[data-detail]').forEach((d) => { const on = d.dataset.detail === String(id); d.hidden = !on; found ||= on; });
+    const hint = $('[data-detail-hint]');
+    if (hint) hint.hidden = found;
+    $$('[data-lot-card]').forEach((c) => c.classList.toggle('is-selected', c.dataset.lotCard === String(id)));
+  };
+  document.addEventListener('parkwise:select', ({ detail }) => showDetail(detail));
+  document.addEventListener('click', (e) => {
+    if (!e.target.closest('[data-detail-close]')) return;
+    showDetail(0);
+    $$('.map-pin-red.is-selected').forEach((p) => p.classList.remove('is-selected'));
   });
 
   // Find Parking: chips and dropdowns apply at once; typing still needs Enter or Search

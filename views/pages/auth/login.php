@@ -19,7 +19,6 @@
         <button class="btn btn-primary btn-block btn-lg">Sign In</button>
       </form>
       <p class="muted center">New here? <a href="<?= e(url('signup')) ?>">Create an account</a></p>
-      <p class="muted small center">Own a parking business? Create an account, then choose Become an Owner. Forgot your password? Contact your administrator.</p>
     <?php else: ?>
       <p class="note"><?= icon('info', 16) ?>No email or password needed. Choose the parking business where you work and type your name as the owner entered it.</p>
       <form class="form" method="post" action="<?= e(url('gate/signin')) ?>"><?= csrf_field() ?>

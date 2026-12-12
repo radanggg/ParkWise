@@ -291,6 +291,7 @@ function lot_map_data(array $l, string $detailsRoute, array $extra = []): array 
         'state' => $l['state'], 'stateTone' => $l['state_tone'],
         'vacancy' => $l['vacancy'], 'tone' => $l['state'] === 'Open' ? $l['vacancy_tone'] : $l['state_tone'],
         'rate' => lot_rate_label($l), 'url' => url($detailsRoute, ['id' => $l['id']]),
+        'rating' => $l['rating'], 'reviews' => (int)$l['review_count'],
     ];
     return array_replace($base, $extra);
 }

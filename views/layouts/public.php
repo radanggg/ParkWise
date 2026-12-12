@@ -13,7 +13,6 @@
   </nav>
 </div></header>
 <main id="main" class="<?= $isLanding ? 'landing-main' : 'wrap' ?>">
-  <?php if ($isLanding): ?><div class="wrap flash-wrap"><?= partial('flashes') ?></div><?php else: ?><?= partial('flashes') ?><?php endif; ?>
   <?= $content ?>
 </main>
 <footer class="site-footer"><div class="wrap">
@@ -44,4 +43,5 @@
     <span class="site-footer-legal"><a href="<?= e(url('terms')) ?>">Terms</a><a href="<?= e(url('terms')) ?>#privacy">Privacy</a></span>
   </div>
 </div></footer>
+<?= partial('flashes') ?>
 <?php require __DIR__ . '/foot.php'; ?>
