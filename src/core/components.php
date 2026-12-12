@@ -328,6 +328,7 @@ function navigation(string $role): array {
                 $item('customer/reviews', 'My Reviews', 'star')]],
             // After approval the account switches to owner from the account menu.
             ['For owners', in_array('owner', current_user()['roles'], true) ? [] : [$item('apply', 'Become an Owner', 'building')]],
+            ['Account', [$item('profile', 'Settings', 'sliders')]],
         ],
         'applicant' => [
             ['Owner application', [$item('apply', 'My Application', 'file')]],
@@ -348,7 +349,7 @@ function navigation(string $role): array {
                 $item('admin/applications', 'Owner Applications', 'file', [], (int)db_value("SELECT COUNT(*) FROM owner_applications WHERE status = 'Pending'")),
                 $item('admin/businesses', 'Businesses', 'building', [], (int)db_value("SELECT COUNT(*) FROM parking_lots WHERE approval_status = 'Pending'")),
                 $item('admin/reports', 'Information Reports', 'flag', [], (int)db_value("SELECT COUNT(*) FROM lot_reports WHERE status = 'Open'"))]],
-            ['Platform', [$item('admin/accounts', 'Accounts', 'users'), $item('admin/monitoring', 'Monitoring', 'chart')]],
+            ['Platform', [$item('admin/accounts', 'Accounts', 'users', [], (int)db_value("SELECT COUNT(*) FROM users WHERE id_status = 'pending'")), $item('admin/monitoring', 'Monitoring', 'chart')]],
         ],
     };
     // The most specific matching entry is highlighted: route and all its parameters must match.

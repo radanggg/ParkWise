@@ -16,6 +16,7 @@
       <form class="form" method="post" action="<?= e(url('login/submit')) ?>"><?= csrf_field() ?>
         <?= field('email', 'Email Address', '', ['type' => 'email', 'required' => true, 'attrs' => 'autocomplete="username" autofocus']) ?>
         <?= field('password', 'Password', '', ['type' => 'password', 'required' => true, 'attrs' => 'autocomplete="current-password"']) ?>
+        <p class="forgot-link"><a href="<?= e(url('password/forgot')) ?>">Forgot password?</a></p>
         <button class="btn btn-primary btn-block btn-lg">Sign In</button>
       </form>
       <p class="muted center">New here? <a href="<?= e(url('signup')) ?>">Create an account</a></p>

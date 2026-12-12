@@ -47,6 +47,10 @@ function do_login(): void {
     } catch (UserError $ex) {
         back_with_errors(['email' => $ex->getMessage()], 'login');
     }
+    // A sign-up account confirms its email first: a code is sent and the account opens after it is typed.
+    if ($user['email_verified_at'] === null) {
+        start_email_verification($user);
+    }
     $returnTo = $_SESSION['return_to'] ?? null;
     begin_session($user);
     flash('Welcome back, ' . $user['first_name'] . '. You are signed in.');
@@ -72,6 +76,137 @@ function redirect_signed_in(array $user, mixed $returnTo): never {
 function page_register(): void {
     flash('To list a parking business, create a driver account first, then choose Become an Owner.', 'sticky');
     redirect('signup');
+}
+
+// ---- Email confirmation and forgotten passwords (codes by email, see src/domain/codes.php) ----
+
+/** Sends a code to a sign-up account's email and opens the page where it is typed. */
+function start_email_verification(array $user): never {
+    $_SESSION['verify_user'] = (int)$user['id'];
+    try {
+        announce_code(issue_code((string)$user['email'], 'verify', (int)$user['id']), (string)$user['email']);
+    } catch (UserError $ex) {
+        flash($ex->getMessage(), 'warning');
+    }
+    redirect('verify');
+}
+
+/** The account waiting for its email to be confirmed in this browser. */
+function pending_verification(): array {
+    $user = db_one('SELECT * FROM users WHERE id = ? AND email_verified_at IS NULL', [(int)($_SESSION['verify_user'] ?? 0)]);
+    if (!$user) {
+        unset($_SESSION['verify_user']);
+        flash('Sign in to continue.', 'info');
+        redirect('login');
+    }
+    return $user;
+}
+
+function page_verify(): void {
+    $user = pending_verification();
+    render('auth/verify', ['title' => 'Confirm Your Email', 'email' => $user['email']], 'public');
+}
+
+function do_verify(): void {
+    $user = pending_verification();
+    if (attempts_exceeded('verify', 20)) {
+        back_with_errors(['code' => 'Too many tries. Try again in 15 minutes.'], 'verify');
+    }
+    try {
+        $ok = check_code((string)$user['email'], 'verify', input('code'));
+    } catch (UserError $ex) {
+        back_with_errors(['code' => $ex->getMessage()], 'verify');
+    }
+    if (!$ok) {
+        record_attempt('verify');
+        back_with_errors(['code' => 'That code is not right. Check the latest email from ParkWise and try again.'], 'verify');
+    }
+    db_run('UPDATE users SET email_verified_at = NOW() WHERE id = ?', [$user['id']]);
+    unset($_SESSION['verify_user']);
+    $returnTo = $_SESSION['return_to'] ?? null;
+    $user = db_one('SELECT * FROM users WHERE id = ?', [$user['id']]);
+    begin_session($user);
+    log_activity('account', 'Email confirmed', $user['full_name'], '', ['user_id' => $user['id']], $user);
+    notify((int)$user['id'], 'account', 'Welcome to ParkWise', 'Your valid ID and driver\'s license are with the administrator for a quick check.', url('profile'));
+    flash('Email confirmed. Welcome to ParkWise, ' . $user['first_name'] . '.');
+    redirect_signed_in($user, $returnTo);
+}
+
+function do_verify_resend(): void {
+    $user = pending_verification();
+    try {
+        announce_code(issue_code((string)$user['email'], 'verify', (int)$user['id']), (string)$user['email']);
+    } catch (UserError $ex) {
+        flash($ex->getMessage(), 'warning');
+    }
+    redirect('verify');
+}
+
+function page_forgot(): void {
+    render('auth/forgot', ['title' => 'Forgot Password'], 'public');
+}
+
+/** Sends a reset code. The answer is the same whether or not the email has an account, so emails cannot be probed. */
+function do_forgot(): void {
+    $email = strtolower(input('email'));
+    if (!filter_var($email, FILTER_VALIDATE_EMAIL)) {
+        back_with_errors(['email' => 'Enter the email address of your account.'], 'password/forgot');
+    }
+    $user = db_one("SELECT * FROM users WHERE email = ? AND status IN ('Active','Warned')", [$email]);
+    $_SESSION['reset_email'] = $email;
+    $shown = null;
+    if ($user) {
+        try {
+            $shown = issue_code($email, 'reset', (int)$user['id']);
+        } catch (UserError $ex) {
+            back_with_errors(['email' => $ex->getMessage()], 'password/forgot');
+        }
+    }
+    $shown !== null ? announce_code($shown, $email) : flash("If an account uses $email, a 6-digit code is on its way. It expires in " . CODE_MINUTES . ' minutes.');
+    redirect('password/reset');
+}
+
+function page_reset(): void {
+    if (empty($_SESSION['reset_email'])) {
+        redirect('password/forgot');
+    }
+    render('auth/reset', ['title' => 'Reset Password', 'email' => $_SESSION['reset_email']], 'public');
+}
+
+/** A correct code lets the person choose a new password. It also confirms the email and ends every other session. */
+function do_reset(): void {
+    $email = (string)($_SESSION['reset_email'] ?? '');
+    if ($email === '') {
+        redirect('password/forgot');
+    }
+    $new = (string)($_POST['new_password'] ?? '');
+    $errors = [];
+    if (attempts_exceeded('reset', 20)) {
+        $errors['code'] = 'Too many tries. Try again in 15 minutes.';
+    } elseif ($p = password_problem($new)) {
+        $errors['new_password'] = $p;
+    } elseif ($new !== ($_POST['confirm_password'] ?? '')) {
+        $errors['confirm_password'] = 'The passwords do not match.';
+    }
+    if ($errors) {
+        back_with_errors($errors, 'password/reset');
+    }
+    $user = db_one("SELECT * FROM users WHERE email = ? AND status IN ('Active','Warned')", [$email]);
+    try {
+        $ok = $user && check_code($email, 'reset', input('code'));
+    } catch (UserError $ex) {
+        back_with_errors(['code' => $ex->getMessage()], 'password/reset');
+    }
+    if (!$ok) {
+        record_attempt('reset');
+        back_with_errors(['code' => 'That code is not right. Check the latest email from ParkWise and try again.'], 'password/reset');
+    }
+    set_password((int)$user['id'], $new);
+    db_run('UPDATE users SET email_verified_at = COALESCE(email_verified_at, NOW()) WHERE id = ?', [$user['id']]);
+    unset($_SESSION['reset_email']);
+    log_activity('account', 'Password reset with an email code', $user['full_name'], '', ['user_id' => $user['id']], $user);
+    flash('Password changed. Sign in with your new password.');
+    redirect('login');
 }
 
 function do_logout(): void {
@@ -105,16 +240,43 @@ function notification_categories(array $roles): array {
 function page_profile(): void {
     $user = current_user();
     render('account/profile', [
-        'title' => 'My Profile', 'user' => $user,
+        'title' => in_array('customer', $user['roles'], true) ? 'Settings' : 'My Profile', 'user' => $user,
         'categories' => notification_categories($user['roles']),
         'optOuts' => array_column(db_all('SELECT category FROM notification_opt_outs WHERE user_id = ?', [uid()]), 'category'),
     ]);
 }
 
+/** A customer replaces their valid ID or driver's license (e.g. after a rejection); it waits for the Super Admin's check. */
+function do_identity_save(): void {
+    if (!in_array('customer', current_user()['roles'], true)) {
+        throw new HttpError(403, 'Only customer accounts keep an ID here.');
+    }
+    $user = current_user();
+    $uploads = identity_uploads();
+    $errors = identity_errors(false);
+    foreach (IDENTITY_FILES as $k => [$field, $label]) {
+        if (!$user[$field] && !isset($uploads[$k])) {
+            $errors[$field] = "Attach a clear photo or scan of your $label.";
+        }
+    }
+    if ($errors) {
+        back_with_errors($errors, 'profile');
+    }
+    [$stored, $fileErrors] = store_documents($uploads);
+    if ($fileErrors) {
+        back_with_errors($fileErrors, 'profile');
+    }
+    save_identity(uid(), $stored);
+    log_activity('account', 'Identity details updated', $user['full_name'], '', ['user_id' => uid()]);
+    flash('Identity details saved. The administrator will check them.');
+    redirect('profile');
+}
+
 function do_profile_save(): void {
     $user = current_user();
     [$name, $email, $phone] = [name_input(), strtolower(input('email')), input('phone')];
-    $errors = person_errors($name, $email, $phone, false, uid());
+    // Customers keep a contact number: it is required at sign-up.
+    $errors = person_errors($name, $email, $phone, in_array('customer', $user['roles'], true), uid());
     if ($email !== $user['email'] && !password_verify((string)($_POST['email_password'] ?? ''), $user['password_hash'])) {
         $errors['email_password'] = 'Current password is required to change your email address.';
     }
@@ -237,9 +399,16 @@ function page_receipt_find(): void {
  * an owner application's valid ID, or (kind=business) a parking business's documents.
  */
 function download_document(): void {
-    $d = query('kind') === 'business'
-        ? db_one('SELECT d.*, l.owner_id AS user_id FROM lot_documents d JOIN parking_lots l ON l.id = d.lot_id WHERE d.id = ?', [query_int('id')])
-        : db_one('SELECT d.*, a.user_id FROM application_documents d JOIN owner_applications a ON a.id = d.application_id WHERE d.id = ?', [query_int('id')]);
+    $d = match (query('kind')) {
+        'business' => db_one('SELECT d.*, l.owner_id AS user_id FROM lot_documents d JOIN parking_lots l ON l.id = d.lot_id WHERE d.id = ?', [query_int('id')]),
+        // A customer's valid ID or driver's license (which=id|license; id = the user)
+        'identity' => (static function (): ?array {
+            $col = query('which') === 'license' ? 'license_file' : 'id_file';
+            $u = db_one("SELECT id AS user_id, $col AS file_path FROM users WHERE id = ?", [query_int('id')]);
+            return $u ? $u + ['file_name' => basename((string)$u['file_path'])] : null;
+        })(),
+        default => db_one('SELECT d.*, a.user_id FROM application_documents d JOIN owner_applications a ON a.id = d.application_id WHERE d.id = ?', [query_int('id')]),
+    };
     if (!$d || !$d['file_path'] || ((int)$d['user_id'] !== uid() && !in_array('superadmin', current_user()['roles'], true))) {
         throw new HttpError(404, 'Document not found.');
     }

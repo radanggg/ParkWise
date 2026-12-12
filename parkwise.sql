@@ -35,6 +35,15 @@ CREATE TABLE users (
   last_login_at DATETIME DEFAULT NULL,
   -- When the person agreed to the Terms and Conditions at sign-up. NULL for accounts created by ParkWise or an owner.
   terms_accepted_at DATETIME DEFAULT NULL,
+  -- Set when the person confirmed their email with a code. Sign-up accounts cannot sign in before that.
+  email_verified_at DATETIME DEFAULT NULL,
+  -- Customers' identity, given at sign-up and checked by the Super Admin. Files are in storage/documents.
+  id_type VARCHAR(40) DEFAULT NULL,
+  id_file VARCHAR(255) DEFAULT NULL,
+  license_no VARCHAR(30) DEFAULT NULL,
+  license_file VARCHAR(255) DEFAULT NULL,
+  id_status ENUM('none','pending','verified','rejected') NOT NULL DEFAULT 'none',
+  id_note TEXT DEFAULT NULL,
   UNIQUE KEY email (email)
 ) ENGINE=InnoDB;
 
@@ -54,6 +63,21 @@ CREATE TABLE login_attempts (
   attempted_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
   KEY idx_login_email (email, attempted_at),
   KEY idx_login_ip (ip_address, attempted_at)
+) ENGINE=InnoDB;
+
+-- One-time codes sent by email: confirm a new account's email, or reset a forgotten password. Only a hash is kept.
+CREATE TABLE email_codes (
+  id INT AUTO_INCREMENT PRIMARY KEY,
+  user_id INT DEFAULT NULL,
+  email VARCHAR(160) NOT NULL,
+  purpose ENUM('verify','reset') NOT NULL,
+  code_hash VARCHAR(255) NOT NULL,
+  attempts TINYINT NOT NULL DEFAULT 0,
+  expires_at DATETIME NOT NULL,
+  used_at DATETIME DEFAULT NULL,
+  created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  KEY idx_codes_email (email, purpose, created_at),
+  CONSTRAINT fk_codes_user FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE
 ) ENGINE=InnoDB;
 
 -- Zamboanga City barangays. Every parking business belongs to one.

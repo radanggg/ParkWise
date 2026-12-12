@@ -13,6 +13,7 @@
   </form>
   <p class="welcome-note" data-locate-note hidden role="status"></p>
 </section>
+<?php if (in_array($user['id_status'], ['none', 'rejected'], true)): ?><div class="alert alert-amber"><span><?= icon('user', 16) ?> <b><?= $user['id_status'] === 'rejected' ? 'Please upload your ID again.' : 'Add your valid ID and driver\'s license.' ?></b> They confirm you are a real driver.</span><a class="btn btn-sm" href="<?= e(url('profile')) ?>#identity">Open Settings</a></div><?php endif; ?>
 <?php foreach ($parkedNow as $s): ?><div class="alert alert-blue"><span><?= icon('car', 16) ?> <b><?= e($s['plate_number']) ?></b> is parked at <b><?= e($s['lot_name']) ?></b> since <?= e(when($s['time_in'], 'g:i A')) ?> (<span data-since="<?= strtotime($s['time_in']) ?>"><?= e(duration_label($s['time_in'])) ?></span>).</span></div><?php endforeach; ?>
 <?php foreach ($upcoming as $r): $arrival = strtotime($r['arrival_at']); ?><div class="alert alert-blue"><span><?= icon('calendar', 16) ?> Reservation <b><?= e($r['code']) ?></b> at <b><?= e($r['lot_name']) ?></b> for <span class="plate"><?= e($r['plate_number']) ?></span>, <?= e(when($r['arrival_at'], 'M j, g:i A')) ?> · <span class="countdown"><?= $arrival > time() ? 'arrive in' : 'held for' ?> <b data-until="<?= $arrival > time() ? $arrival : strtotime($r['expires_at']) ?>"><?= e(countdown_label(($arrival > time() ? $arrival : strtotime($r['expires_at'])) - time())) ?></b></span></span><a href="<?= e(url('customer/reservation', ['id' => $r['id']])) ?>">View</a></div><?php endforeach; ?>
 <?= stats([

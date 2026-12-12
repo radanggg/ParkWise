@@ -1157,3 +1157,16 @@ td small.vehicle-tag { display: flex; margin-top: 3px; color: var(--muted); font
 .lp-card-grid { align-items: start; } .lp-card-grid > div { display: block; }
 .lp-card-grid .type-split, .lp-card-grid .occupancy > .muted.small { display: none; }
 .lp-card-grid .biz-foot { margin-top: 0; }
+
+/* ---- Email codes: confirm email, forgot and reset password ---- */
+.code-card { justify-items: stretch; text-align: left; }
+.code-icon { width: 52px; height: 52px; display: grid; place-items: center; border-radius: 16px; background: var(--blue-soft); color: var(--blue); }
+.code-field input:not([type=checkbox]) { min-height: 58px; font: 800 1.6rem var(--display); letter-spacing: .5em; text-align: center; }
+.code-resend { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: center; gap: 4px; }
+.code-resend .link-btn { font-size: .86rem; }
+.forgot-link { margin-top: -8px; text-align: right; font-size: .86rem; font-weight: 700; }
+
+/* ---- Identity: sign-up section, Settings panel ---- */
+.identity-section { padding: 16px; border: 1px solid var(--line); border-radius: 14px; background: #fafcfe; }
+.identity-files { display: grid; gap: 8px; } .identity-files li { display: flex; align-items: center; gap: 10px; padding: 10px 12px; border: 1px solid var(--line); border-radius: 12px; }
+.identity-files li > .icon { color: var(--blue); } .identity-files span { display: flex; flex-wrap: wrap; gap: 4px 12px; } .identity-files b { color: var(--ink); }

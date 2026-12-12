@@ -155,3 +155,52 @@ function import_favorites(int $userId, array $lotIds): array {
     }
     return favorite_ids($userId);
 }
+
+// ---- Identity: valid ID and driver's license, given at sign-up and checked by the Super Admin ----
+
+const ID_TYPES = ['Passport', "Driver's License", 'UMID', 'PhilSys National ID', 'SSS ID', 'Postal ID', "Voter's ID", 'PRC ID'];
+const IDENTITY_FILES = ['id' => ['id_file', 'valid ID'], 'license' => ['license_file', "driver's license"]];
+
+/** Checks the identity fields of a form; $requireFiles false when only replacing some. @return array field => message */
+function identity_errors(bool $requireFiles = true): array {
+    $errors = [];
+    if (!in_array(input('id_type'), ID_TYPES, true)) {
+        $errors['id_type'] = 'Choose the type of your valid ID.';
+    }
+    if (!preg_match('/^[A-Z0-9-]{8,20}$/', license_input())) {
+        $errors['license_no'] = "Enter your driver's license number, for example N01-23-456789.";
+    }
+    foreach (IDENTITY_FILES as [$field, $label]) {
+        if ($requireFiles && ($_FILES[$field]['error'] ?? UPLOAD_ERR_NO_FILE) === UPLOAD_ERR_NO_FILE) {
+            $errors[$field] = "Attach a clear photo or scan of your $label.";
+        }
+    }
+    return $errors;
+}
+
+function license_input(): string {
+    return strtoupper((string)preg_replace('/\s+/', '', input('license_no')));
+}
+
+/** Saves the identity details and any uploaded files; they wait for the Super Admin's check again. Replaced files are deleted. */
+function save_identity(int $userId, array $stored): void {
+    $old = db_one('SELECT id_file, license_file FROM users WHERE id = ?', [$userId]);
+    db_run('UPDATE users SET id_type = ?, license_no = ?, id_file = COALESCE(?, id_file), license_file = COALESCE(?, license_file), id_status = ?, id_note = NULL WHERE id = ?',
+        [input('id_type'), license_input(), $stored['id']['path'] ?? null, $stored['license']['path'] ?? null, 'pending', $userId]);
+    foreach (['id' => 'id_file', 'license' => 'license_file'] as $k => $col) {
+        if (isset($stored[$k]) && $old[$col]) {
+            @unlink(DOCUMENT_DIR . '/' . basename($old[$col]));
+        }
+    }
+}
+
+/** Fields of IDENTITY_FILES that have a file in this request. */
+function identity_uploads(): array {
+    $fields = [];
+    foreach (IDENTITY_FILES as $k => [$field]) {
+        if (($_FILES[$field]['error'] ?? UPLOAD_ERR_NO_FILE) !== UPLOAD_ERR_NO_FILE) {
+            $fields[$k] = $field;
+        }
+    }
+    return $fields;
+}

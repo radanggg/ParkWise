@@ -48,8 +48,12 @@ function admin_accounts(): void {
         $where .= ' AND u.status = ?';
         $params[] = query('status');
     }
+    // Customers whose valid ID and driver's license wait for a check
+    if (query('ids') === 'pending') {
+        $where .= " AND u.id_status = 'pending'";
+    }
     render('admin/accounts', ['title' => 'Accounts', 'list' => paginate(
-        'SELECT u.id, u.full_name, u.email, u.status, u.created_at, u.last_login_at, (SELECT GROUP_CONCAT(role ORDER BY role) FROM user_roles r WHERE r.user_id = u.id) AS roles',
+        'SELECT u.id, u.full_name, u.email, u.status, u.id_status, u.created_at, u.last_login_at, (SELECT GROUP_CONCAT(role ORDER BY role) FROM user_roles r WHERE r.user_id = u.id) AS roles',
         $where, $params, 'u.id DESC')]);
 }
 
@@ -298,6 +302,26 @@ function admin_lot_document_decide(): void {
     });
     flash($doc['doc_type'] . ($verify ? ' verified.' : ' rejected. The owner was notified.'));
     redirect('admin/business', ['id' => $doc['lot_id']]);
+}
+
+/** Verifies or rejects a customer's valid ID and driver's license. A rejection tells the customer what to upload again. */
+function admin_identity_decide(): void {
+    $u = db_one('SELECT * FROM users WHERE id = ?', [(int)input('id')]) ?? throw new HttpError(404, 'Account not found.');
+    $verify = input('decision') === 'verify';
+    $reason = input('reason');
+    if (!$u['id_file'] || !$u['license_file']) {
+        flash('This account has no ID to check.', 'error');
+        redirect('admin/account', ['id' => $u['id']]);
+    }
+    if (!$verify && mb_strlen($reason) < 5) {
+        back_with_errors(['reason' => 'Give a reason of at least 5 characters, so the customer knows what to fix.'], 'admin/account', ['id' => $u['id']]);
+    }
+    db_run('UPDATE users SET id_status = ?, id_note = ? WHERE id = ?', [$verify ? 'verified' : 'rejected', $verify ? null : $reason, $u['id']]);
+    log_activity('account', $verify ? 'Identity verified' : 'Identity rejected', $u['full_name'], $verify ? '' : $reason, ['user_id' => $u['id']]);
+    notify((int)$u['id'], 'account', $verify ? 'Your ID is verified' : 'Please upload your ID again',
+        $verify ? 'Your valid ID and driver\'s license were checked.' : "$reason Upload a new photo under Settings.", url('profile'));
+    flash($verify ? 'Identity verified.' : 'Identity rejected. The customer was notified.');
+    redirect('admin/account', ['id' => $u['id']]);
 }
 
 function admin_monitoring(): void {

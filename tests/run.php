@@ -152,6 +152,27 @@ check('both documents verified: ready to approve', lot_documents_ready($harbor) 
 db_run("UPDATE lot_documents SET status = 'pending' WHERE lot_id = ?", [$harbor]);
 refuses('owner cannot open another owner\'s business', fn() => owned_lot($river, (int)$owner['id']));
 
+echo "-- Email codes (sign-up confirmation, password reset)\n";
+if (mail_configured()) {
+    echo "skip: email is set up, so these tests would send real email\n";
+} else {
+    $code = issue_code('Code.Test@Example.com', 'reset');
+    check('a 6-digit code is made', (bool)preg_match('/^\d{6}$/', (string)$code));
+    refuses('a second code within a minute is refused', fn() => issue_code('code.test@example.com', 'reset'));
+    $wrong = $code === '000000' ? '111111' : '000000';
+    check('a wrong code fails', !check_code('code.test@example.com', 'reset', $wrong));
+    check('the right code works, with spaces typed in it', check_code('code.test@example.com', 'reset', substr($code, 0, 3) . ' ' . substr($code, 3)));
+    refuses('a used code cannot be used again', fn() => check_code('code.test@example.com', 'reset', $code));
+    db_run("UPDATE email_codes SET created_at = NOW() - INTERVAL 2 MINUTE WHERE email = 'code.test@example.com'");
+    $code2 = issue_code('code.test@example.com', 'reset');
+    for ($i = 0; $i < CODE_MAX_TRIES; $i++) { check_code('code.test@example.com', 'reset', $code2 === '000000' ? '111111' : '000000'); }
+    refuses('after 5 wrong tries the code stops working', fn() => check_code('code.test@example.com', 'reset', $code2));
+    check('codes are stored only as a hash', !db_value('SELECT 1 FROM email_codes WHERE code_hash = ?', [$code2]));
+}
+$pending = create_user(split_name('New Signup'), 'new.signup@example.com', '0917 000 0000', 'Parkwise123', ['customer'], false, true, false);
+check('a sign-up account starts with its email unconfirmed', db_value('SELECT email_verified_at FROM users WHERE id = ?', [$pending]) === null);
+check('accounts made by ParkWise start confirmed', db_value("SELECT email_verified_at FROM users WHERE email = 'owner@parkwise.test'") !== null);
+
 echo "-- Reviews (no account: receipt number and plate number of a paid visit)\n";
 $visit = db_one("SELECT * FROM parking_sessions WHERE plate_key = 'ABC1234' AND lot_id = ? AND is_paid = 1", [$north]);
 $rcpt = $visit['receipt_no'];

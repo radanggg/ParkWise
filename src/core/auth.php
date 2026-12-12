@@ -158,9 +158,10 @@ function set_password(int $userId, string $password, bool $mustChange = false): 
 
 /** @param array{first:string,middle:string,last:string} $name */
 /** $acceptedTerms: the person agreed to the Terms and Conditions when signing up (accounts made by others have not). */
-function create_user(array $name, ?string $email, string $phone, string $password, array $roles, bool $mustChange = false, bool $acceptedTerms = false): int {
-    return db_transaction(function () use ($name, $email, $phone, $password, $roles, $mustChange, $acceptedTerms): int {
-        db_run('INSERT INTO users (first_name, middle_name, last_name, email, phone, password_hash, must_change_password, terms_accepted_at) VALUES (?, ?, ?, ?, ?, ?, ?, ' . ($acceptedTerms ? 'NOW()' : 'NULL') . ')',
+/** $emailVerified false: a sign-up account, which must confirm its email with a code before signing in. */
+function create_user(array $name, ?string $email, string $phone, string $password, array $roles, bool $mustChange = false, bool $acceptedTerms = false, bool $emailVerified = true): int {
+    return db_transaction(function () use ($name, $email, $phone, $password, $roles, $mustChange, $acceptedTerms, $emailVerified): int {
+        db_run('INSERT INTO users (first_name, middle_name, last_name, email, phone, password_hash, must_change_password, terms_accepted_at, email_verified_at) VALUES (?, ?, ?, ?, ?, ?, ?, ' . ($acceptedTerms ? 'NOW()' : 'NULL') . ', ' . ($emailVerified ? 'NOW()' : 'NULL') . ')',
             [$name['first'], $name['middle'] ?: null, $name['last'], $email, $phone ?: null, password_hash($password, PASSWORD_DEFAULT), (int)$mustChange]);
         $id = (int)db()->lastInsertId();
         foreach ($roles as $role) {

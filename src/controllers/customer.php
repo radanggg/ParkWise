@@ -7,10 +7,14 @@ function page_signup(): void {
     render('auth/signup', ['title' => 'Create Account'], 'public');
 }
 
+/**
+ * Sign-up: name, email, contact number, password, a valid ID and the driver's license. The account cannot be used
+ * until the email is confirmed with a code; the Super Admin checks the ID and license.
+ */
 function do_signup(): void {
     [$name, $email, $phone] = [name_input(), strtolower(input('email')), input('phone')];
     $password = (string)($_POST['password'] ?? '');
-    $errors = person_errors($name, $email, $phone);
+    $errors = person_errors($name, $email, $phone, true) + identity_errors();
     if ($p = password_problem($password)) {
         $errors['password'] = $p;
     } elseif ($password !== ($_POST['password_confirm'] ?? '')) {
@@ -25,22 +29,27 @@ function do_signup(): void {
     if ($errors) {
         back_with_errors($errors, 'signup');
     }
+    [$stored, $fileErrors] = store_documents(array_map(static fn($f) => $f[0], IDENTITY_FILES));
+    if ($fileErrors) {
+        back_with_errors($fileErrors, 'signup');
+    }
     try {
-        $id = create_user($name, $email, $phone, $password, ['customer'], false, true);
-    } catch (PDOException $ex) {
-        if (($ex->errorInfo[1] ?? 0) === 1062) {
+        $id = db_transaction(function () use ($name, $email, $phone, $password, $stored): int {
+            $id = create_user($name, $email, $phone, $password, ['customer'], false, true, false);
+            save_identity($id, $stored);
+            return $id;
+        });
+    } catch (Throwable $ex) {
+        discard_documents($stored);
+        if ($ex instanceof PDOException && ($ex->errorInfo[1] ?? 0) === 1062) {
             back_with_errors(['email' => 'An account with this email already exists.'], 'signup');
         }
         throw $ex;
     }
     record_attempt('signup');
     $user = db_one('SELECT * FROM users WHERE id = ?', [$id]);
-    log_activity('account', 'Customer account created', $user['full_name'], '', ['user_id' => $id], $user);
-    $returnTo = $_SESSION['return_to'] ?? null;
-    begin_session($user);
-    notify($id, 'account', 'Welcome to ParkWise', 'Add your vehicle with a parking receipt to see your visits here.', url('customer/vehicles'));
-    flash('Account created. Welcome to ParkWise.');
-    redirect_signed_in($user, $returnTo);
+    log_activity('account', 'Customer account created', $user['full_name'], 'Waiting for email confirmation', ['user_id' => $id], $user);
+    start_email_verification($user);
 }
 
 function customer_dashboard(): void {

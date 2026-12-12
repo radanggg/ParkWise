@@ -24,6 +24,13 @@ function config(string $key, mixed $default = null): mixed {
             'idle_timeout' => 1800,
             'guard_idle_timeout' => 28800,
             'absolute_timeout' => 43200,
+            // Email for sign-up and password codes: a Gmail address and its 16-character app password (in config.local.php).
+            // While these are empty, codes are shown on screen instead, for testing.
+            'smtp_host' => 'smtp.gmail.com',
+            'smtp_port' => 465,
+            'smtp_user' => '',
+            'smtp_pass' => '',
+            'mail_from_name' => 'ParkWise',
         ];
         $local = __DIR__ . '/config.local.php';
         if (is_file($local)) {

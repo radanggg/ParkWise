@@ -13,7 +13,7 @@
       <?= partial('name_fields', ['values' => ['first' => $user['first_name'], 'middle' => $user['middle_name'], 'last' => $user['last_name']]]) ?>
       <div class="form-grid">
         <?= field('email', 'Email Address', $user['email'], ['type' => 'email', 'required' => true]) ?>
-        <?= field('phone', 'Contact Number', $user['phone'], ['type' => 'tel', 'optional' => true]) ?>
+        <?= field('phone', 'Contact Number', $user['phone'], in_array('customer', $user['roles'], true) ? ['type' => 'tel', 'required' => true] : ['type' => 'tel', 'optional' => true]) ?>
       </div>
       <?= field('email_password', 'Current Password', '', ['type' => 'password', 'hint' => 'Required to change your email address.', 'attrs' => 'autocomplete="current-password"']) ?>
       <div class="form-actions"><button class="btn btn-primary">Save Changes</button></div>
@@ -27,3 +27,4 @@
       </form></div></section><?php endif; ?>
   </div>
 </div>
+<?php if (in_array('customer', $user['roles'], true)): ?><?= partial('identity_panel', ['user' => $user]) ?><?php endif; ?>
