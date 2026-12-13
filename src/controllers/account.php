@@ -407,6 +407,12 @@ function download_document(): void {
             $u = db_one("SELECT id AS user_id, $col AS file_path FROM users WHERE id = ?", [query_int('id')]);
             return $u ? $u + ['file_name' => basename((string)$u['file_path'])] : null;
         })(),
+        // A vehicle's OR/CR or authorization letter (which=orcr|letter; id = the vehicle)
+        'vehicle' => (static function (): ?array {
+            $col = query('which') === 'letter' ? 'auth_letter_file' : 'orcr_file';
+            $v = db_one("SELECT user_id, $col AS file_path FROM vehicles WHERE id = ?", [query_int('id')]);
+            return $v ? $v + ['file_name' => basename((string)$v['file_path'])] : null;
+        })(),
         default => db_one('SELECT d.*, a.user_id FROM application_documents d JOIN owner_applications a ON a.id = d.application_id WHERE d.id = ?', [query_int('id')]),
     };
     if (!$d || !$d['file_path'] || ((int)$d['user_id'] !== uid() && !in_array('superadmin', current_user()['roles'], true))) {

@@ -382,3 +382,27 @@ function admin_report_resolve(): void {
     }
     redirect('admin/reports');
 }
+
+/** Vehicles registered with their OR/CR: the ones waiting first, then (tab=all) every OR/CR registration. */
+function admin_vehicles(): void {
+    $all = query('tab') === 'all';
+    $where = "FROM vehicles v JOIN users u ON u.id = v.user_id WHERE v.proof = 'orcr'" . ($all ? '' : " AND v.status = 'pending'");
+    $params = [];
+    if (($q = query('q')) !== '') {
+        $where .= ' AND (v.plate_number LIKE ? OR u.full_name LIKE ?)';
+        array_push($params, like($q), like($q));
+    }
+    render('admin/vehicles', ['title' => 'Vehicles', 'all' => $all,
+        'list' => paginate('SELECT v.*, u.full_name, u.email, u.id_status', $where, $params, "v.status = 'pending' DESC, v.created_at DESC")]);
+}
+
+function admin_vehicle_decide(): void {
+    $verify = input('decision') === 'verify';
+    try {
+        $v = decide_vehicle(current_user(), (int)input('id'), $verify, input('reason'));
+    } catch (UserError $ex) {
+        back_with_errors(['reason' => $ex->getMessage()], 'admin/vehicles');
+    }
+    flash($v['plate_number'] . ($verify ? ' verified. Its visits now show in the customer\'s history.' : ' rejected. The customer was notified.'));
+    redirect('admin/vehicles');
+}

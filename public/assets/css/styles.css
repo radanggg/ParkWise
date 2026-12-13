@@ -1170,3 +1170,140 @@ td small.vehicle-tag { display: flex; margin-top: 3px; color: var(--muted); font
 .identity-section { padding: 16px; border: 1px solid var(--line); border-radius: 14px; background: #fafcfe; }
 .identity-files { display: grid; gap: 8px; } .identity-files li { display: flex; align-items: center; gap: 10px; padding: 10px 12px; border: 1px solid var(--line); border-radius: 12px; }
 .identity-files li > .icon { color: var(--blue); } .identity-files span { display: flex; flex-wrap: wrap; gap: 4px 12px; } .identity-files b { color: var(--ink); }
+
+/* ---- Customer Find Parking: search view or saved list in the same card ---- */
+.explorer-view { display: flex; flex-direction: column; flex: 1; min-height: 0; }
+[data-explorer][data-view="search"] > [data-explorer-view="saved"], [data-explorer][data-view="saved"] > [data-explorer-view="search"] { display: none; }
+.explorer-greet { display: flex; align-items: flex-start; justify-content: space-between; gap: 12px; }
+.saved-toggle { position: relative; flex: none; width: 42px; height: 42px; display: grid; place-items: center; border: 1px solid #f3c6c6; border-radius: 12px; background: #fff5f5; color: var(--red-fill); transition: background .15s, transform .15s; }
+button.saved-toggle:hover { background: var(--red-soft); transform: scale(1.05); }
+.saved-toggle svg { fill: currentColor; }
+.saved-toggle b { position: absolute; top: -6px; right: -6px; min-width: 18px; padding: 0 5px; border: 2px solid #fff; border-radius: 10px; background: var(--red-fill); color: #fff; font-size: .66rem; line-height: 14px; text-align: center; }
+.saved-toggle b:empty { display: none; }
+.explorer-form .explorer-selects { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+.saved-head { gap: 10px; } .saved-head > .btn { justify-self: start; }
+@media (max-width: 900px) { .explorer-view { flex: none; } }
+
+/* Phase 4: bigger dashboard greeting and the reviews feed */
+.welcome-lg { padding: 40px 42px; min-height: 230px; background: radial-gradient(circle at 92% 12%, rgba(255, 255, 255, .14), transparent 42%), linear-gradient(110deg, #0a4988, #1263a8); }
+.welcome-lg h1 { font-size: 2.35rem; line-height: 1.15; }
+.welcome-lg .welcome-copy p:not(.eyebrow) { max-width: 46ch; font-size: 1.02rem; }
+.welcome-actions { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 18px; }
+.welcome-lg .welcome-search { align-self: center; padding: 10px; }
+.welcome-lg .welcome-search input { min-height: 50px; font-size: 1.02rem; }
+.regulars { display: flex; flex-wrap: wrap; gap: 8px; padding-top: 0; }
+.regular { display: inline-flex; align-items: center; gap: 6px; padding: 8px 12px; border: 1px solid var(--line, #dfe6ee); border-radius: 999px; color: inherit; text-decoration: none; background: #f6f9fc; }
+.regular:hover { border-color: var(--blue); }
+.regular small { color: var(--muted, #6b7a8c); }
+.feed { display: grid; gap: 12px; padding: 0 18px 18px; }
+.feed-card { padding: 14px 16px; border: 1px solid var(--line, #dfe6ee); border-radius: 14px; background: #fff; }
+.feed-card header { display: flex; justify-content: space-between; align-items: flex-start; gap: 10px; }
+.feed-card header small { display: block; color: var(--muted, #6b7a8c); }
+.feed-rating { display: flex; align-items: center; gap: 8px; margin: 8px 0 4px; }
+.feed-card p { margin: 4px 0; }
+.feed-card footer { margin-top: 6px; }
+@media (max-width: 720px) { .welcome-lg { padding: 26px 22px; } .welcome-lg h1 { font-size: 1.7rem; } }
+
+/* Phase 4: My Reservations */
+.btn-outline { background: #fff; border-color: var(--blue); color: var(--blue); } .btn-outline:hover { background: var(--blue-soft); }
+.text-blue { color: var(--blue); }
+.page-header .link-btn { display: inline-flex; align-items: center; gap: 4px; margin-left: 4px; font-size: inherit; }
+.quota-pill { display: inline-flex; align-items: center; gap: 6px; padding: 4px 10px; border-radius: 999px; background: var(--blue-soft); color: var(--blue); font-size: .78rem; font-weight: 700; }
+.quota-pill i { width: 6px; height: 6px; border-radius: 50%; background: currentColor; }
+.quota-pill.is-full { background: var(--amber-soft, #fff4dc); color: #9a6200; }
+.res-empty { display: flex; flex-direction: column; align-items: center; padding: 44px 24px 48px; text-align: center; }
+.res-empty-sm { padding: 34px 24px 38px; }
+.res-empty-icon { display: grid; place-items: center; width: 48px; height: 48px; margin-bottom: 14px; border-radius: 16px; background: var(--blue-soft); color: var(--blue); }
+.res-empty h3 { font-size: 1rem; } .res-empty p { max-width: 44ch; margin-top: 6px; color: var(--muted); }
+.res-empty-actions { display: flex; flex-wrap: wrap; justify-content: center; gap: 10px; margin-top: 18px; }
+.res-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(300px, 1fr)); gap: 16px; padding: 18px; }
+.res-card { display: flex; flex-direction: column; justify-content: space-between; gap: 14px; padding: 18px; border: 1px solid var(--line); border-radius: 16px; background: #fff; }
+.res-card.is-held { border-color: rgba(10, 73, 136, .3); background: #f7fafe; }
+.res-card-top { display: flex; justify-content: space-between; align-items: flex-start; gap: 12px; }
+.res-card h3 { margin-top: 10px; font-size: 1.02rem; }
+.res-code-box { flex-shrink: 0; padding: 6px 10px; border: 1px solid var(--line); border-radius: 10px; background: #fff; text-align: center; }
+.res-code-box small { display: block; color: var(--muted); font-size: .65rem; font-weight: 700; letter-spacing: .06em; text-transform: uppercase; }
+.res-code-box b { color: var(--blue); font-size: .9rem; }
+.res-strip { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; margin: 0; padding-top: 12px; border-top: 1px solid var(--line); font-size: .82rem; }
+.res-strip dt { color: var(--muted); } .res-strip dd { margin: 2px 0 0; font-weight: 700; }
+.res-card-foot { display: flex; justify-content: space-between; align-items: center; gap: 10px; }
+.res-past { margin: 0; padding: 0; list-style: none; }
+.res-past li { display: flex; align-items: center; gap: 14px; padding: 14px 20px; border-top: 1px solid var(--line); }
+.res-past li:first-child { border-top: 0; } .res-past li:hover { background: #f7fafe; }
+.res-past-code { display: grid; place-items: center; flex-shrink: 0; width: 46px; height: 46px; border-radius: 12px; background: var(--blue-soft); color: var(--blue); font-size: .72rem; font-weight: 800; }
+.res-past-title { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.res-past-end { display: flex; align-items: center; gap: 14px; flex-shrink: 0; }
+.pass-modal .modal-head { align-items: flex-start; } .pass-modal .modal-head h2 { margin-top: 6px; }
+.pass-lot { font-weight: 800; text-align: center; }
+.pass-box { display: flex; flex-direction: column; align-items: center; gap: 6px; margin: 14px 0; padding: 18px; border: 1px solid var(--line); border-radius: 16px; background: #f4f8fd; text-align: center; }
+.pass-box small { color: var(--muted); }
+.pass-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; margin: 0; padding: 14px; border: 1px solid var(--line); border-radius: 12px; font-size: .85rem; }
+.pass-grid dt { color: var(--muted); } .pass-grid dd { margin: 2px 0 0; font-weight: 700; } .pass-grid .span-2 { grid-column: 1 / -1; }
+.pass-foot { justify-content: space-between !important; }
+.hold-steps { display: grid; gap: 16px; margin: 0; padding: 0; list-style: none; }
+.hold-steps li { display: flex; gap: 14px; }
+.hold-steps li > span { display: grid; place-items: center; flex-shrink: 0; width: 32px; height: 32px; border-radius: 10px; background: var(--blue-soft); color: var(--blue); font-weight: 800; }
+.hold-steps p { margin-top: 2px; color: var(--muted); font-size: .86rem; }
+@media (max-width: 640px) { .res-past li { flex-wrap: wrap; } .res-past-end { width: 100%; justify-content: space-between; padding-left: 60px; } }
+
+/* Phase 4: My Vehicles */
+.modal-vehicle { width: min(640px, calc(100vw - 32px)); }
+.add-mode .segmented { margin-bottom: 16px; }
+.add-mode:has(input[value=register]:checked) .add-form-receipt,
+.add-mode:has(input[value=receipt]:checked) .add-form-register { display: none; }
+.vehicle-tile.is-pending { border-style: dashed; }
+.vehicle-tile.is-rejected { border-color: #f1c4c4; }
+.tile-note { display: flex; gap: 6px; align-items: flex-start; margin: 4px 0 0; padding: 8px 10px; border-radius: 10px; background: var(--red-soft); color: var(--red); font-size: .83rem; }
+.filters-compact { grid-template-columns: repeat(auto-fill, minmax(160px, 200px)); padding: 12px 22px; }
+.vehicle-checks { margin: 0; padding: 0; list-style: none; }
+.vehicle-checks > li { display: grid; gap: 12px; padding: 16px 22px; border-top: 1px solid var(--line); }
+.vehicle-checks > li:first-child { border-top: 0; }
+.vehicle-check-main { display: flex; align-items: center; gap: 14px; flex-wrap: wrap; }
+.vehicle-check-main small { display: block; }
+.doc-links { display: flex; flex-wrap: wrap; gap: 8px; }
+.vehicle-check-form { display: flex; align-items: end; gap: 10px; flex-wrap: wrap; padding-left: 50px; }
+.vehicle-check-form .field { flex: 1; min-width: 220px; margin: 0; }
+
+/* Phase 4: Parking History */
+.history-search { display: grid; justify-items: center; gap: 12px; margin-bottom: 18px; }
+.history-search-bar { display: flex; align-items: center; gap: 10px; width: min(680px, 100%); padding: 6px 6px 6px 16px; border: 1px solid var(--line); border-radius: 16px; background: #fff; box-shadow: var(--shadow-sm); color: var(--muted); }
+.history-search-bar input { flex: 1; min-width: 0; border: 0; box-shadow: none; min-height: 44px; }
+.history-search-bar input:focus { outline: 0; }
+.history-period { display: flex; flex-wrap: wrap; align-items: center; justify-content: center; gap: 10px; }
+.segmented-4 { grid-template-columns: repeat(4, auto); }
+.segmented-4 span { min-height: 36px; padding: 0 14px; }
+.period-inputs label { display: none; }
+.period-inputs input, .period-inputs select { min-height: 40px; }
+.history-period:has(input[value=day]:checked) .period-day,
+.history-period:has(input[value=month]:checked) .period-month,
+.history-period:has(input[value=year]:checked) .period-year { display: block; }
+.visit-list { margin: 0; padding: 0; list-style: none; }
+.visit-list li { display: flex; align-items: center; gap: 14px; padding: 14px 20px; border-top: 1px solid var(--line); }
+.visit-list li:first-child { border-top: 0; }
+.visit-list small { display: block; margin-top: 2px; }
+.visit-loc { display: flex !important; align-items: center; gap: 4px; color: var(--text); }
+.visit-end { display: flex; align-items: center; flex-wrap: wrap; justify-content: flex-end; gap: 10px; flex-shrink: 0; }
+.receipt-modal .receipt { border: 0; padding: 0 4px; }
+.center { text-align: center; }
+@media print { .print-blocked, .print-blocked * { display: none !important; } body:has(.print-blocked)::after { content: "Receipts in ParkWise can be viewed but not printed."; display: block; padding: 40px; font: 600 16px sans-serif; } }
+@media (max-width: 640px) { .visit-list li { flex-wrap: wrap; } .visit-end { width: 100%; justify-content: flex-start; padding-left: 50px; } .segmented-4 { grid-template-columns: repeat(4, 1fr); } }
+
+/* Phase 4: Reviews and Rates */
+.history-search-inline { justify-items: start; margin: 0; padding: 12px 20px; border-bottom: 1px solid var(--line); }
+.review-cards { display: grid; grid-template-columns: repeat(auto-fill, minmax(320px, 1fr)); gap: 16px; padding: 18px; }
+.review-card { display: flex; flex-direction: column; gap: 12px; padding: 14px; border: 1px solid var(--line); border-radius: 16px; background: #fff; }
+.review-card-biz { display: flex; gap: 12px; align-items: flex-start; padding-bottom: 12px; border-bottom: 1px solid var(--line); color: inherit; text-decoration: none; }
+.review-card-biz img { width: 72px; height: 72px; flex-shrink: 0; border-radius: 12px; object-fit: cover; background: var(--bg); }
+.review-card-biz b { color: var(--ink); } .review-card-biz:hover b { color: var(--blue); }
+.review-card-biz small { display: flex; align-items: center; gap: 4px; margin-top: 3px; color: var(--muted); font-size: .8rem; }
+.review-card-body p { margin: 6px 0; }
+.review-card .tile-foot { margin-top: auto; }
+.res-past .grow, .visit-list .grow, .vehicle-check-main .grow { flex: 1; min-width: 0; }
+.res-past-code { width: 54px; font-size: .68rem; letter-spacing: .02em; }
+.filters-compact { display: flex; flex-wrap: wrap; align-items: end; }
+.filters-compact .field { width: 190px; } .filters-compact .filter-actions { grid-column: auto; width: auto; border: 0; padding: 0; margin: 0; }
+.history-search-bar input:not([type=checkbox]) { border: 0; box-shadow: none; background: transparent; }
+.receipt-modal > p { margin-top: 12px; }
+.filters-compact .field.grow { flex: 1; width: auto; min-width: 220px; }
+.res-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+@media (max-width: 900px) { .res-grid { grid-template-columns: minmax(0, 1fr); } }

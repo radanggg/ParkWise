@@ -127,6 +127,9 @@ function page_find(): void {
     $reservable = static fn(array $l): bool => is_customer() && $l['owner_id'] !== uid() && reservable_types($l) !== [];
     render('customer/find', maptiler_assets() + $data + [
         'bare' => true, 'reservable' => array_map($reservable, array_column($lots, null, 'id')),
+        // Saved Parking lives in the Find Parking card: the heart button shows this list.
+        'savedLots' => is_customer() ? find_lots(LOT_PUBLIC . ' AND l.id IN (SELECT lot_id FROM favorites WHERE user_id = ?)', [uid()]) : [],
+        'showSaved' => query('view') === 'saved',
         'upcoming' => is_customer() ? db_all("SELECT v.*, l.name AS lot_name FROM reservations v JOIN parking_lots l ON l.id = v.lot_id
             WHERE v.user_id = ? AND v.status = 'Pending' ORDER BY v.arrival_at", [uid()]) : [],
         'myVehicles' => is_customer() ? array_column(array_reverse(customer_vehicles(uid())), 'plate_number', 'vehicle_type') : [],

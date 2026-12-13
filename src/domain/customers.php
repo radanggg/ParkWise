@@ -20,7 +20,7 @@ function is_customer(): bool {
 /** Visits of a customer's vehicles from each plate's proof visit on. Use as "SELECT ... " . customer_sessions_sql() with [$userId]. */
 function customer_sessions_sql(): string {
     return "FROM parking_sessions s JOIN vehicles v ON v.plate_key = s.plate_key AND s.time_in >= v.verified_from
-            JOIN parking_lots l ON l.id = s.lot_id WHERE v.user_id = ? AND s.status <> 'Voided'";
+            JOIN parking_lots l ON l.id = s.lot_id WHERE v.user_id = ? AND v.status = 'verified' AND s.status <> 'Voided'";
 }
 
 /** One visit from the customer's history, or null when it is not theirs. */
@@ -28,8 +28,9 @@ function customer_visit(int $userId, int $sessionId): ?array {
     return db_one('SELECT s.*, l.name AS lot_name, l.address AS lot_address ' . customer_sessions_sql() . ' AND s.id = ?', [$userId, $sessionId]);
 }
 
-function customer_vehicles(int $userId): array {
-    return db_all('SELECT * FROM vehicles WHERE user_id = ? ORDER BY is_default DESC, id', [$userId]);
+/** @param bool $verifiedOnly false to include vehicles waiting for or failing the OR/CR check */
+function customer_vehicles(int $userId, bool $verifiedOnly = true): array {
+    return db_all('SELECT * FROM vehicles WHERE user_id = ?' . ($verifiedOnly ? " AND status = 'verified'" : '') . " ORDER BY status = 'verified' DESC, is_default DESC, id", [$userId]);
 }
 
 /** Paid visits at one business, newest first, with the id of their review when there is one. */
@@ -58,9 +59,7 @@ function customer_display_name(array $user): string {
  */
 function add_customer_vehicle(array $user, string $plateInput, string $receiptNo, string $makeModel = '', string $color = ''): array {
     $plate = clean_plate($plateInput);
-    if (mb_strlen($makeModel) > 100 || mb_strlen($color) > 40) {
-        throw new UserError('Make and model can be at most 100 characters, and color at most 40.');
-    }
+    vehicle_detail_check($makeModel, $color);
     if (attempts_exceeded('vehicle', REVIEW_MAX_FAILED)) {
         throw new UserError('Too many attempts. Try again in 15 minutes.');
     }
@@ -78,7 +77,8 @@ function add_customer_vehicle(array $user, string $plateInput, string $receiptNo
             if ($current && (int)$current['user_id'] === $userId) {
                 throw new UserError("$plate is already in your vehicles.");
             }
-            if ($current && $visit['time_in'] <= $current['verified_from']) {
+            // A receipt beats an OR/CR registration that is still waiting or was rejected.
+            if ($current && $current['status'] === 'verified' && $visit['time_in'] <= $current['verified_from']) {
                 throw new UserError("$plate is on another account. If the vehicle is now yours, use the receipt of your latest paid visit.");
             }
             if ($current) {
@@ -86,7 +86,7 @@ function add_customer_vehicle(array $user, string $plateInput, string $receiptNo
                 notify((int)$current['user_id'], 'account', "$plate was moved to another account",
                     "A newer parking receipt for $plate was used on another account, so its visits no longer appear in your history.", url('customer/vehicles'));
             }
-            $first = !db_value('SELECT 1 FROM vehicles WHERE user_id = ?', [$userId]);
+            $first = !db_value("SELECT 1 FROM vehicles WHERE user_id = ? AND status = 'verified'", [$userId]);
             db_run('INSERT INTO vehicles (user_id, plate_number, plate_key, vehicle_type, make_model, color, is_default, verified_from) VALUES (?, ?, ?, ?, ?, ?, ?, ?)',
                 [$userId, $plate, $visit['plate_key'], $visit['vehicle_type'], $makeModel ?: null, $color ?: null, (int)$first, $visit['time_in']]);
             return (int)db()->lastInsertId();
@@ -104,8 +104,9 @@ function add_customer_vehicle(array $user, string $plateInput, string $receiptNo
 /** Deletes a vehicle row; when it was the default, the owner's oldest other vehicle becomes the default. */
 function remove_vehicle_row(array $v): void {
     db_run('DELETE FROM vehicles WHERE id = ?', [$v['id']]);
+    discard_documents(array_map(static fn(string $f) => ['path' => $f], array_filter([$v['orcr_file'] ?? null, $v['auth_letter_file'] ?? null])));
     if ($v['is_default']) {
-        db_run('UPDATE vehicles SET is_default = 1 WHERE user_id = ? ORDER BY id LIMIT 1', [$v['user_id']]);
+        db_run("UPDATE vehicles SET is_default = 1 WHERE user_id = ? AND status = 'verified' ORDER BY id LIMIT 1", [$v['user_id']]);
     }
 }
 
@@ -115,7 +116,7 @@ function own_vehicle(int $userId, int $vehicleId): array {
 
 /** Entry and exit alerts for the customer whose account holds this plate, for visits inside their history. */
 function notify_vehicle_owner(string $plateKey, string $timeIn, string $title, string $body): void {
-    $userId = db_value('SELECT user_id FROM vehicles WHERE plate_key = ? AND verified_from <= ?', [$plateKey, $timeIn]);
+    $userId = db_value("SELECT user_id FROM vehicles WHERE plate_key = ? AND verified_from <= ? AND status = 'verified'", [$plateKey, $timeIn]);
     if ($userId) {
         notify((int)$userId, 'parking', $title, $body, url('customer/history'));
     }
@@ -203,4 +204,84 @@ function identity_uploads(): array {
         }
     }
     return $fields;
+}
+
+// ---- Vehicles registered with their OR/CR ----
+
+/** Upload fields of a vehicle registration: key => [field, label, required]. */
+const VEHICLE_FILES = ['orcr' => ['orcr_file', 'OR/CR', true], 'letter' => ['auth_letter_file', 'authorization letter', false]];
+
+/** Make and model are optional; color is required so the guard can match the car. */
+function vehicle_detail_check(string $makeModel, string $color): void {
+    if (trim($color) === '') {
+        throw new UserError('Enter the color of the vehicle.');
+    }
+    if (mb_strlen($makeModel) > 100 || mb_strlen($color) > 40) {
+        throw new UserError('Make and model can be at most 100 characters, and color at most 40.');
+    }
+}
+
+/**
+ * Registers a vehicle with its OR/CR (and an optional authorization letter when the customer is not the registered owner).
+ * It waits for the Super Admin's check; its visits show in the history once verified, from the day it was submitted.
+ * A plate verified on another account cannot be registered here: the receipt of a newer paid visit moves it.
+ * @param array $stored from store_documents(), keyed orcr / letter
+ * @return array the vehicle
+ */
+function register_customer_vehicle(array $user, string $plateInput, string $type, string $makeModel, string $color, array $stored): array {
+    $plate = clean_plate($plateInput);
+    vehicle_detail_check($makeModel, $color);
+    if (!isset(VEHICLE_ICONS[$type])) {
+        throw new UserError('Choose the vehicle type.');
+    }
+    $userId = (int)$user['id'];
+    $key = plate_key($plate);
+    try {
+        $id = db_transaction(function () use ($userId, $plate, $key, $type, $makeModel, $color, $stored): int {
+            $current = db_one('SELECT * FROM vehicles WHERE plate_key = ? FOR UPDATE', [$key]);
+            if ($current && (int)$current['user_id'] !== $userId) {
+                throw new UserError($current['status'] === 'verified'
+                    ? "$plate is on another account. If the vehicle is now yours, add it with the receipt of your latest paid visit."
+                    : "$plate is waiting for a check on another account. Add it with the receipt of a paid visit instead.");
+            }
+            if ($current && $current['status'] !== 'rejected') {
+                throw new UserError($current['status'] === 'pending' ? "$plate is already waiting for the administrator's check." : "$plate is already in your vehicles.");
+            }
+            $values = [$plate, $type, $makeModel ?: null, $color, $stored['orcr']['path'], $stored['letter']['path'] ?? null];
+            if ($current) {
+                // Sent again after a rejection: the old files go.
+                db_run("UPDATE vehicles SET plate_number = ?, vehicle_type = ?, make_model = ?, color = ?, orcr_file = ?, auth_letter_file = ?,
+                        status = 'pending', review_note = NULL, reviewed_at = NULL, verified_from = NOW() WHERE id = ?", [...$values, $current['id']]);
+                discard_documents(array_map(static fn(string $f) => ['path' => $f], array_filter([$current['orcr_file'], $current['auth_letter_file']])));
+                return (int)$current['id'];
+            }
+            db_run("INSERT INTO vehicles (user_id, plate_number, plate_key, vehicle_type, make_model, color, orcr_file, auth_letter_file, proof, status, verified_from)
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'orcr', 'pending', NOW())", [$userId, $plate, $key, $type, $makeModel ?: null, $color, $stored['orcr']['path'], $stored['letter']['path'] ?? null]);
+            return (int)db()->lastInsertId();
+        });
+    } catch (PDOException $ex) {
+        if (($ex->errorInfo[1] ?? 0) === 1062) {
+            throw new UserError("$plate was just added to another account. Try again.");
+        }
+        throw $ex;
+    }
+    notify_admins('Vehicle to check', $user['full_name'] . " registered $plate with its OR/CR.", url('admin/vehicles'));
+    return db_one('SELECT * FROM vehicles WHERE id = ?', [$id]);
+}
+
+/** The Super Admin verifies or rejects a vehicle's OR/CR. The first verified vehicle becomes the default. */
+function decide_vehicle(array $admin, int $vehicleId, bool $verify, string $reason): array {
+    return db_transaction(function () use ($admin, $vehicleId, $verify, $reason): array {
+        $v = db_one("SELECT * FROM vehicles WHERE id = ? AND status = 'pending' FOR UPDATE", [$vehicleId]) ?? throw new UserError('This vehicle is not waiting for a check.');
+        if (!$verify && mb_strlen($reason) < 5) {
+            throw new UserError('Give a reason of at least 5 characters, so the customer knows what to fix.');
+        }
+        $first = $verify && !db_value("SELECT 1 FROM vehicles WHERE user_id = ? AND status = 'verified'", [$v['user_id']]);
+        db_run('UPDATE vehicles SET status = ?, review_note = ?, reviewed_at = NOW(), is_default = ? WHERE id = ?',
+            [$verify ? 'verified' : 'rejected', $verify ? null : mb_substr($reason, 0, 255), (int)$first, $v['id']]);
+        log_activity('account', $verify ? 'Vehicle verified' : 'Vehicle rejected', $v['plate_number'], $verify ? '' : $reason, ['user_id' => $v['user_id']], $admin);
+        notify((int)$v['user_id'], 'account', $verify ? "{$v['plate_number']} is verified" : "Please check {$v['plate_number']} again",
+            $verify ? 'Its visits now appear in your parking history.' : "$reason Register it again with a clearer OR/CR, or add it with a receipt.", url('customer/vehicles'));
+        return $v;
+    });
 }

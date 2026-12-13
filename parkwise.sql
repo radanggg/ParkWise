@@ -319,9 +319,20 @@ CREATE TABLE vehicles (
   color VARCHAR(40) DEFAULT NULL,
   is_default TINYINT(1) NOT NULL DEFAULT 0,
   verified_from DATETIME NOT NULL,
+  -- How it joined the account: the receipt of a paid visit (checked at once), or its OR/CR
+  -- (official receipt and certificate of registration) checked by the Super Admin
+  proof ENUM('receipt','orcr') NOT NULL DEFAULT 'receipt',
+  -- Only verified vehicles show visits in the parking history
+  status ENUM('verified','pending','rejected') NOT NULL DEFAULT 'verified',
+  orcr_file VARCHAR(255) DEFAULT NULL,
+  -- Optional: the registered owner's letter allowing this customer to use the vehicle
+  auth_letter_file VARCHAR(255) DEFAULT NULL,
+  review_note VARCHAR(255) DEFAULT NULL,
+  reviewed_at DATETIME DEFAULT NULL,
   created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
   UNIQUE KEY uq_vehicle_plate (plate_key),
   KEY idx_vehicles_user (user_id),
+  KEY idx_vehicles_status (status),
   CONSTRAINT fk_vehicles_user FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE
 ) ENGINE=InnoDB;
 

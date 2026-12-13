@@ -234,6 +234,9 @@
     // Find Parking's "Saved" filter sends the saved ids along with the search
     $$('[data-saved-ids]').forEach((i) => { i.value = [...saved].join(','); });
     $$('[data-saved-count]').forEach((n) => { n.textContent = saved.size ? ` (${saved.size})` : ''; });
+    $$('[data-saved-count-badge]').forEach((n) => { n.textContent = saved.size || ''; });
+    // The saved list in the Find Parking card drops a business as soon as its heart is turned off.
+    $$('[data-saved-list] [data-lot-card]').forEach((c) => { c.hidden = !saved.has(c.dataset.lotCard); });
   };
   document.addEventListener('click', async (e) => {
     const b = e.target.closest('[data-save]');
@@ -423,6 +426,17 @@
       e.target.closest('dialog')?.close();
       box?.focus();
     }
+  });
+
+  // Find Parking card: the heart button switches to the saved parking list, Back returns to the search
+  document.addEventListener('click', (e) => {
+    const b = e.target.closest('[data-explorer-show]');
+    const box = b && b.closest('[data-explorer]');
+    if (!box) return;
+    box.dataset.view = b.dataset.explorerShow;
+    const url = new URL(window.location.href);
+    if (box.dataset.view === 'saved') url.searchParams.set('view', 'saved'); else url.searchParams.delete('view');
+    history.replaceState(null, '', url);
   });
 
   // Buttons that open a panel below them (Find Parking: Amenities)

@@ -209,9 +209,9 @@ check('demo customer holds ABC 1234 and sees its receipt visit', customer_visit(
 $newCustomer = static function (string $name, string $email): array { $id = create_user(split_name($name), $email, '', 'Parkwise123', ['customer']); return db_one('SELECT * FROM users WHERE id = ?', [$id]); };
 $c2 = $newCustomer('Lee Tan', 'lee@parkwise.test');
 $c3 = $newCustomer('Kim Reyes', 'kim@parkwise.test');
-refuses('a wrong receipt cannot add a plate', fn() => add_customer_vehicle($c2, 'NEW 777', 'PW-20260101-000001-AAAA'));
+refuses('a wrong receipt cannot add a plate', fn() => add_customer_vehicle($c2, 'NEW 777', 'PW-20260101-000001-AAAA', '', 'White'));
 check('the failed try counts against the guessing limit', (int)db_value("SELECT COUNT(*) FROM login_attempts WHERE email = '#vehicle'") === 1);
-refuses('a plate on another account does not move with the same receipt', fn() => add_customer_vehicle($c2, 'ABC 1234', $rcpt));
+refuses('a plate on another account does not move with the same receipt', fn() => add_customer_vehicle($c2, 'ABC 1234', $rcpt, '', 'White'));
 $paidVisit = static function (string $plate, string $back) use ($north, $guard): array {
     $s = record_entry($north, $guard, $plate);
     db_run("UPDATE parking_sessions SET time_in = NOW() - INTERVAL $back WHERE id = ?", [$s['id']]);
@@ -222,18 +222,18 @@ $proof = $paidVisit('NEW 777', '2 HOUR');
 $v2 = add_customer_vehicle($c2, ' new-777 ', strtolower($proof['receipt_no']), 'Honda City', 'Gray');
 check('vehicle added with a receipt: type from the visit, first vehicle is the default', $v2['plate_number'] === 'NEW 777' && $v2['vehicle_type'] === 'Car' && (int)$v2['is_default'] === 1);
 check('history starts at the receipt visit, not before', customer_visit((int)$c2['id'], (int)$proof['id']) !== null && customer_visit((int)$c2['id'], (int)$old['id']) === null);
-refuses('the same plate twice on one account', fn() => add_customer_vehicle($c2, 'NEW 777', $proof['receipt_no']));
+refuses('the same plate twice on one account', fn() => add_customer_vehicle($c2, 'NEW 777', $proof['receipt_no'], '', 'White'));
 $alerts = static fn(array $u, string $title) => (int)db_value("SELECT COUNT(*) FROM notifications WHERE user_id = ? AND category = 'parking' AND title = ?", [$u['id'], $title]);
 $third = record_entry($north, $guard, 'NEW 777');
 $third = record_exit((int)$third['id'], $north, $guard, true);
 check('entry and exit alerts go to the account holding the plate', $alerts($c2, 'Vehicle entry recorded') === 1 && $alerts($c2, 'Vehicle exit recorded') === 1);
 check('no alerts for visits of other plates', $alerts($c3, 'Vehicle entry recorded') === 0);
-$v3 = add_customer_vehicle($c3, 'NEW 777', $third['receipt_no']);
+$v3 = add_customer_vehicle($c3, 'NEW 777', $third['receipt_no'], '', 'White');
 check('a newer receipt moves the plate; the previous account is told', !customer_vehicles((int)$c2['id'])
     && (int)db_value("SELECT COUNT(*) FROM notifications WHERE user_id = ? AND title = 'NEW 777 was moved to another account'", [$c2['id']]) === 1);
 check('the new holder sees visits from their receipt on, not the previous holder\'s', customer_visit((int)$c3['id'], (int)$third['id']) !== null && customer_visit((int)$c3['id'], (int)$proof['id']) === null
     && customer_visit((int)$c2['id'], (int)$proof['id']) === null);
-refuses('an older receipt cannot take the plate back', fn() => add_customer_vehicle($c2, 'NEW 777', $proof['receipt_no']));
+refuses('an older receipt cannot take the plate back', fn() => add_customer_vehicle($c2, 'NEW 777', $proof['receipt_no'], '', 'White'));
 save_customer_review(find_lot($north), $c3, (int)$third['id'], 5, 'Smooth exit and a fair rate.', ['security' => 4]);
 $rv = db_one('SELECT * FROM reviews WHERE session_id = ?', [$third['id']]);
 check('customer reviews a visit from history without the receipt; shown as first name and initial', (int)$rv['user_id'] === (int)$c3['id'] && $rv['reviewer_name'] === 'Kim R.' && (int)$rv['rating_security'] === 4);
@@ -256,10 +256,32 @@ remove_vehicle_row($v3);
 check('removing a vehicle removes its visits from history', customer_visit((int)$c3['id'], (int)$third['id']) === null);
 db_run("DELETE FROM login_attempts WHERE email LIKE '#%'");
 for ($i = 0; $i < REVIEW_MAX_FAILED; $i++) {
-    try { add_customer_vehicle($c2, 'NEW 777', "PW-GUESS-$i"); } catch (UserError) {}
+    try { add_customer_vehicle($c2, 'NEW 777', "PW-GUESS-$i", '', 'White'); } catch (UserError) {}
 }
-refuses('after 10 wrong receipts, adding a vehicle is blocked for 15 minutes', fn() => add_customer_vehicle($c2, 'NEW 777', $third['receipt_no']));
+refuses('after 10 wrong receipts, adding a vehicle is blocked for 15 minutes', fn() => add_customer_vehicle($c2, 'NEW 777', $third['receipt_no'], '', 'White'));
 db_run("DELETE FROM login_attempts WHERE email LIKE '#%'");
+// Vehicles registered with their OR/CR wait for the Super Admin. The file paths are made up: nothing is written to disk.
+$orcr = ['orcr' => ['path' => 'test-missing-orcr.png']];
+refuses('a vehicle needs its color', fn() => add_customer_vehicle($c2, 'NEW 777', $third['receipt_no']));
+refuses('an OR/CR registration needs its color', fn() => register_customer_vehicle($c2, 'ORC 101', 'Car', '', ' ', $orcr));
+refuses('an OR/CR registration cannot take a plate verified on another account', fn() => register_customer_vehicle($c2, 'ABC 1234', 'Car', '', 'Red', $orcr));
+$rv1 = register_customer_vehicle($c2, 'orc 101', 'Car', 'Toyota Vios', 'Red', $orcr);
+check('an OR/CR registration waits for the check and is not usable yet', $rv1['status'] === 'pending' && $rv1['proof'] === 'orcr'
+    && !in_array((int)$rv1['id'], array_map('intval', array_column(customer_vehicles((int)$c2['id']), 'id')), true)
+    && in_array((int)$rv1['id'], array_map('intval', array_column(customer_vehicles((int)$c2['id'], false), 'id')), true));
+refuses('the same plate cannot be sent twice while waiting', fn() => register_customer_vehicle($c2, 'ORC 101', 'Car', '', 'Red', $orcr));
+refuses('a rejection needs a reason', fn() => decide_vehicle($owner, (int)$rv1['id'], false, 'no'));
+decide_vehicle($owner, (int)$rv1['id'], false, 'The OR/CR photo is blurry.');
+check('a rejected vehicle keeps the reason and the customer is told', db_value('SELECT review_note FROM vehicles WHERE id = ?', [$rv1['id']]) === 'The OR/CR photo is blurry.'
+    && (int)db_value("SELECT COUNT(*) FROM notifications WHERE user_id = ? AND title = 'Please check ORC 101 again'", [$c2['id']]) === 1);
+$rv2 = register_customer_vehicle($c2, 'ORC 101', 'Car', 'Toyota Vios', 'Red', ['orcr' => ['path' => 'test-missing-orcr2.png']]);
+check('sending again after a rejection reuses the vehicle', (int)$rv2['id'] === (int)$rv1['id'] && $rv2['status'] === 'pending' && $rv2['review_note'] === null);
+decide_vehicle($owner, (int)$rv2['id'], true, '');
+$rv2 = db_one('SELECT * FROM vehicles WHERE id = ?', [$rv2['id']]);
+check('a verified OR/CR vehicle is usable; the first one becomes the default', $rv2['status'] === 'verified' && (int)$rv2['is_default'] === 1
+    && count(customer_vehicles((int)$c2['id'])) === 1);
+refuses('a vehicle cannot be checked twice', fn() => decide_vehicle($owner, (int)$rv2['id'], true, ''));
+remove_vehicle_row($rv2);
 
 echo "-- Reservations (counts, not slots: a held space is one fewer for walk-ins)\n";
 // Tetuan: 10% reservable, so 3 of 32 car spaces; 10-minute grace.

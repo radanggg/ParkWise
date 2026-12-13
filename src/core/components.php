@@ -322,10 +322,10 @@ function navigation(string $role): array {
     $groups = match ($role) {
         'customer' => [
             ['Overview', [$item('customer/dashboard', 'Dashboard', 'grid')]],
-            ['Discover', [$item('find', 'Find Parking', 'search'), $item('customer/favorites', 'Saved Parking', 'heart'), $item('customer/reservations', 'My Reservations', 'calendar', [],
+            ['Discover', [$item('find', 'Find Parking', 'search'), $item('customer/reservations', 'My Reservations', 'calendar', [],
                 (int)db_value("SELECT COUNT(*) FROM reservations WHERE user_id = ? AND status = 'Pending'", [$uid]))]],
             ['My activity', [$item('customer/vehicles', 'My Vehicles', 'car'), $item('customer/history', 'Parking History', 'clock'),
-                $item('customer/reviews', 'My Reviews', 'star')]],
+                $item('customer/reviews', 'Reviews and Rates', 'star')]],
             // After approval the account switches to owner from the account menu.
             ['For owners', in_array('owner', current_user()['roles'], true) ? [] : [$item('apply', 'Become an Owner', 'building')]],
             ['Account', [$item('profile', 'Settings', 'sliders')]],
@@ -349,7 +349,7 @@ function navigation(string $role): array {
                 $item('admin/applications', 'Owner Applications', 'file', [], (int)db_value("SELECT COUNT(*) FROM owner_applications WHERE status = 'Pending'")),
                 $item('admin/businesses', 'Businesses', 'building', [], (int)db_value("SELECT COUNT(*) FROM parking_lots WHERE approval_status = 'Pending'")),
                 $item('admin/reports', 'Information Reports', 'flag', [], (int)db_value("SELECT COUNT(*) FROM lot_reports WHERE status = 'Open'"))]],
-            ['Platform', [$item('admin/accounts', 'Accounts', 'users', [], (int)db_value("SELECT COUNT(*) FROM users WHERE id_status = 'pending'")), $item('admin/monitoring', 'Monitoring', 'chart')]],
+            ['Platform', [$item('admin/accounts', 'Accounts', 'users', [], (int)db_value("SELECT COUNT(*) FROM users WHERE id_status = 'pending'")), $item('admin/vehicles', 'Vehicles', 'car', [], (int)db_value("SELECT COUNT(*) FROM vehicles WHERE status = 'pending'")), $item('admin/monitoring', 'Monitoring', 'chart')]],
         ],
     };
     // The most specific matching entry is highlighted: route and all its parameters must match.
