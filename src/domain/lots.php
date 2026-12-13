@@ -11,6 +11,16 @@ const VEHICLE_CLASSES = ['Car', 'Motorcycle'];
 const VEHICLE_PLURALS = ['Car' => 'Cars', 'Motorcycle' => 'Motorcycles'];
 const VEHICLE_ICONS = ['Car' => 'car', 'Motorcycle' => 'moto'];
 /** A business is public when it is approved and its owner's account is in good standing. */
+/**
+ * The pages of one business for its owner: key => [label, icon]. They are listed under the business in the sidebar
+ * (see navigation()), so the business page itself has no tab strip.
+ */
+const OWNER_TABS = ['overview' => ['Overview', 'grid'], 'statistics' => ['Statistics', 'chart'], 'transactions' => ['Transactions', 'list'],
+    'reservations' => ['Reservations', 'calendar'], 'guards' => ['Guards', 'shield'], 'documents' => ['Documents', 'file'],
+    'reviews' => ['Reviews', 'star'], 'settings' => ['Settings', 'sliders']];
+/** Former page names. Old links keep working. */
+const OWNER_TAB_ALIASES = ['history' => 'statistics', 'revenue' => 'statistics', 'reports' => 'statistics'];
+
 const LOT_PUBLIC = "l.approval_status = 'Approved' AND u.status IN ('Active','Warned')";
 
 /** @return array[] hydrated lots */
@@ -164,6 +174,29 @@ function areas(): array {
     static $areas = null;
     return $areas ??= array_column(db_all('SELECT id, name FROM areas ORDER BY name'), 'name', 'id');
 }
+
+/**
+ * Where each barangay is (its OpenStreetMap place point, from the landing page's map data), so the location picker
+ * can fly to the barangay the owner chooses. @return array area id => [lat, lng]
+ */
+function area_points(): array {
+    static $points = null;
+    if ($points === null) {
+        $map = require ROOT_DIR . '/src/data/zamboanga_map.php';
+        $p = $map['project'];
+        $points = [];
+        foreach (areas() as $id => $name) {
+            if (isset($map['barangays'][$name])) {
+                [$x, $y] = $map['barangays'][$name];
+                $points[$id] = [round($p['max_lat'] - ($y - $p['pad']) / $p['scale'], 6), round($p['min_lon'] + ($x - $p['pad']) / ($p['k'] * $p['scale']), 6)];
+            }
+        }
+    }
+    return $points;
+}
+
+/** The area a business pin must fall in: Zamboanga City with some margin. */
+const CITY_BOUNDS = ['lat' => [6.80, 7.60], 'lng' => [121.70, 122.40]];
 
 /** Barangays with at least one public business: [id, name, lots], busiest first. */
 function public_areas(): array {
@@ -323,7 +356,7 @@ function validate_lot_input(): array {
     if (!in_array($d['lot_type'], LOT_TYPES, true)) {
         $err['lot_type'] = 'Select the parking type.';
     }
-    $len('address', 5, 255, 'Address');
+    $len('address', 3, 255, 'Street');
     $len('description', 0, 2000, 'Description');
     if ($d['contact_phone'] !== '' && !preg_match('/^\+?[0-9 ()-]{7,20}$/', $d['contact_phone'])) {
         $err['contact_phone'] = 'Enter a valid contact number.';
@@ -341,10 +374,12 @@ function validate_lot_input(): array {
     $int('reserve_cap_pct', 0, 100, 'Reservable share');
     [$d['rates'], $rateErrors] = validate_rate_input();
     $err += $rateErrors;
-    if ($d['latitude'] === '' && $d['longitude'] === '') {
-        $d['latitude'] = $d['longitude'] = null;
-    } elseif (!is_numeric($d['latitude']) || !is_numeric($d['longitude']) || abs((float)$d['latitude']) > 90 || abs((float)$d['longitude']) > 180) {
-        $err['latitude'] = 'Enter both coordinates: latitude from -90 to 90 and longitude from -180 to 180.';
+    // The pin on the map sets the coordinates; there are no coordinate fields to type in.
+    if (!is_numeric($d['latitude']) || !is_numeric($d['longitude'])) {
+        $err['latitude'] = 'Move the map so the pin sits on the entrance of the business.';
+    } elseif ((float)$d['latitude'] < CITY_BOUNDS['lat'][0] || (float)$d['latitude'] > CITY_BOUNDS['lat'][1]
+        || (float)$d['longitude'] < CITY_BOUNDS['lng'][0] || (float)$d['longitude'] > CITY_BOUNDS['lng'][1]) {
+        $err['latitude'] = 'The pin is outside Zamboanga City. Move the map to the business.';
     }
     if ($d['open_days'] === '') {
         $err['open_days'] = 'Select at least one operating day.';
@@ -494,4 +529,37 @@ function owner_totals(int $ownerId): array {
         'fees_month' => (float)$one("SELECT COALESCE(SUM(total_amount), 0) FROM parking_sessions WHERE status = 'Completed' AND time_out >= DATE_FORMAT(CURDATE(), '%Y-%m-01') AND lot_id IN ($mine)"),
         'paid_month' => (float)$one("SELECT COALESCE(SUM(total_amount), 0) FROM parking_sessions WHERE status = 'Completed' AND is_paid = 1 AND time_out >= DATE_FORMAT(CURDATE(), '%Y-%m-01') AND lot_id IN ($mine)"),
     ];
+}
+
+/**
+ * Figures of each of the owner's businesses, for the dashboard's statistics table: today, this month, the last
+ * 30 days, upcoming reservations, and entries on each of the last 7 days (oldest first). @return array lot id => figures
+ */
+function owner_lot_stats(int $ownerId): array {
+    $rows = db_all("SELECT l.id,
+            (SELECT COUNT(*) FROM parking_sessions s WHERE s.lot_id = l.id AND s.status <> 'Voided' AND s.time_in >= CURDATE()) AS entries_today,
+            (SELECT COALESCE(SUM(s.total_amount), 0) FROM parking_sessions s WHERE s.lot_id = l.id AND s.status = 'Completed' AND s.time_out >= CURDATE()) AS fees_today,
+            (SELECT COALESCE(SUM(s.total_amount), 0) FROM parking_sessions s WHERE s.lot_id = l.id AND s.status = 'Completed' AND s.time_out >= DATE_FORMAT(CURDATE(), '%Y-%m-01')) AS fees_month,
+            (SELECT COALESCE(SUM(s.total_amount), 0) FROM parking_sessions s WHERE s.lot_id = l.id AND s.status = 'Completed' AND s.is_paid = 1 AND s.time_out >= DATE_FORMAT(CURDATE(), '%Y-%m-01')) AS paid_month,
+            (SELECT COUNT(*) FROM parking_sessions s WHERE s.lot_id = l.id AND s.status = 'Completed' AND s.time_out >= CURDATE() - INTERVAL 29 DAY) AS visits_30,
+            (SELECT AVG(TIMESTAMPDIFF(SECOND, s.time_in, s.time_out)) FROM parking_sessions s WHERE s.lot_id = l.id AND s.status = 'Completed' AND s.time_out >= CURDATE() - INTERVAL 29 DAY) AS avg_secs_30,
+            (SELECT COUNT(*) FROM reservations v WHERE v.lot_id = l.id AND v.status = 'Pending') AS upcoming
+        FROM parking_lots l WHERE l.owner_id = ?", [$ownerId]);
+    $days = [];
+    foreach (db_all("SELECT s.lot_id, DATE(s.time_in) d, COUNT(*) n FROM parking_sessions s JOIN parking_lots l ON l.id = s.lot_id
+            WHERE l.owner_id = ? AND s.status <> 'Voided' AND s.time_in >= CURDATE() - INTERVAL 6 DAY GROUP BY s.lot_id, d", [$ownerId]) as $r) {
+        $days[(int)$r['lot_id']][$r['d']] = (int)$r['n'];
+    }
+    $out = [];
+    foreach ($rows as $r) {
+        $week = [];
+        for ($i = 6; $i >= 0; $i--) {
+            $d = date('Y-m-d', strtotime("-$i days"));
+            $week[] = ['date' => $d, 'entries' => $days[(int)$r['id']][$d] ?? 0];
+        }
+        $out[(int)$r['id']] = ['entries_today' => (int)$r['entries_today'], 'fees_today' => (float)$r['fees_today'], 'fees_month' => (float)$r['fees_month'],
+            'paid_month' => (float)$r['paid_month'], 'visits_30' => (int)$r['visits_30'], 'avg_secs_30' => $r['avg_secs_30'] !== null ? (float)$r['avg_secs_30'] : null,
+            'upcoming' => (int)$r['upcoming'], 'week' => $week];
+    }
+    return $out;
 }

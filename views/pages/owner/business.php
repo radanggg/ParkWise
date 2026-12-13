@@ -5,5 +5,7 @@
 <?php if ($lot['approval_status'] === 'Pending'): ?><div class="alert alert-amber"><span>Waiting for the administrator to verify the documents and approve. Drivers cannot see this business and guards cannot record entries yet.</span></div>
 <?php elseif ($lot['approval_status'] === 'Rejected'): ?><div class="alert alert-red"><span><b>Rejected:</b> <?= e($lot['approval_note']) ?> Correct the details under Settings or Documents, then resubmit.</span><?= action_button('owner/business/resubmit', ['lot_id' => $lot['id']], 'Resubmit', 'btn btn-sm') ?></div>
 <?php elseif ($lot['approval_status'] === 'Suspended'): ?><div class="alert alert-red"><span><b>Suspended by the administrator:</b> <?= e($lot['approval_note']) ?></span></div><?php endif; ?>
-<nav class="tabs" aria-label="Business sections"><?php foreach (OWNER_TABS as $k => $l): ?><a href="<?= e(url('owner/business', ['id' => $lot['id'], 'tab' => $k])) ?>" <?= $tab === $k ? 'class="active" aria-current="page"' : '' ?>><?= $l ?></a><?php endforeach; ?></nav>
+<?php // The business's pages are listed under it in the sidebar; this heading names the one on screen. ?>
+<div class="biz-section"><span class="biz-section-ico"><?= icon(OWNER_TABS[$tab][1], 18) ?></span><h2><?= e(OWNER_TABS[$tab][0]) ?></h2>
+  <label class="biz-section-jump"><span class="sr-only">Go to another page of this business</span><select data-nav-jump><?php foreach (OWNER_TABS as $k => [$l]): ?><option value="<?= e(url('owner/business', ['id' => $lot['id'], 'tab' => $k])) ?>" <?= $tab === $k ? 'selected' : '' ?>><?= e($l) ?></option><?php endforeach; ?></select></label></div>
 <?php require VIEW_DIR . '/pages/owner/tab_' . $tab . '.php'; ?>

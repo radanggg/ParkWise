@@ -21,7 +21,18 @@ require __DIR__ . '/head.php';
     <?php foreach ($groups as [$heading, $items]): if (!$items) continue; ?>
       <div class="nav-group">
         <p class="nav-heading"><span><?= e($heading) ?></span></p>
-        <?php foreach ($items as $it): ?>
+        <?php foreach ($items as $it): if (!empty($it['children'])): $sub = 'sub-' . md5(json_encode($it['params'])); ?>
+          <div class="nav-tree<?= $it['open'] ? ' is-open' : '' ?>" data-nav-tree>
+            <div class="nav-tree-row">
+              <a class="nav-link<?= $it['active'] ? ' active' : '' ?>" href="<?= e(url($it['route'], $it['params'])) ?>" title="<?= e($it['label']) ?>">
+                <span class="nav-ico"><?= icon($it['icon']) ?></span><span class="nav-label"><?= e($it['label']) ?></span></a>
+              <button type="button" class="nav-tree-toggle" data-nav-tree-toggle aria-expanded="<?= $it['open'] ? 'true' : 'false' ?>" aria-controls="<?= $sub ?>" aria-label="<?= e($it['label']) ?> pages"><?= icon('chevron', 15) ?></button>
+            </div>
+            <div class="nav-sub" id="<?= $sub ?>"><div class="nav-sub-inner">
+              <?php foreach ($it['children'] as $c): ?><a class="nav-sublink<?= $c['active'] ? ' active' : '' ?>" href="<?= e(url($c['route'], $c['params'])) ?>" <?= $c['active'] ? 'aria-current="page"' : '' ?>><?= icon($c['icon'], 15) ?><span><?= e($c['label']) ?></span></a><?php endforeach; ?>
+            </div></div>
+          </div>
+        <?php continue; endif; ?>
           <a class="nav-link<?= $it['active'] ? ' active' : '' ?>" href="<?= e(url($it['route'], $it['params'] ?? [])) ?>" title="<?= e($it['label']) ?>" <?= $it['active'] ? 'aria-current="page"' : '' ?>>
             <span class="nav-ico"><?= icon($it['icon']) ?></span><span class="nav-label"><?= e($it['label']) ?></span>
             <?php if (!empty($it['badge'])): ?><span class="nav-badge" aria-label="<?= (int)$it['badge'] ?> new"><?= $it['badge'] > 99 ? '99+' : (int)$it['badge'] ?></span><?php endif; ?>

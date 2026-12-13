@@ -9,7 +9,7 @@
   const initMap = (panel) => {
     const config = JSON.parse(panel.querySelector('script[type="application/json"]').textContent);
     const picker = Boolean(config.picker);
-    const instead = picker ? 'Type the coordinates instead.' : 'Use the list on this page.';
+    const instead = picker ? 'Reload the page to set the pin.' : 'Use the list on this page.';
     const fail = (message) => {
       panel.querySelector('.map-canvas').hidden = true;
       panel.classList.add('is-fallback');
@@ -17,6 +17,7 @@
       box.textContent = message;
       box.hidden = false;
       document.querySelectorAll('[data-show-on-map]').forEach((b) => { b.hidden = true; });
+      if (picker) document.dispatchEvent(new CustomEvent('parkwise:mapfail'));
     };
     const el = (tag, props = {}, ...children) => {
       const n = Object.assign(document.createElement(tag), props);
@@ -92,31 +93,24 @@
     setTimeout(() => { if (!ready) fail(`The map is taking too long to load. ${instead}`); }, 20000);
     new ResizeObserver(() => map.invalidateSize()).observe(panel);
 
-    // Business form: the pin follows the latitude and longitude fields, and setting the pin fills them in.
+    // Business form, like choosing a drop-off point in a ride app: the pin stays in the middle and the map moves under
+    // it. Every stop reports the centre ("parkwise:pin", user: true when the owner moved the map); the location form
+    // moves the map with "parkwise:goto".
     if (picker) {
-      const lat = document.querySelector('[name=latitude]');
-      const lng = document.querySelector('[name=longitude]');
-      const fromFields = () => {
-        const a = Number.parseFloat(lat.value);
-        const b = Number.parseFloat(lng.value);
-        return Number.isFinite(a) && Number.isFinite(b) && Math.abs(a) <= 90 && Math.abs(b) <= 180 ? L.latLng(a, b) : null;
-      };
-      const start = fromFields();
-      const pin = L.marker(start || map.getCenter(), { draggable: true, title: 'Business location', opacity: start ? 1 : 0.55 }).addTo(map);
-      if (start) map.setView(start, 16);
-      const place = (point, zoom) => {
-        pin.setLatLng(point).setOpacity(1);
-        lat.value = point.lat.toFixed(7);
-        lng.value = point.lng.toFixed(7);
-        if (zoom) map.setView(point, Math.max(map.getZoom(), 16));
-      };
-      map.on('click', (e) => place(e.latlng));
-      pin.on('dragend', () => place(pin.getLatLng()));
-      [lat, lng].forEach((input) => input.addEventListener('change', () => {
-        const point = fromFields();
-        if (point) { pin.setLatLng(point).setOpacity(1); map.setView(point, 16); }
-      }));
-      document.addEventListener('parkwise:location', ({ detail }) => place(L.latLng(detail.lat, detail.lng), true));
+      const a = Number.parseFloat(document.querySelector('[name=latitude]')?.value);
+      const b = Number.parseFloat(document.querySelector('[name=longitude]')?.value);
+      if (Number.isFinite(a) && Number.isFinite(b)) map.setView([a, b], 17);
+      let byUser = false;
+      map.on('dragstart', () => { byUser = true; });
+      map.on('movestart', () => panel.classList.add('is-moving'));
+      map.on('moveend', () => {
+        panel.classList.remove('is-moving');
+        const c = map.getCenter();
+        document.dispatchEvent(new CustomEvent('parkwise:pin', { detail: { lat: c.lat, lng: c.lng, user: byUser } }));
+        byUser = false;
+      });
+      document.addEventListener('parkwise:goto', ({ detail }) => { byUser = Boolean(detail.user); map.setView([detail.lat, detail.lng], detail.zoom || 17); });
+      document.addEventListener('parkwise:location', ({ detail }) => { byUser = true; map.setView([detail.lat, detail.lng], 18); });
       return;
     }
 
@@ -217,5 +211,161 @@
     });
     askLocation();
   };
+
+  // ---- Business location form: barangay, then street, then the pin ----
+  // The street comes from a list (MapTiler search near the chosen barangay) or from the address at the pin; it is
+  // never typed freely. The full address shows above the map. Coordinates go to hidden fields only.
+  const initLocation = (box) => {
+    const form = box.closest('form');
+    const area = box.querySelector('[data-loc-area]');
+    const street = box.querySelector('[data-loc-street]');
+    const list = box.querySelector('[data-loc-list]');
+    const hint = box.querySelector('[data-loc-hint]');
+    const full = box.querySelector('[data-loc-full]');
+    const address = form.querySelector('[data-loc-address]');
+    const lat = form.querySelector('[name=latitude]');
+    const lng = form.querySelector('[name=longitude]');
+    const cfg = JSON.parse(box.querySelector('[data-parking-map] script[type="application/json"]').textContent);
+    const CITY = 'Zamboanga City';
+    const BBOX = '121.70,6.80,122.40,7.60';
+    const api = (path, params) => `https://api.maptiler.com/geocoding/${path}.json?${new URLSearchParams({ key: cfg.key, language: 'en', ...params })}`;
+    const defaultHint = hint.textContent;
+    let mapOk = Boolean(cfg.key);
+    let armed = lat.value !== '' && lng.value !== '';
+    let looking = false;
+    let items = [];
+    let active = -1;
+
+    const isStreet = (f) => (f.place_type || []).some((t) => ['road', 'street', 'address'].includes(t));
+    const streetOf = (f) => ((f.place_type || []).includes('address') ? (f.place_name || f.text) : f.text || '').split(',')[0].trim();
+    const areaName = () => (area.value ? area.options[area.selectedIndex].text : '');
+    const render = () => {
+      if (!area.value) full.textContent = 'Choose the barangay to start.';
+      else if (looking) full.textContent = 'Finding the address at the pin…';
+      else full.textContent = [address.value || 'Choose the street', areaName(), CITY].join(', ');
+      box.classList.toggle('is-set', Boolean(area.value && address.value && lat.value));
+      let problem = '';
+      if (!mapOk) problem = 'The map could not load. Reload the page to set the pin.';
+      else if (!address.value) problem = 'Choose the street from the list, or move the pin onto the street.';
+      else if (lat.value === '' || lng.value === '') problem = 'Move the map so the pin sits on the entrance.';
+      street.setCustomValidity(problem);
+    };
+    const setStreet = (name) => { address.value = name; street.value = name; };
+    const goto = (la, ln, zoom, user = false) => document.dispatchEvent(new CustomEvent('parkwise:goto', { detail: { lat: la, lng: ln, zoom, user } }));
+
+    // The address at the pin, a moment after the map stops.
+    let revTimer = 0;
+    let revSeq = 0;
+    const reverse = (la, ln) => {
+      clearTimeout(revTimer);
+      looking = true;
+      render();
+      revTimer = setTimeout(async () => {
+        const seq = ++revSeq;
+        try {
+          const res = await fetch(api(`${ln},${la}`, {}));
+          const data = await res.json();
+          if (seq !== revSeq) return;
+          const hit = (data.features || []).find(isStreet);
+          if (hit) { setStreet(streetOf(hit)); hint.textContent = defaultHint; }
+          else hint.textContent = 'No street name was found at the pin. Pick the street from the list.';
+        } catch {
+          if (seq === revSeq) hint.textContent = 'The address could not be looked up. Pick the street from the list.';
+        }
+        if (seq === revSeq) { looking = false; render(); }
+      }, 450);
+    };
+    document.addEventListener('parkwise:pin', ({ detail }) => {
+      if (detail.user) armed = true;
+      if (!armed) return;
+      lat.value = detail.lat.toFixed(7);
+      lng.value = detail.lng.toFixed(7);
+      if (detail.user) reverse(detail.lat, detail.lng); else render();
+    });
+    document.addEventListener('parkwise:mapfail', () => { mapOk = false; render(); });
+
+    // 1. Barangay: the map flies there; a street from another barangay no longer fits.
+    const flyToArea = () => {
+      const o = area.selectedOptions[0];
+      if (o?.dataset.lat) goto(Number(o.dataset.lat), Number(o.dataset.lng), 16);
+    };
+    area.addEventListener('change', () => {
+      armed = Boolean(area.value);
+      setStreet('');
+      lat.value = '';
+      lng.value = '';
+      flyToArea();
+      render();
+    });
+
+    // 2. Street: suggestions near the barangay.
+    const close = () => { list.hidden = true; list.replaceChildren(); street.setAttribute('aria-expanded', 'false'); active = -1; };
+    const highlight = (i) => {
+      active = i;
+      [...list.children].forEach((li, n) => li.setAttribute('aria-selected', String(n === i)));
+      list.children[i]?.scrollIntoView({ block: 'nearest' });
+    };
+    const pick = (f) => {
+      close();
+      armed = true;
+      if (isStreet(f)) { setStreet(streetOf(f)); goto(f.center[1], f.center[0], 18); }
+      else goto(f.center[1], f.center[0], 18, true); // a landmark: the street comes from the pin
+      render();
+    };
+    const show = (message = '') => {
+      list.replaceChildren();
+      if (message || !items.length) {
+        list.append(Object.assign(document.createElement('li'), { className: 'loc-empty', textContent: message || 'No street found. Move the pin onto the street instead.' }));
+      }
+      items.forEach((f, i) => {
+        const li = document.createElement('li');
+        li.setAttribute('role', 'option');
+        li.id = `street-opt-${i}`;
+        li.append(Object.assign(document.createElement('b'), { textContent: isStreet(f) ? streetOf(f) : f.text }),
+          Object.assign(document.createElement('small'), { textContent: (f.place_name || '').split(',').slice(1).join(',').trim() }));
+        li.addEventListener('mousedown', (e) => { e.preventDefault(); pick(f); });
+        list.append(li);
+      });
+      list.hidden = false;
+      street.setAttribute('aria-expanded', 'true');
+    };
+    let searchTimer = 0;
+    let searchSeq = 0;
+    street.addEventListener('input', () => {
+      address.value = '';
+      render();
+      clearTimeout(searchTimer);
+      const q = street.value.trim();
+      if (q.length < 2 || !mapOk) { close(); return; }
+      searchTimer = setTimeout(async () => {
+        const seq = ++searchSeq;
+        const o = area.selectedOptions[0];
+        const near = o?.dataset.lat ? `${o.dataset.lng},${o.dataset.lat}` : `${cfg.center.lng},${cfg.center.lat}`;
+        try {
+          const res = await fetch(api(encodeURIComponent(q), { limit: 6, bbox: BBOX, proximity: near, country: 'ph' }));
+          const data = await res.json();
+          if (seq !== searchSeq) return;
+          items = (data.features || []).filter((f) => Array.isArray(f.center));
+          show();
+        } catch {
+          if (seq === searchSeq) { items = []; show('Streets could not be searched. Move the pin onto the street instead.'); }
+        }
+      }, 300);
+    });
+    street.addEventListener('keydown', (e) => {
+      if (list.hidden || !items.length) return;
+      if (e.key === 'ArrowDown') { e.preventDefault(); highlight(Math.min(items.length - 1, active + 1)); }
+      else if (e.key === 'ArrowUp') { e.preventDefault(); highlight(Math.max(0, active - 1)); }
+      else if (e.key === 'Enter' && active >= 0) { e.preventDefault(); pick(items[active]); }
+      else if (e.key === 'Escape') close();
+    });
+    street.addEventListener('blur', () => setTimeout(close, 150));
+
+    // Editing a business without a pin yet: show its barangay, and wait for the owner to place the pin.
+    if (!armed && area.value) setTimeout(flyToArea, 0);
+    render();
+  };
+  document.querySelectorAll('[data-loc]').forEach(initLocation);
+
   document.querySelectorAll('[data-parking-map]').forEach(initMap);
 })();

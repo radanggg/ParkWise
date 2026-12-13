@@ -44,7 +44,7 @@ function admin_accounts(): void {
         $where .= ' AND EXISTS (SELECT 1 FROM user_roles r WHERE r.user_id = u.id AND r.role = ?)';
         $params[] = query('role');
     }
-    if (in_array(query('status'), ['Active', 'Warned', 'Suspended', 'Revoked'], true)) {
+    if (in_array(query('status'), ['Active', 'Warned', 'Suspended', 'Revoked', 'Deactivated'], true)) {
         $where .= ' AND u.status = ?';
         $params[] = query('status');
     }
@@ -92,7 +92,7 @@ function admin_account_status(): void {
     db_transaction(function () use ($u, $status, $reason, $actions): void {
         // Raising session_version signs the account out everywhere.
         $bump = in_array($status, LOGIN_ALLOWED, true) ? 0 : 1;
-        db_run('UPDATE users SET status = ?, status_reason = ?, session_version = session_version + ? WHERE id = ?', [$status, $reason, $bump, $u['id']]);
+        db_run('UPDATE users SET status = ?, status_reason = ?, reactivate_as = NULL, session_version = session_version + ? WHERE id = ?', [$status, $reason, $bump, $u['id']]);
         log_activity('account', $actions[$status], $u['full_name'], $reason, ['user_id' => $u['id']]);
         notify((int)$u['id'], 'account', $actions[$status], $reason);
         if ($bump) {
@@ -361,6 +361,30 @@ function admin_vehicles(): void {
     }
     render('admin/vehicles', ['title' => 'Vehicles', 'all' => $all,
         'list' => paginate('SELECT v.*, u.full_name, u.email, u.id_status', $where, $params, "v.status = 'pending' DESC, v.created_at DESC")]);
+}
+
+/** Name change requests: the person's current and requested name, the reason and the supporting document. */
+function admin_names(): void {
+    $all = query('tab') === 'all';
+    $where = 'FROM name_change_requests n JOIN users u ON u.id = n.user_id' . ($all ? " WHERE n.status <> 'Cancelled'" : " WHERE n.status = 'Pending'");
+    $params = [];
+    if (($q = query('q')) !== '') {
+        $where .= ' AND (u.full_name LIKE ? OR n.old_name LIKE ? OR u.email LIKE ?)';
+        array_push($params, like($q), like($q), like($q));
+    }
+    render('admin/names', ['title' => 'Name Changes', 'all' => $all,
+        'list' => paginate('SELECT n.*, u.full_name, u.email, u.id_status, (SELECT GROUP_CONCAT(role ORDER BY role) FROM user_roles r WHERE r.user_id = u.id) AS roles', $where, $params, "n.status = 'Pending' DESC, n.created_at DESC")]);
+}
+
+function admin_name_decide(): void {
+    $approve = input('decision') === 'approve';
+    try {
+        $r = decide_name_request(current_user(), (int)input('id'), $approve, input('reason'));
+    } catch (UserError $ex) {
+        back_with_errors(['reason' => $ex->getMessage()], 'admin/names');
+    }
+    flash($approve ? "Name changed to {$r['new_name']}." . ($r['id_replaced'] ? " The {$r['document_type']} is now the ID on file." : '') . ' The person was notified.' : 'Name change rejected. The person was notified.');
+    redirect('admin/names');
 }
 
 function admin_vehicle_decide(): void {

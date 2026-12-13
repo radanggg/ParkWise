@@ -635,3 +635,77 @@
   };
   $$('[data-locate]').forEach((b) => b.addEventListener('click', () => locate(b)));
 })();
+
+/* Settings: expandable sections, Expand All, the settings search, password eyes and strength, and the email-change badge. */
+(() => {
+  const cards = [...document.querySelectorAll('[data-acc]')];
+  if (!cards.length) return;
+  const allBtn = document.querySelector('[data-acc-all]');
+  const shown = () => cards.filter((c) => !c.hidden);
+  const setOpen = (card, open) => {
+    card.classList.toggle('is-open', open);
+    card.querySelector('[data-acc-toggle]').setAttribute('aria-expanded', open ? 'true' : 'false');
+  };
+  const syncAll = () => { if (allBtn) allBtn.textContent = shown().length && shown().every((c) => c.classList.contains('is-open')) ? 'Collapse All' : 'Expand All'; };
+  cards.forEach((card) => {
+    card.querySelector('[data-acc-toggle]').addEventListener('click', () => { setOpen(card, !card.classList.contains('is-open')); syncAll(); });
+    card.querySelectorAll('[data-acc-cancel]').forEach((b) => b.addEventListener('click', () => {
+      setTimeout(() => { card.querySelectorAll('[data-email-badge]').forEach((x) => { x.hidden = true; }); card.querySelectorAll('[data-pass-strength-text]').forEach((x) => { x.textContent = ''; }); card.querySelectorAll('[data-pass-eye].is-on').forEach((x) => x.click()); }, 0);
+      setOpen(card, false); syncAll();
+    }));
+  });
+  allBtn?.addEventListener('click', () => { const open = shown().some((c) => !c.classList.contains('is-open')); shown().forEach((c) => setOpen(c, open)); syncAll(); });
+  const open = cards.find((c) => c.classList.contains('is-open'));
+  if (open && open !== cards[0]) open.scrollIntoView({ block: 'start' });
+  syncAll();
+
+  const search = document.querySelector('[data-settings-search]');
+  const none = document.querySelector('[data-settings-nomatch]');
+  const filter = () => {
+    const q = search.value.trim().toLowerCase();
+    let n = 0;
+    cards.forEach((c) => {
+      const hit = !q || (c.dataset.keywords + ' ' + c.querySelector('.acc-head').textContent).toLowerCase().includes(q);
+      c.hidden = !hit;
+      if (hit) { n++; if (q.length >= 2) setOpen(c, true); }
+    });
+    none.hidden = n > 0;
+    syncAll();
+  };
+  search?.addEventListener('input', filter);
+  document.querySelector('[data-settings-clear]')?.addEventListener('click', () => { search.value = ''; filter(); search.focus(); });
+
+  const eye = '<svg class="icon" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">';
+  document.querySelectorAll('[data-pass-eye]').forEach((b) => b.addEventListener('click', () => {
+    const input = b.closest('.pass-wrap').querySelector('input[type=password], input[data-revealed]');
+    const reveal = input.type === 'password';
+    input.type = reveal ? 'text' : 'password';
+    input.toggleAttribute('data-revealed', reveal);
+    b.setAttribute('aria-label', reveal ? 'Hide password' : 'Show password');
+    b.classList.toggle('is-on', reveal);
+    b.innerHTML = eye + (reveal ? '<path d="m3 3 18 18M10.6 10.6a2 2 0 0 0 2.8 2.8M9.9 5.1A10.4 10.4 0 0 1 12 5c6.4 0 10 7 10 7a17.6 17.6 0 0 1-3.2 4.3M6.3 6.3A17.4 17.4 0 0 0 2 12s3.6 7 10 7a9.8 9.8 0 0 0 4.1-.9"/>' : '<path d="M2 12s3.6-7 10-7 10 7 10 7-3.6 7-10 7S2 12 2 12Z"/><circle cx="12" cy="12" r="3"/>') + '</svg>';
+  }));
+  document.querySelectorAll('[data-pass-strength]').forEach((input) => input.addEventListener('input', () => {
+    const out = input.closest('form').querySelector('[data-pass-strength-text]');
+    const v = input.value;
+    const ok = v.length >= 8 && /[A-Za-z]/.test(v) && /\d/.test(v);
+    out.textContent = !v ? '' : !ok ? 'Needs 8+ characters, a letter and a number' : v.length >= 12 ? 'Strong password' : 'Good password';
+    out.className = !v ? '' : !ok ? 'is-weak' : v.length >= 12 ? 'is-strong' : 'is-good';
+  }));
+  document.querySelectorAll('[data-email-was]').forEach((input) => {
+    const badge = input.closest('form').querySelector('[data-email-badge]');
+    const sync = () => { badge.hidden = input.value.trim().toLowerCase() === input.dataset.emailWas.toLowerCase(); };
+    input.addEventListener('input', sync); sync();
+  });
+})();
+
+/* Owner sidebar: each business opens into its pages. The small page menu on a business page jumps between them. */
+(() => {
+  document.querySelectorAll('[data-nav-tree-toggle]').forEach((b) => b.addEventListener('click', () => {
+    const tree = b.closest('[data-nav-tree]');
+    const open = !tree.classList.contains('is-open');
+    tree.classList.toggle('is-open', open);
+    b.setAttribute('aria-expanded', String(open));
+  }));
+  document.querySelectorAll('[data-nav-jump]').forEach((s) => s.addEventListener('change', () => { window.location.href = s.value; }));
+})();

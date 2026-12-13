@@ -1,11 +1,12 @@
 <?php
-/** A customer's valid ID and driver's license in Settings: status, files, and a form to replace them. @var array $user */
+/** A customer's valid ID and driver's license in Settings: status, files, and a form to replace them. With $bare, only the body (for the Settings accordion). @var array $user; bool $bare */
+$bare = !empty($bare);
 $tone = ['verified' => 'green', 'pending' => 'amber', 'rejected' => 'red', 'none' => 'grey'][$user['id_status']] ?? 'grey';
 $label = ['verified' => 'Verified', 'pending' => 'Waiting for check', 'rejected' => 'Upload again', 'none' => 'Not added'][$user['id_status']] ?? '';
 ?>
-<section class="panel" id="identity">
+<?php if (!$bare): ?><section class="panel" id="identity">
   <div class="panel-head"><div><h2>Identity</h2><p class="muted small">Your valid ID and driver's license. Only you and the ParkWise administrator can see them.</p></div><?= badge($label, $tone) ?></div>
-  <div class="panel-body">
+  <div class="panel-body"><?php endif; ?>
     <?php if ($user['id_status'] === 'rejected' && $user['id_note']): ?><div class="alert alert-red"><span><b>Not accepted:</b> <?= e($user['id_note']) ?> Upload a new photo below.</span></div><?php endif; ?>
     <?php if ($user['id_file'] || $user['license_file']): ?>
       <ul class="identity-files">
@@ -22,5 +23,5 @@ $label = ['verified' => 'Verified', 'pending' => 'Waiting for check', 'rejected'
       </div>
       <div class="form-actions"><button class="btn btn-primary">Save Identity</button></div>
     </form>
-  </div>
-</section>
+<?php if (!$bare): ?>  </div>
+</section><?php endif; ?>

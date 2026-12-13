@@ -47,11 +47,14 @@ function icon(string $name, int $size = 18): string {
         'info' => '<circle cx="12" cy="12" r="9"/><path d="M12 11v5M12 8h.01"/>',
         'sliders' => '<path d="M4 6h10M18 6h2M4 12h4M12 12h8M4 18h12M20 18h0"/><circle cx="16" cy="6" r="2"/><circle cx="10" cy="12" r="2"/><circle cx="18" cy="18" r="2"/>',
         'lock' => '<rect x="4" y="11" width="16" height="10" rx="2"/><path d="M8 11V7a4 4 0 0 1 8 0v4"/>',
+        'eye' => '<path d="M2 12s3.6-7 10-7 10 7 10 7-3.6 7-10 7S2 12 2 12Z"/><circle cx="12" cy="12" r="3"/>',
+        'eye-off' => '<path d="m3 3 18 18M10.6 10.6a2 2 0 0 0 2.8 2.8M9.9 5.1A10.4 10.4 0 0 1 12 5c6.4 0 10 7 10 7a17.6 17.6 0 0 1-3.2 4.3M6.3 6.3A17.4 17.4 0 0 0 2 12s3.6 7 10 7a9.8 9.8 0 0 0 4.1-.9"/>',
         'mail' => '<rect x="3" y="5" width="18" height="14" rx="2"/><path d="m3 7 9 6 9-6"/>',
         'phone' => '<path d="M22 16.9v3a2 2 0 0 1-2.2 2A19.8 19.8 0 0 1 2.1 4.2 2 2 0 0 1 4.1 2h3a2 2 0 0 1 2 1.7c.1 1 .4 1.9.7 2.8a2 2 0 0 1-.5 2.1L8.1 9.9a16 16 0 0 0 6 6l1.3-1.3a2 2 0 0 1 2.1-.4c.9.3 1.8.6 2.8.7a2 2 0 0 1 1.7 2Z"/>',
         'alert' => '<path d="M10.3 3.9 1.8 18a2 2 0 0 0 1.7 3h17a2 2 0 0 0 1.7-3L13.7 3.9a2 2 0 0 0-3.4 0Z"/><path d="M12 9v4M12 17h.01"/>',
         'sidebar' => '<rect x="3" y="3" width="18" height="18" rx="2"/><path d="M9 3v18"/>',
         'arrow' => '<path d="M5 12h14M13 6l6 6-6 6"/>',
+        'idcard' => '<rect x="3" y="5" width="18" height="14" rx="2"/><circle cx="9" cy="11" r="2"/><path d="M6 16c.6-1.4 1.7-2 3-2s2.4.6 3 2M14.5 10h3.5M14.5 13.5h3.5"/>',
     ];
     return '<svg class="icon" width="' . $size . '" height="' . $size . '" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">' . ($paths[$name] ?? '') . '</svg>';
 }
@@ -62,7 +65,7 @@ function badge(string $text, string $tone = 'grey', string $attrs = ''): string 
 
 function status_badge(string $status): string {
     return badge(ucfirst($status), ['Active' => 'green', 'Approved' => 'green', 'verified' => 'green', 'Completed' => 'green', 'Reinstated' => 'green',
-        'Pending' => 'amber', 'pending' => 'amber', 'Warned' => 'amber', 'Suspended' => 'red', 'Revoked' => 'red', 'Rejected' => 'red', 'rejected' => 'red',
+        'Pending' => 'amber', 'pending' => 'amber', 'Warned' => 'amber', 'Suspended' => 'red', 'Revoked' => 'red', 'Deactivated' => 'grey', 'Rejected' => 'red', 'rejected' => 'red',
         'Voided' => 'grey', 'Removed' => 'grey'][$status] ?? 'grey');
 }
 
@@ -338,8 +341,9 @@ function navigation(string $role): array {
         ],
         'owner' => [
             ['Overview', [$item('owner/businesses', 'Dashboard', 'grid'), $item('owner/businesses', 'Add Parking Business', 'plus', ['add' => 1])]],
-            // Quick links into each business details page; the overview stays the one main dashboard.
-            ['My businesses', array_map(static fn(array $l) => $item('owner/business', $l['name'], 'building', ['id' => (int)$l['id']]),
+            // Each business opens into its own pages (Overview, Statistics, Transactions...), so its page needs no tab strip.
+            ['My businesses', array_map(static fn(array $l) => $item('owner/business', $l['name'], 'building', ['id' => (int)$l['id']]) + ['children' => array_map(
+                static fn(string $tab, array $page) => $item('owner/business', $page[0], $page[1], ['id' => (int)$l['id'], 'tab' => $tab]), array_keys(OWNER_TABS), OWNER_TABS)],
                 db_all('SELECT id, name FROM parking_lots WHERE owner_id = ? ORDER BY name LIMIT 8', [$uid]))],
             ['Account', [$item('settings', 'Settings', 'sliders')]],
         ],
@@ -353,7 +357,7 @@ function navigation(string $role): array {
                 $item('admin/applications', 'Owner Applications', 'file', [], (int)db_value("SELECT COUNT(*) FROM owner_applications WHERE status = 'Pending'")),
                 $item('admin/businesses', 'Businesses', 'building', [], (int)db_value("SELECT COUNT(*) FROM parking_lots WHERE approval_status = 'Pending'")),
                 $item('admin/reports', 'Information Reports', 'flag', [], (int)db_value("SELECT COUNT(*) FROM lot_reports WHERE status = 'Open'"))]],
-            ['Platform', [$item('admin/accounts', 'Accounts', 'users', [], (int)db_value("SELECT COUNT(*) FROM users WHERE id_status = 'pending'")), $item('admin/vehicles', 'Vehicles', 'car', [], (int)db_value("SELECT COUNT(*) FROM vehicles WHERE status = 'pending'")), $item('admin/monitoring', 'Monitoring', 'chart')]],
+            ['Platform', [$item('admin/accounts', 'Accounts', 'users', [], (int)db_value("SELECT COUNT(*) FROM users WHERE id_status = 'pending'")), $item('admin/vehicles', 'Vehicles', 'car', [], (int)db_value("SELECT COUNT(*) FROM vehicles WHERE status = 'pending'")), $item('admin/names', 'Name Changes', 'idcard', [], (int)db_value("SELECT COUNT(*) FROM name_change_requests WHERE status = 'Pending'")), $item('admin/monitoring', 'Monitoring', 'chart')]],
             ['Account', [$item('settings', 'Settings', 'sliders')]],
         ],
     };
@@ -378,8 +382,18 @@ function navigation(string $role): array {
         }
     }
     foreach ($groups as $g => [, $items]) {
-        foreach ($items as $i => $_) {
+        foreach ($items as $i => $it) {
             $groups[$g][1][$i]['active'] = $best === [$g, $i];
+            // A business's pages: the one on screen is highlighted and its business stays open.
+            if (!empty($it['children'])) {
+                $here = $current === 'owner/business' && (string)($_GET['id'] ?? '') === (string)$it['params']['id'];
+                $tab = OWNER_TAB_ALIASES[$_GET['tab'] ?? ''] ?? ($_GET['tab'] ?? 'overview');
+                $tab = isset(OWNER_TABS[$tab]) ? $tab : 'overview';
+                foreach ($it['children'] as $c => $child) {
+                    $groups[$g][1][$i]['children'][$c]['active'] = $here && $child['params']['tab'] === $tab;
+                }
+                $groups[$g][1][$i]['open'] = $here;
+            }
         }
     }
     return $groups;

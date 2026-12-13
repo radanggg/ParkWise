@@ -135,6 +135,12 @@ function attempt_login(string $email, string $password, string $ip): array {
         db_run('INSERT INTO login_attempts (email, ip_address) VALUES (?, ?)', [mb_substr($email, 0, 160), $ip]);
         throw new UserError('The email or password is incorrect.');
     }
+    if ($user['status'] === 'Deactivated') {
+        // The person deactivated the account themselves (Settings); signing in again turns it back on.
+        $user['status'] = $user['reactivate_as'] ?? 'Active';
+        db_run('UPDATE users SET status = ?, reactivate_as = NULL WHERE id = ?', [$user['status'], $user['id']]);
+        $user['reactivated'] = true;
+    }
     if (!in_array($user['status'], LOGIN_ALLOWED, true)) {
         throw new UserError('Your account is ' . strtolower($user['status']) . '. Contact the ParkWise administrator.');
     }
@@ -144,6 +150,19 @@ function attempt_login(string $email, string $password, string $ip): array {
     }
     db_run('UPDATE users SET last_login_at = NOW() WHERE id = ?', [$user['id']]);
     return $user;
+}
+
+/**
+ * The person's own deactivation (Settings): signed out everywhere, upcoming reservations cancelled (also those at their
+ * businesses), and the account hidden like a suspended one until attempt_login() turns it back on.
+ * @return int reservations cancelled
+ */
+function deactivate_account(int $userId): int {
+    // reactivate_as takes the old status first (MySQL assigns left to right), so a warning comes back with the account.
+    if (!db_run("UPDATE users SET reactivate_as = status, status = 'Deactivated', session_version = session_version + 1 WHERE id = ? AND status IN ('Active','Warned')", [$userId])->rowCount()) {
+        throw new UserError('This account cannot be deactivated.');
+    }
+    return cancel_account_reservations($userId);
 }
 
 /** Sets a new password and ends every other session of that user. */

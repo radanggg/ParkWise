@@ -20,6 +20,31 @@ $filtered = query('q') !== '' || query('status') !== '';
   ['Documents', (string)($t['businesses'] * count(LOT_DOCUMENTS) - $t['docs_to_fix'] - $t['docs_pending']), $t['docs_pending'] ? $t['docs_pending'] . ' waiting for review' : 'Verified business documents', '', 'file'],
 ]) ?>
 
+<?php if ($allLots): ?>
+<section class="panel biz-stats" aria-labelledby="statsTitle">
+  <div class="panel-head"><div><h2 id="statsTitle">Statistics by Business</h2><p class="muted small">Today, this month and the last 30 days for each of your parking businesses.</p></div></div>
+  <div class="table-wrap"><table class="stackable">
+    <thead><tr><th>Business</th><th>In Use Now</th><th class="num">Entries Today</th><th class="num">Fees Today</th><th class="num">Fees This Month</th><th class="num">Average Stay</th><th class="num">Rating</th><th class="num">Upcoming Reservations</th><th>Last 7 Days</th><th></th></tr></thead>
+    <tbody>
+    <?php foreach ($allLots as $l): $s = $lotStats[$l['id']]; $peak = max(1, ...array_column($s['week'], 'entries')); ?>
+      <tr>
+        <td data-label="Business"><a class="strong" href="<?= e(url('owner/business', ['id' => $l['id']])) ?>"><?= e($l['name']) ?></a><small class="muted block"><?= e($l['area']) ?></small></td>
+        <td data-label="In Use Now"><span class="stat-use"><span class="meter meter-sm" role="img" aria-label="<?= $l['pct'] ?>% in use"><i class="tone-<?= e($l['vacancy_tone']) ?>" <?= live($l, 'bar') ?> style="width:<?= $l['pct'] ?>%"></i></span><b><?= $l['pct'] ?>%</b></span></td>
+        <td class="num" data-label="Entries Today"><?= $s['entries_today'] ?></td>
+        <td class="num" data-label="Fees Today"><?= e(money($s['fees_today'])) ?></td>
+        <td class="num" data-label="Fees This Month"><?= e(money($s['fees_month'])) ?><small class="muted block"><?= e(money($s['paid_month'])) ?> confirmed</small></td>
+        <td class="num" data-label="Average Stay"><?= $s['avg_secs_30'] !== null ? e(duration_label(date('Y-m-d H:i:s', 0), date('Y-m-d H:i:s', (int)$s['avg_secs_30']))) : '—' ?><small class="muted block"><?= $s['visits_30'] ?> visit<?= $s['visits_30'] === 1 ? '' : 's' ?> in 30 days</small></td>
+        <td class="num" data-label="Rating"><?= $l['rating'] !== null ? '★ ' . number_format($l['rating'], 1) . '<small class="muted block">' . $l['review_count'] . ' review' . ($l['review_count'] === 1 ? '' : 's') . '</small>' : '<span class="muted">No reviews</span>' ?></td>
+        <td class="num" data-label="Upcoming Reservations"><?= $s['upcoming'] ?></td>
+        <td data-label="Last 7 Days"><span class="spark" role="img" aria-label="Entries on the last 7 days: <?= e(implode(', ', array_column($s['week'], 'entries'))) ?>"><?php foreach ($s['week'] as $d): ?><i style="height:<?= max(6, (int)round($d['entries'] / $peak * 100)) ?>%" title="<?= e(date('D, M j', strtotime($d['date']))) ?>: <?= $d['entries'] ?> entr<?= $d['entries'] === 1 ? 'y' : 'ies' ?>"<?= $d['entries'] ? '' : ' class="is-zero"' ?>></i><?php endforeach; ?></span></td>
+        <td><a class="btn btn-sm btn-outline nowrap" href="<?= e(url('owner/business', ['id' => $l['id'], 'tab' => 'statistics'])) ?>"><?= icon('chart', 15) ?>Statistics</a></td>
+      </tr>
+    <?php endforeach; ?>
+    </tbody>
+  </table></div>
+</section>
+<?php endif; ?>
+
 <section class="dash-section" aria-labelledby="bizTitle">
   <div class="dash-head">
     <div><h2 id="bizTitle">My Parking Businesses</h2><p class="muted small"><?= $allCount ?> registered<?= $filtered ? ' · showing ' . count($lots) : '' ?></p></div>

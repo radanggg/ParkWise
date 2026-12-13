@@ -31,14 +31,11 @@ function owner_businesses(): void {
                 GROUP_CONCAT(CONCAT(l.name, IF(a.status = 'Active', '', ' (suspended)')) ORDER BY l.name SEPARATOR '|') AS businesses
             FROM guard_assignments a JOIN users u ON u.id = a.guard_id JOIN parking_lots l ON l.id = a.lot_id
             WHERE l.owner_id = ? AND a.status <> 'Removed' GROUP BY u.id, u.full_name, u.phone, u.status ORDER BY u.full_name", [uid()]),
+        'lotStats' => owner_lot_stats(uid()), 'allLots' => $lots,
         'openAdd' => query('add') === '1',
         'mapData' => array_map(static fn($l) => lot_map_data($l, 'owner/business'), $filtered)]);
 }
 
-const OWNER_TABS = ['overview' => 'Overview', 'transactions' => 'Transactions', 'reservations' => 'Reservations', 'reports' => 'Reports',
-    'guards' => 'Guards', 'documents' => 'Documents', 'reviews' => 'Reviews', 'settings' => 'Settings'];
-/** Former tabs, now part of Reports. Old links keep working. */
-const OWNER_TAB_ALIASES = ['history' => 'reports', 'revenue' => 'reports'];
 
 /** A validated date range from the query string, at most 366 days. */
 function date_range(int $defaultDays): array {
@@ -87,7 +84,7 @@ function owner_business(): void {
             $data += ['from' => $from, 'to' => $to, 'status' => $status, 'stats' => reservation_stats($lot['id'], $from, $to),
                 'list' => paginate('SELECT v.*, g.full_name AS guard_name', $where, $params, 'v.arrival_at DESC, v.id DESC')];
             break;
-        case 'reports':
+        case 'statistics':
             [$from, $to] = date_range(14);
             $data += ['from' => $from, 'to' => $to, 'days' => daily_activity($lot['id'], $from, $to),
                 'types' => type_breakdown($lot['id'], $from, $to),

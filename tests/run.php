@@ -431,5 +431,50 @@ check('ago: under a minute is just now', ago(date('Y-m-d H:i:s', time() - 20)) =
 check('ago: minutes, hours and days', ago(date('Y-m-d H:i:s', time() - 300)) === '5 min ago' && ago(date('Y-m-d H:i:s', time() - 3 * 3600)) === '3 hr ago'
     && ago(date('Y-m-d H:i:s', time() - 86400 - 60)) === '1 day ago' && ago(date('Y-m-d H:i:s', time() - 3 * 86400)) === '3 days ago');
 check('ago: a week or more shows the date', ago('2026-01-05 10:00:00') === 'Jan 5, 2026');
+echo "-- Deactivate account\n";
+try {
+    db_transaction(function (): void {
+        $id = create_user(['first' => 'Dee', 'middle' => '', 'last' => 'Active'], 'dee@parkwise.test', '09171234567', 'Parkwise123', ['customer']);
+        db_run("UPDATE users SET status = 'Warned' WHERE id = ?", [$id]);
+        deactivate_account($id);
+        $row = db_one('SELECT status, reactivate_as FROM users WHERE id = ?', [$id]);
+        check('deactivating keeps the old status to restore', $row['status'] === 'Deactivated' && $row['reactivate_as'] === 'Warned');
+        try { attempt_login('dee@parkwise.test', 'wrong-pass1', '10.9.9.9'); check('a wrong password does not reactivate', false); }
+        catch (UserError) { check('a wrong password does not reactivate', db_value('SELECT status FROM users WHERE id = ?', [$id]) === 'Deactivated'); }
+        $u = attempt_login('dee@parkwise.test', 'Parkwise123', '10.9.9.9');
+        $row = db_one('SELECT status, reactivate_as FROM users WHERE id = ?', [$id]);
+        check('signing in again reactivates with the old status', !empty($u['reactivated']) && $row['status'] === 'Warned' && $row['reactivate_as'] === null);
+        db_run("UPDATE users SET status = 'Suspended' WHERE id = ?", [$id]);
+        try { deactivate_account($id); check('a suspended account cannot deactivate itself', false); } catch (UserError) { check('a suspended account cannot deactivate itself', true); }
+        throw new RuntimeException('roll back');
+    });
+} catch (RuntimeException) {}
+
+echo "-- Name change requests\n";
+try {
+    db_transaction(function (): void {
+        $id = create_user(['first' => 'Mara', 'middle' => '', 'last' => 'Santos'], 'mara@parkwise.test', '09171234568', 'Parkwise123', ['customer']);
+        $u = db_one('SELECT * FROM users WHERE id = ?', [$id]) + ['roles' => ['customer']];
+        $admin = db_one("SELECT u.* FROM users u JOIN user_roles r ON r.user_id = u.id AND r.role = 'superadmin' LIMIT 1");
+        $new = ['first' => 'Mara', 'middle' => '', 'last' => 'Reyes'];
+        check('name request: the same name is refused', isset(name_request_errors($u, ['first' => 'mara', 'middle' => '', 'last' => 'SANTOS'], 'Married last year', 'PSA Marriage Certificate')['first_name']));
+        check('name request: a reason and a known document are required', array_keys(name_request_errors($u, $new, 'no', 'Library card')) === ['name_reason', 'name_doc_type']);
+        $rid = create_name_request($u, $new, 'Married last year', 'PSA Marriage Certificate', 'test-only.pdf');
+        check('name request: only one can wait at a time', isset(name_request_errors($u, ['first' => 'Mara', 'middle' => '', 'last' => 'Cruz'], 'Another change', 'Passport')['first_name']));
+        try { decide_name_request($admin, $rid, false, ''); check('name request: rejecting needs a reason', false); } catch (UserError) { check('name request: rejecting needs a reason', true); }
+        $r = decide_name_request($admin, $rid, true, '');
+        check('name request: approving renames the account', db_value('SELECT full_name FROM users WHERE id = ?', [$id]) === 'Mara Reyes' && $r['new_name'] === 'Mara Reyes'
+            && db_value('SELECT status FROM name_change_requests WHERE id = ?', [$rid]) === 'Approved');
+        try { decide_name_request($admin, $rid, true, ''); check('name request: a decided request cannot be decided again', false); } catch (UserError) { check('name request: a decided request cannot be decided again', true); }
+        check('name request: a civil record leaves the ID on file alone', db_value('SELECT id_file FROM users WHERE id = ?', [$id]) === null);
+        $u = db_one('SELECT * FROM users WHERE id = ?', [$id]) + ['roles' => ['customer']];
+        $rid2 = create_name_request($u, ['first' => 'Maria', 'middle' => '', 'last' => 'Reyes'], 'First name misspelled', 'Passport', 'test-only-passport.pdf');
+        $r2 = decide_name_request($admin, $rid2, true, '');
+        $row = db_one('SELECT full_name, id_type, id_file FROM users WHERE id = ?', [$id]);
+        check('name request: an approved ID becomes the ID on file', $r2['id_replaced'] && $row['full_name'] === 'Maria Reyes' && $row['id_type'] === 'Passport' && $row['id_file'] === 'test-only-passport.pdf');
+        throw new RuntimeException('roll back');
+    });
+} catch (RuntimeException) {}
+
 echo "\n$pass passed, $fail failed\n";
 exit($fail ? 1 : 0);

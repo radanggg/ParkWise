@@ -27,9 +27,11 @@ CREATE TABLE users (
   email VARCHAR(160) DEFAULT NULL,
   phone VARCHAR(40) DEFAULT NULL,
   password_hash VARCHAR(255) NOT NULL,
-  status ENUM('Active','Warned','Suspended','Revoked') NOT NULL DEFAULT 'Active',
+  status ENUM('Active','Warned','Suspended','Revoked','Deactivated') NOT NULL DEFAULT 'Active',
   created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
   status_reason TEXT DEFAULT NULL,
+  -- The user deactivated the account themselves: the status to restore when they sign in again.
+  reactivate_as ENUM('Active','Warned') DEFAULT NULL,
   must_change_password TINYINT(1) NOT NULL DEFAULT 0,
   session_version INT NOT NULL DEFAULT 1,
   last_login_at DATETIME DEFAULT NULL,
@@ -333,6 +335,30 @@ CREATE TABLE vehicles (
   KEY idx_vehicles_user (user_id),
   KEY idx_vehicles_status (status),
   CONSTRAINT fk_vehicles_user FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE
+) ENGINE=InnoDB;
+
+-- A person asks the Super Admin to change the name on their account (the name must match their ID, so they cannot
+-- edit it themselves). A supporting document is required; on approval the new name replaces the old one.
+CREATE TABLE name_change_requests (
+  id INT AUTO_INCREMENT PRIMARY KEY,
+  user_id INT NOT NULL,
+  first_name VARCHAR(60) NOT NULL,
+  middle_name VARCHAR(60) DEFAULT NULL,
+  last_name VARCHAR(60) NOT NULL,
+  -- The name on the account when the request was sent
+  old_name VARCHAR(185) NOT NULL,
+  reason VARCHAR(500) NOT NULL,
+  document_type VARCHAR(60) NOT NULL,
+  document_file VARCHAR(255) NOT NULL,
+  status ENUM('Pending','Approved','Rejected','Cancelled') NOT NULL DEFAULT 'Pending',
+  review_note VARCHAR(255) DEFAULT NULL,
+  reviewed_by INT DEFAULT NULL,
+  reviewed_at DATETIME DEFAULT NULL,
+  created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  KEY idx_name_requests_user (user_id, status),
+  KEY idx_name_requests_status (status, created_at),
+  CONSTRAINT fk_name_requests_user FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE,
+  CONSTRAINT fk_name_requests_reviewer FOREIGN KEY (reviewed_by) REFERENCES users(id) ON DELETE SET NULL
 ) ENGINE=InnoDB;
 
 -- Saved parking of customer accounts. Guests keep theirs in the browser instead.

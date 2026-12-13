@@ -21,13 +21,30 @@ $accepted = $isOld ? (array)old('vehicles', []) : ($lot ? $lot['vehicles'] : ['C
     <div class="amenity-checks"><?php foreach (amenities() as $code => $name): ?><label class="amenity-check"><input type="checkbox" name="amenities[]" value="<?= e($code) ?>" <?= in_array($code, $chosen, true) ? 'checked' : '' ?>><span><?= icon(amenity_icon($code), 18) ?><?= e($name) ?></span></label><?php endforeach; ?></div>
   </div>
 </fieldset>
-<fieldset class="form-section"<?= $step(2) ?>><header><h3>Location</h3><p>Click the map or drag the pin to set the coordinates.</p></header><div class="form-grid">
-  <?= field('address', 'Street Address', $v('address'), ['required' => true, 'attrs' => 'minlength="5" maxlength="255"']) ?>
-  <?= field('area_id', 'Barangay', $v('area_id'), ['required' => true, 'options' => ['' => 'Select barangay'] + areas(), 'hint' => 'Zamboanga City']) ?>
-  <?= field('latitude', 'Latitude', $v('latitude'), ['optional' => true, 'attrs' => 'inputmode="decimal" placeholder="6.9214000"']) ?>
-  <?= field('longitude', 'Longitude', $v('longitude'), ['optional' => true, 'attrs' => 'inputmode="decimal" placeholder="122.0790000"']) ?>
-  </div><div class="actions"><button type="button" class="btn btn-sm" data-locate data-locate-picker><?= icon('nav', 16) ?>Use Current Location</button><span class="muted small" data-locate-note hidden role="status"></span></div>
-  <?= partial('parking_map', ['mapData' => [], 'picker' => true, 'class' => 'map-short']) ?></fieldset>
+<fieldset class="form-section loc"<?= $step(2) ?> data-loc><header><h3>Location</h3><p>Choose the barangay, find the street, then move the map until the pin sits on the entrance.</p></header>
+  <?php $points = area_points(); $areaVal = (string)($isOld ? old('area_id') : $v('area_id')); $addrErr = form_error('address') ?? form_error('latitude'); ?>
+  <div class="loc-fields">
+    <div class="field <?= form_error('area_id') ? 'has-error' : '' ?>"><label for="f-area_id"><span class="loc-num">1</span>Barangay or Zone<span class="req" aria-hidden="true">*</span></label>
+      <select id="f-area_id" name="area_id" required data-loc-area>
+        <option value="">Select the barangay</option>
+        <?php foreach (areas() as $id => $name): ?><option value="<?= (int)$id ?>" <?= (string)$id === $areaVal ? 'selected' : '' ?><?= isset($points[$id]) ? ' data-lat="' . $points[$id][0] . '" data-lng="' . $points[$id][1] . '"' : '' ?>><?= e($name) ?></option><?php endforeach; ?>
+      </select><?php if ($er = form_error('area_id')): ?><p class="field-error"><?= e($er) ?></p><?php endif; ?></div>
+    <div class="field loc-street <?= $addrErr ? 'has-error' : '' ?>"><label for="f-street"><span class="loc-num">2</span>Street<span class="req" aria-hidden="true">*</span></label>
+      <div class="loc-search"><?= icon('search', 16) ?><input type="search" id="f-street" value="<?= e((string)($isOld ? old('address') : $v('address'))) ?>" placeholder="Search the street, e.g. Pilar Street" autocomplete="off" required
+        role="combobox" aria-expanded="false" aria-controls="streetList" aria-autocomplete="list" data-loc-street></div>
+      <ul class="loc-suggest" id="streetList" role="listbox" hidden data-loc-list></ul>
+      <p class="hint" data-loc-hint>Pick a street from the list. Moving the pin also fills it in.</p></div>
+  </div>
+  <input type="hidden" name="address" value="<?= e((string)($isOld ? old('address') : $v('address'))) ?>" data-loc-address>
+  <input type="hidden" name="latitude" value="<?= e((string)($isOld ? old('latitude') : $v('latitude'))) ?>">
+  <input type="hidden" name="longitude" value="<?= e((string)($isOld ? old('longitude') : $v('longitude'))) ?>">
+  <div class="loc-full<?= $addrErr ? ' has-error' : '' ?>" aria-live="polite"><span class="loc-full-ico"><?= icon('pin', 18) ?></span>
+    <div class="grow"><small><span class="loc-num">3</span>Pinned Address</small><b data-loc-full>Choose the barangay to start.</b><?php if ($addrErr): ?><p class="field-error"><?= e($addrErr) ?></p><?php endif; ?></div>
+    <button type="button" class="btn btn-sm" data-locate data-locate-picker><?= icon('nav', 15) ?>Use My Location</button></div>
+  <p class="muted small loc-note" data-locate-note role="status" hidden></p>
+  <?= partial('parking_map', ['mapData' => [], 'picker' => true, 'class' => 'map-picker']) ?>
+  <p class="muted small loc-tip"><?= icon('info', 14) ?>Drag the map, not the pin: the pin stays in the middle, like choosing a drop-off point in a ride app.</p>
+</fieldset>
 <fieldset class="form-section"<?= $step(3) ?>><header><h3>Vehicles, Slots and Rates</h3><p>Each vehicle type has its own spaces and rates. Each started hour is billed. Rate changes apply to new entries only.</p></header>
   <?php if ($er = form_error('vehicles')): ?><p class="alert alert-red" role="alert"><?= e($er) ?></p><?php endif; ?>
   <div class="rate-cards">

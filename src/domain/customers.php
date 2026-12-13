@@ -285,3 +285,94 @@ function decide_vehicle(array $admin, int $vehicleId, bool $verify, string $reas
         return $v;
     });
 }
+
+// ---- Name change requests ----
+
+/** Documents that can prove a name: any valid ID, or a civil registry record for a changed or corrected name. */
+const NAME_PROOF_TYPES = [...ID_TYPES, 'PSA Birth Certificate', 'PSA Marriage Certificate', 'Court Order or Annotated PSA Record'];
+
+/** The person's request still waiting for the Super Admin, if any. */
+function pending_name_request(int $userId): ?array {
+    return db_one("SELECT * FROM name_change_requests WHERE user_id = ? AND status = 'Pending' ORDER BY id DESC LIMIT 1", [$userId]);
+}
+
+/** Who may ask for a name change: everyone with a password account except the Super Admin (who would approve it). */
+function can_request_name_change(array $user): bool {
+    return !in_array('superadmin', $user['roles'], true) && (bool)array_intersect(['customer', 'owner', 'applicant'], $user['roles']);
+}
+
+/**
+ * Checks a request before its file is stored. @param array{first:string,middle:string,last:string} $name
+ * @return array field => message
+ */
+function name_request_errors(array $user, array $name, string $reason, string $docType): array {
+    $errors = name_errors($name);
+    $same = static fn(string $a, string $b) => mb_strtolower(trim($a)) === mb_strtolower(trim($b));
+    if (!$errors && $same($name['first'], $user['first_name']) && $same($name['middle'], (string)$user['middle_name']) && $same($name['last'], $user['last_name'])) {
+        $errors['first_name'] = 'This is already the name on your account. Type the name as it appears on your document.';
+    }
+    if (mb_strlen($reason) < 5 || mb_strlen($reason) > 500) {
+        $errors['name_reason'] = 'Explain the change in 5 to 500 characters.';
+    }
+    if (!in_array($docType, NAME_PROOF_TYPES, true)) {
+        $errors['name_doc_type'] = 'Choose the document you are attaching.';
+    }
+    if (pending_name_request((int)$user['id'])) {
+        $errors['first_name'] = 'You already have a name change waiting for the administrator.';
+    }
+    return $errors;
+}
+
+/** Saves a checked request with its stored document. @return int the request id */
+function create_name_request(array $user, array $name, string $reason, string $docType, string $file): int {
+    db_run('INSERT INTO name_change_requests (user_id, first_name, middle_name, last_name, old_name, reason, document_type, document_file) VALUES (?, ?, ?, ?, ?, ?, ?, ?)',
+        [$user['id'], $name['first'], $name['middle'] ?: null, $name['last'], $user['full_name'], $reason, $docType, $file]);
+    $id = (int)db()->lastInsertId();
+    log_activity('account', 'Name change requested', $user['full_name'], 'To ' . trim("{$name['first']} {$name['middle']} {$name['last']}"), ['user_id' => $user['id']]);
+    return $id;
+}
+
+/** The person withdraws their pending request; its document is deleted. */
+function cancel_name_request(int $userId, int $requestId): void {
+    $r = db_one("SELECT * FROM name_change_requests WHERE id = ? AND user_id = ? AND status = 'Pending'", [$requestId, $userId])
+        ?? throw new UserError('This request is no longer waiting.');
+    db_run("UPDATE name_change_requests SET status = 'Cancelled' WHERE id = ?", [$r['id']]);
+    @unlink(DOCUMENT_DIR . '/' . basename($r['document_file']));
+    log_activity('account', 'Name change request cancelled', $r['old_name'], '', ['user_id' => $userId]);
+}
+
+/**
+ * The Super Admin approves (the account takes the new name, and a valid ID sent as proof becomes the ID on file) or
+ * rejects (with a reason) a pending request.
+ * @return array the request
+ */
+function decide_name_request(array $admin, int $requestId, bool $approve, string $note): array {
+    return db_transaction(function () use ($admin, $requestId, $approve, $note): array {
+        $r = db_one("SELECT * FROM name_change_requests WHERE id = ? AND status = 'Pending' FOR UPDATE", [$requestId])
+            ?? throw new UserError('This request is not waiting for a decision.');
+        if (!$approve && mb_strlen($note) < 5) {
+            throw new UserError('Give a reason of at least 5 characters, so the person knows what to fix.');
+        }
+        $new = trim(implode(' ', array_filter([$r['first_name'], $r['middle_name'], $r['last_name']])));
+        $idReplaced = false;
+        if ($approve) {
+            db_run('UPDATE users SET first_name = ?, middle_name = ?, last_name = ? WHERE id = ?', [$r['first_name'], $r['middle_name'], $r['last_name'], $r['user_id']]);
+            // A valid ID sent as proof becomes the ID on file, so the name and the ID agree again. The license and the
+            // identity status stay as they were. The old file is deleted unless an earlier request still shows it.
+            if (in_array($r['document_type'], ID_TYPES, true)) {
+                $old = (string)db_value('SELECT id_file FROM users WHERE id = ?', [$r['user_id']]);
+                db_run('UPDATE users SET id_type = ?, id_file = ? WHERE id = ?', [$r['document_type'], $r['document_file'], $r['user_id']]);
+                if ($old !== '' && $old !== $r['document_file'] && !db_value('SELECT 1 FROM name_change_requests WHERE document_file = ?', [$old])) {
+                    @unlink(DOCUMENT_DIR . '/' . basename($old));
+                }
+                $idReplaced = true;
+            }
+        }
+        db_run('UPDATE name_change_requests SET status = ?, review_note = ?, reviewed_by = ?, reviewed_at = NOW() WHERE id = ?',
+            [$approve ? 'Approved' : 'Rejected', $note !== '' ? mb_substr($note, 0, 255) : null, $admin['id'], $r['id']]);
+        log_activity('account', $approve ? 'Name change approved' : 'Name change rejected', $r['old_name'], $approve ? "Now $new" : $note, ['user_id' => $r['user_id']], $admin);
+        notify((int)$r['user_id'], 'account', $approve ? 'Your name was changed' : 'Your name change was not approved',
+            $approve ? "Your account now shows $new." . ($idReplaced ? " Your {$r['document_type']} is now the ID on file." : '') : "$note You can send a new request with a clearer document.", url('settings'));
+        return $r + ['new_name' => $new, 'id_replaced' => $idReplaced];
+    });
+}

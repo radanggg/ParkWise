@@ -10,7 +10,7 @@ $hasErrors = (bool)form_state()['errors'];
   <form class="form wizard" method="post" enctype="multipart/form-data" action="<?= e(url('owner/business/create')) ?>" data-wizard novalidate
     <?= confirm_attrs(['title' => 'Submit this business for approval?', 'tone' => 'primary', 'icon' => 'building', 'ok' => 'Submit for Approval',
       'text' => 'The ParkWise administrator checks the details and verifies the documents. Drivers see the business only after it is approved.',
-      'summary' => ['Business' => 'name', 'Parking Type' => 'lot_type', 'Barangay' => 'area_id', 'Address' => 'address']]) ?>>
+      'summary' => ['Business' => 'name', 'Parking Type' => 'lot_type', 'Barangay' => 'area_id', 'Street' => 'address']]) ?>>
     <?= csrf_field() ?>
     <header class="wizard-head">
       <div><h2 id="addTitle">Add Parking Business</h2><p class="muted small">Reviewed by the ParkWise administrator before drivers can see it.</p></div>

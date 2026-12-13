@@ -53,8 +53,8 @@ function do_login(): void {
     }
     $returnTo = $_SESSION['return_to'] ?? null;
     begin_session($user);
-    flash('Welcome back, ' . $user['first_name'] . '. You are signed in.');
-    log_activity('account', 'Signed in', $user['full_name'], '', ['user_id' => $user['id']], $user);
+    flash('Welcome back, ' . $user['first_name'] . (empty($user['reactivated']) ? '. You are signed in.' : '. Your account is active again.'));
+    log_activity('account', empty($user['reactivated']) ? 'Signed in' : 'Account reactivated by signing in', $user['full_name'], '', ['user_id' => $user['id']], $user);
     redirect_signed_in($user, $returnTo);
 }
 
@@ -152,7 +152,8 @@ function do_forgot(): void {
     if (!filter_var($email, FILTER_VALIDATE_EMAIL)) {
         back_with_errors(['email' => 'Enter the email address of your account.'], 'password/forgot');
     }
-    $user = db_one("SELECT * FROM users WHERE email = ? AND status IN ('Active','Warned')", [$email]);
+    // A deactivated account may reset its password too: signing in afterwards turns it back on.
+    $user = db_one("SELECT * FROM users WHERE email = ? AND status IN ('Active','Warned','Deactivated')", [$email]);
     $_SESSION['reset_email'] = $email;
     $shown = null;
     if ($user) {
@@ -191,7 +192,7 @@ function do_reset(): void {
     if ($errors) {
         back_with_errors($errors, 'password/reset');
     }
-    $user = db_one("SELECT * FROM users WHERE email = ? AND status IN ('Active','Warned')", [$email]);
+    $user = db_one("SELECT * FROM users WHERE email = ? AND status IN ('Active','Warned','Deactivated')", [$email]);
     try {
         $ok = $user && check_code($email, 'reset', input('code'));
     } catch (UserError $ex) {
@@ -206,6 +207,73 @@ function do_reset(): void {
     unset($_SESSION['reset_email']);
     log_activity('account', 'Password reset with an email code', $user['full_name'], '', ['user_id' => $user['id']], $user);
     flash('Password changed. Sign in with your new password.');
+    redirect('login');
+}
+
+/** Sends a name change to the Super Admin with a supporting document (an ID or a civil registry record). */
+function do_name_request(): void {
+    $user = current_user();
+    if (!can_request_name_change($user)) {
+        throw new HttpError(403, 'This account cannot request a name change here.');
+    }
+    $name = name_input();
+    [$reason, $docType] = [input('name_reason'), input('name_doc_type')];
+    $errors = name_request_errors($user, $name, $reason, $docType);
+    if (empty($_FILES['name_doc_file']['name'])) {
+        $errors['name_doc_file'] = 'Attach a clear photo or scan of the document.';
+    }
+    if ($errors) {
+        back_with_errors($errors, 'settings', ['tab' => 'account']);
+    }
+    [$stored, $fileErrors] = store_documents(['doc' => 'name_doc_file']);
+    if ($fileErrors) {
+        back_with_errors($fileErrors, 'settings', ['tab' => 'account']);
+    }
+    create_name_request($user, $name, $reason, $docType, $stored['doc']['path']);
+    flash('Name change sent. The administrator will check your document and let you know.');
+    redirect('settings', ['tab' => 'account']);
+}
+
+function do_name_request_cancel(): void {
+    try {
+        cancel_name_request(uid(), (int)input('id'));
+    } catch (UserError $ex) {
+        flash($ex->getMessage(), 'warning');
+        redirect('settings', ['tab' => 'account']);
+    }
+    flash('Name change request cancelled.');
+    redirect('settings', ['tab' => 'account']);
+}
+
+/** Who may deactivate their own account in Settings: customers, owners and applicants, never the Super Admin. */
+function can_deactivate(array $user): bool {
+    return !in_array('superadmin', $user['roles'], true) && (bool)array_intersect(['customer', 'owner', 'applicant'], $user['roles']);
+}
+
+/**
+ * The person turns their own account off: it is signed out everywhere, its upcoming reservations (and those at its
+ * parking businesses) are cancelled, and its businesses leave Find Parking. Signing in again turns it back on.
+ * An owner cannot do this while vehicles are still parked at their businesses.
+ */
+function do_deactivate(): void {
+    $user = current_user();
+    $fail = static fn(string $m) => back_with_errors(['deactivate_password' => $m], 'settings', ['tab' => 'roles']);
+    if (!can_deactivate($user)) {
+        throw new HttpError(403, 'This account cannot be deactivated here.');
+    }
+    if (!password_verify((string)($_POST['deactivate_password'] ?? ''), $user['password_hash'])) {
+        $fail('The password is incorrect.');
+    }
+    $parked = (int)db_value("SELECT COUNT(*) FROM parking_sessions s JOIN parking_lots l ON l.id = s.lot_id WHERE l.owner_id = ? AND s.status = 'Active'", [uid()]);
+    if ($parked) {
+        $fail($parked . ' vehicle' . ($parked === 1 ? ' is' : 's are') . ' still parked at your parking businesses. Deactivate after ' . ($parked === 1 ? 'it leaves' : 'they leave') . '.');
+    }
+    db_transaction(function () use ($user): void {
+        $n = deactivate_account(uid());
+        log_activity('account', 'Account deactivated by its owner', $user['full_name'], $n ? "$n upcoming reservation" . ($n === 1 ? '' : 's') . ' cancelled' : '', ['user_id' => uid()]);
+    });
+    end_session();
+    flash('Your account is deactivated. Sign in again any time to turn it back on.');
     redirect('login');
 }
 
@@ -225,6 +293,10 @@ function do_switch_role(): void {
 }
 
 /** Categories each role can receive and switch off. */
+/** One line under each notification switch in Settings. */
+const NOTIFICATION_HINTS = ['parking' => 'When a vehicle on your account enters or leaves a parking business.',
+    'business' => 'When one of your parking businesses is nearly full or full.', 'review' => 'When a driver rates or reviews one of your parking businesses.'];
+
 function notification_categories(array $roles): array {
     $c = [];
     if (in_array('customer', $roles, true)) {
@@ -256,16 +328,19 @@ function page_profile(): void {
 function settings_tabs(array $user): array {
     return ['account' => 'Account', 'security' => 'Password']
         + (notification_categories($user['roles']) ? ['notifications' => 'Notifications'] : [])
-        + (in_array('customer', $user['roles'], true) ? ['identity' => 'Identity'] : []);
+        + (in_array('customer', $user['roles'], true) ? ['identity' => 'Identity'] : [])
+        + ['roles' => 'Account & Role'];
 }
 
-/** Settings: email and contact number, password, notifications and (customers) the valid ID. The name cannot be changed. */
+/** Settings: email and contact number, password, notifications, (customers) the valid ID, and the account roles. ?tab= opens that section. The name cannot be changed. */
 function page_settings(): void {
     $user = current_user();
     $tabs = settings_tabs($user);
     $tab = isset($tabs[query('tab')]) ? query('tab') : 'account';
     render('account/settings', ['title' => 'Settings', 'user' => $user, 'tabs' => $tabs, 'tab' => $tab,
         'categories' => notification_categories($user['roles']),
+        // The latest name change request, shown while it waits or after it was turned down.
+        'nameRequest' => db_one("SELECT * FROM name_change_requests WHERE user_id = ? AND status <> 'Cancelled' ORDER BY id DESC LIMIT 1", [uid()]),
         'optOuts' => array_column(db_all('SELECT category FROM notification_opt_outs WHERE user_id = ?', [uid()]), 'category'),
     ]);
 }
@@ -432,6 +507,8 @@ function download_document(): void {
             $u = db_one("SELECT id AS user_id, $col AS file_path FROM users WHERE id = ?", [query_int('id')]);
             return $u ? $u + ['file_name' => basename((string)$u['file_path'])] : null;
         })(),
+        // The supporting document of a name change request (id = the request)
+        'name' => db_one('SELECT user_id, document_file AS file_path, document_file AS file_name FROM name_change_requests WHERE id = ?', [query_int('id')]),
         // A vehicle's OR/CR or authorization letter (which=orcr|letter; id = the vehicle)
         'vehicle' => (static function (): ?array {
             $col = query('which') === 'letter' ? 'auth_letter_file' : 'orcr_file';
