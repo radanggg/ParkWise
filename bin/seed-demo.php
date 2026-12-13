@@ -87,11 +87,11 @@ try {
         foreach ($lots as $lotId) {
             $lot = db_one('SELECT l.name, u.full_name FROM parking_lots l JOIN users u ON u.id = l.owner_id WHERE l.id = ?', [$lotId]);
             foreach (LOT_DOCUMENTS as $type => $_) {
-                $file = 'demo-' . $lotId . '-' . strtolower(str_replace(' ', '-', $type)) . '.pdf';
+                $file = 'demo-' . $lotId . '-' . trim((string)preg_replace('/\W+/', '-', strtolower($type)), '-') . '.pdf';
                 $size = $samplePdf($file, ["Sample $type", "Business: {$lot['name']}", "Name: {$lot['full_name']}", 'Demo data for testing ParkWise. Not a real document.']);
                 $written[] = $file;
-                db_run('INSERT INTO lot_documents (lot_id, doc_type, name_on_doc, file_path, file_name, file_size, status, reviewed_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)',
-                    [$lotId, $type, $lot['full_name'], $file, "sample-$file", $size, $lotId === $lots[2] ? 'pending' : 'verified', $lotId === $lots[2] ? null : date('Y-m-d H:i:s')]);
+                db_run('INSERT INTO lot_documents (lot_id, doc_type, file_path, file_name, file_size, status, reviewed_at) VALUES (?, ?, ?, ?, ?, ?, ?)',
+                    [$lotId, $type, $file, "sample-$file", $size, $lotId === $lots[2] ? 'pending' : 'verified', $lotId === $lots[2] ? null : date('Y-m-d H:i:s')]);
             }
         }
 

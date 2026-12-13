@@ -122,7 +122,7 @@ $withParking = count(array_filter($barangays, static fn($b) => $b['lots'] > 0));
       <ol class="lp-owner-card" aria-label="How a business goes live">
         <li class="done"><span><?= icon('user', 16) ?></span><div><b>Create an account</b><small>The same free account drivers use</small></div></li>
         <li class="done"><span><?= icon('shield', 16) ?></span><div><b>Become an Owner</b><small>Confirm your identity with a valid ID</small></div></li>
-        <li class="done"><span><?= icon('file', 16) ?></span><div><b>Add each business</b><small>With its land title and business permit</small></div></li>
+        <li class="done"><span><?= icon('file', 16) ?></span><div><b>Add each business</b><small>With its registration, clearances and FSIC</small></div></li>
         <li class="live"><span><?= icon('check', 16) ?></span><div><b>Go live</b><small>Drivers see your free spaces</small></div></li>
       </ol>
     </div>

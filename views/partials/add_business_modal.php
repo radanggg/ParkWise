@@ -23,7 +23,7 @@ $hasErrors = (bool)form_state()['errors'];
       <?php if ($hasErrors): ?><div class="alert alert-red" role="alert"><span>Some details need attention. The step with the problem is open.</span></div><?php endif; ?>
       <?= partial('lot_form', ['lot' => [], 'wizard' => true]) ?>
       <fieldset class="form-section" data-step="5">
-        <header><h3>Ownership Documents</h3><p>Prove that the lot belongs to you and that the business may operate. JPG, PNG or PDF, up to 8 MB each. Only you and the ParkWise administrator can open them.</p></header>
+        <header><h3>Business Documents</h3><p>The <?= count(LOT_DOCUMENTS) ?> documents this parking business needs to operate. JPG, PNG or PDF, up to 8 MB each. Only you and the ParkWise administrator can open them.</p></header>
         <?= partial('lot_document_fields') ?>
         <?= field('photos[]', 'Business Photos', '', ['type' => 'file', 'optional' => true, 'hint' => 'Up to ' . MAX_LOT_IMAGES . ' photos. JPG, PNG or WebP, up to 5 MB each.', 'attrs' => 'multiple accept=".jpg,.jpeg,.png,.webp"']) ?>
       </fieldset>

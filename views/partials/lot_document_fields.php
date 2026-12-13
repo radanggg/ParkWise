@@ -6,7 +6,6 @@
       <div class="grow form">
         <div><b><?= e($type) ?></b><small><?= e($help) ?></small></div>
         <?= field($field, 'File', '', ['type' => 'file', 'required' => true, 'attrs' => 'accept=".jpg,.jpeg,.png,.pdf"']) ?>
-        <?= field($field . '_name', $type === 'Land Title' ? 'Name on the Title' : 'Name on the Permit', $type === 'Land Title' ? current_user()['full_name'] : '', ['optional' => true, 'attrs' => 'maxlength="120"', 'hint' => $type === 'Land Title' ? 'Must match your name.' : 'The business or owner named on the permit.']) ?>
       </div>
     </div>
   <?php endforeach; ?>

@@ -140,16 +140,25 @@ set_assignment_status($la, $north, 'Active', $owner);
 check('an empty name never matches', find_gate_guard($north, ' ') === null);
 
 echo "-- Business documents\n";
-check('a new business starts without documents: 2 to upload', lot_documents_to_fix(create_lot((int)$owner['id'], ['name' => 'Doc Test Lot', 'area_id' => (int)db_value('SELECT id FROM areas LIMIT 1'),
+check('a new business starts without documents: all ' . count(LOT_DOCUMENTS) . ' to upload', lot_documents_to_fix(create_lot((int)$owner['id'], ['name' => 'Doc Test Lot', 'area_id' => (int)db_value('SELECT id FROM areas LIMIT 1'),
     'lot_type' => 'Parking Lot', 'address' => 'Test Street', 'latitude' => null, 'longitude' => null, 'description' => null, 'contact_phone' => null, 'grace_minutes' => 0,
     'reservation_grace' => 10, 'reserve_cap_pct' => 0, 'is_24h' => 1, 'opens_at' => null, 'closes_at' => null, 'open_days' => implode(',', WEEK_DAYS), 'is_closed' => 0,
-    'rates' => ['Car' => ['capacity' => 5, 'initial_fee' => 20, 'initial_hours' => 1, 'hourly_rate' => 20, 'daily_max' => null]], 'amenities' => []])) === 2);
-check('documents waiting for review: not ready to approve', !lot_documents_ready($harbor) && lot_document_state($harbor) === ['fix' => 0, 'pending' => 2, 'verified' => 0]);
-db_run("UPDATE lot_documents SET status = 'rejected', reject_reason = 'Blurred' WHERE lot_id = ? AND doc_type = 'Land Title'", [$harbor]);
+    'rates' => ['Car' => ['capacity' => 5, 'initial_fee' => 20, 'initial_hours' => 1, 'hourly_rate' => 20, 'daily_max' => null]], 'amenities' => []])) === count(LOT_DOCUMENTS));
+check('documents waiting for review: not ready to approve', !lot_documents_ready($harbor) && lot_document_state($harbor) === ['fix' => 0, 'pending' => count(LOT_DOCUMENTS), 'verified' => 0]);
+db_run("UPDATE lot_documents SET status = 'rejected', reject_reason = 'Blurred' WHERE lot_id = ? AND doc_type = 'Tax Declaration'", [$harbor]);
 check('a rejected document must be uploaded again', lot_documents_to_fix($harbor) === 1 && !lot_documents_ready($harbor));
 db_run("UPDATE lot_documents SET status = 'verified' WHERE lot_id = ?", [$harbor]);
-check('both documents verified: ready to approve', lot_documents_ready($harbor) && lot_documents_to_fix($harbor) === 0);
+check('every document verified: ready to approve', lot_documents_ready($harbor) && lot_documents_to_fix($harbor) === 0);
 db_run("UPDATE lot_documents SET status = 'pending' WHERE lot_id = ?", [$harbor]);
+check('the five business documents, each with its own upload field', count(LOT_DOCUMENTS) === 5 && count(array_unique(array_map('lot_document_field', array_keys(LOT_DOCUMENTS)))) === 5
+    && lot_document_field("Barangay Clearance or Mayor's Permit") === 'lotdoc_barangay_clearance_or_mayor_s_permit');
+db_run("DELETE FROM lot_documents WHERE lot_id = ? AND doc_type = 'Fire Safety Inspection Certificate'", [$harbor]);
+check('a business missing its FSIC cannot be approved', !lot_documents_ready($harbor) && lot_documents_to_fix($harbor) === 1);
+echo "-- Owner applications (no new ID: the sign-up ID is checked)\n";
+$applicant = static fn(string $status) => ['id_status' => $status];
+check('only a verified sign-up ID allows owner approval', owner_identity_problem($applicant('verified')) === null
+    && owner_identity_problem($applicant('pending')) !== null && owner_identity_problem($applicant('rejected')) !== null && owner_identity_problem($applicant('none')) !== null);
+check('an application needs only a valid contact number', application_errors('0917 123 4567') === [] && isset(application_errors('call me')['phone']));
 refuses('owner cannot open another owner\'s business', fn() => owned_lot($river, (int)$owner['id']));
 
 echo "-- Email codes (sign-up confirmation, password reset)\n";

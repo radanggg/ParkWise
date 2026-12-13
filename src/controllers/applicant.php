@@ -2,8 +2,9 @@
 declare(strict_types=1);
 
 /**
- * Owner applications: a customer chooses Become an Owner and proves their identity with a valid ID. After the
- * Super Admin approves, they add parking businesses, each with its own ownership documents, and keep customer access.
+ * Owner applications: a customer chooses Become an Owner. No new ID is asked: the valid ID and driver's license from
+ * sign-up identify them. After the Super Admin approves, they add parking businesses, each with its own documents,
+ * and keep customer access.
  * Applicants (accounts from the retired Register Your Business page) can still follow their application here.
  */
 
@@ -32,8 +33,7 @@ function page_apply(): void {
     $user = require_can_apply();
     $app = latest_application();
     render('account/application', ['title' => in_array('customer', $user['roles'], true) ? 'Become an Owner' : 'My Application',
-        'user' => $user, 'app' => $app, 'isCustomer' => in_array('customer', $user['roles'], true),
-        'docs' => $app ? db_all('SELECT * FROM application_documents WHERE application_id = ? ORDER BY id', [$app['id']]) : []]);
+        'user' => $user, 'app' => $app, 'isCustomer' => in_array('customer', $user['roles'], true)]);
 }
 
 /** Sends a first application (customers) or a corrected one after a rejection. */
@@ -44,24 +44,20 @@ function do_apply_submit(): void {
     }
     $phone = input('phone');
     $errors = application_errors($phone);
+    // The sign-up ID is the owner's ID, so it must at least be on file.
+    if (in_array($user['id_status'], ['none', 'rejected'], true)) {
+        $errors['identity'] = $user['id_status'] === 'rejected' ? 'Your valid ID was rejected. Upload it again under Settings first.' : 'Add your valid ID and driver\'s license under Settings first.';
+    }
     if (!password_verify((string)($_POST['password'] ?? ''), $user['password_hash'])) {
         $errors['password'] = 'The password is incorrect.';
     }
     if ($errors) {
         back_with_errors($errors, 'apply');
     }
-    [$stored, $fileErrors] = store_application_documents();
-    if ($fileErrors) {
-        back_with_errors($fileErrors, 'apply');
-    }
     try {
-        db_transaction(fn() => save_owner_application($user, $phone, $stored));
-    } catch (Throwable $ex) {
-        discard_documents($stored);
-        if ($ex instanceof UserError) {
-            back_with_errors(['phone' => $ex->getMessage()], 'apply');
-        }
-        throw $ex;
+        db_transaction(fn() => save_owner_application($user, $phone));
+    } catch (UserError $ex) {
+        back_with_errors(['phone' => $ex->getMessage()], 'apply');
     }
     flash('Application submitted for review.');
     redirect('apply');

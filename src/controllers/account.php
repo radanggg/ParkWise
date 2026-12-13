@@ -413,7 +413,7 @@ function download_document(): void {
             $v = db_one("SELECT user_id, $col AS file_path FROM vehicles WHERE id = ?", [query_int('id')]);
             return $v ? $v + ['file_name' => basename((string)$v['file_path'])] : null;
         })(),
-        default => db_one('SELECT d.*, a.user_id FROM application_documents d JOIN owner_applications a ON a.id = d.application_id WHERE d.id = ?', [query_int('id')]),
+        default => null,
     };
     if (!$d || !$d['file_path'] || ((int)$d['user_id'] !== uid() && !in_array('superadmin', current_user()['roles'], true))) {
         throw new HttpError(404, 'Document not found.');

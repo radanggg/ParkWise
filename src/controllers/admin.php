@@ -116,52 +116,20 @@ function admin_account_password(): void {
 function admin_applications(): void {
     $status = in_array(query('status'), ['Pending', 'Approved', 'Rejected'], true) ? query('status') : '';
     render('admin/applications', ['title' => 'Owner Applications', 'list' => paginate(
-        "SELECT a.*, (SELECT COUNT(*) FROM application_documents d WHERE d.application_id = a.id AND d.status = 'verified') AS verified",
-        'FROM owner_applications a' . ($status ? ' WHERE a.status = ?' : ''), $status ? [$status] : [], "FIELD(a.status, 'Pending') DESC, a.id DESC")]);
+        'SELECT a.*, u.id_status',
+        'FROM owner_applications a LEFT JOIN users u ON u.id = a.user_id' . ($status ? ' WHERE a.status = ?' : ''), $status ? [$status] : [], "FIELD(a.status, 'Pending') DESC, a.id DESC")]);
 }
 
 function admin_find_application(int $id): array {
     return db_one('SELECT * FROM owner_applications WHERE id = ?', [$id]) ?? throw new HttpError(404, 'Application not found.');
 }
 
-function application_documents(int $appId): array {
-    return db_all('SELECT * FROM application_documents WHERE application_id = ? ORDER BY id', [$appId]);
-}
-
 function admin_application(): void {
     $app = admin_find_application(query_int('id'));
-    render('admin/application', ['title' => 'Application · ' . $app['applicant_name'], 'app' => $app, 'docs' => application_documents((int)$app['id']),
+    // The applicant's ID and driver's license from sign-up are checked here instead of a separate owner ID.
+    render('admin/application', ['title' => 'Application · ' . $app['applicant_name'], 'app' => $app,
+        'applicant' => $app['user_id'] ? db_one('SELECT * FROM users WHERE id = ?', [$app['user_id']]) : null,
         'history' => db_all("SELECT r.*, u.full_name AS admin_name FROM approval_records r LEFT JOIN users u ON u.id = r.admin_id WHERE subject_type = 'owner_application' AND subject_id = ? ORDER BY r.id DESC", [$app['id']])]);
-}
-
-function admin_document_decide(): void {
-    $doc = db_one('SELECT * FROM application_documents WHERE id = ?', [(int)input('id')]) ?? throw new HttpError(404, 'Document not found.');
-    $app = admin_find_application((int)$doc['application_id']);
-    $back = ['id' => $app['id']];
-    $verify = input('decision') === 'verify';
-    $reason = input('reason');
-    $isId = $doc['doc_type'] === 'Valid ID';
-    $problem = match (true) {
-        $app['status'] !== 'Pending' => 'This application was already decided.',
-        $verify && !$doc['file_path'] => 'There is no file to verify.',
-        $verify && $isId && input('name_match') !== '1' => 'Confirm that the name on the ID matches the applicant.',
-        !$verify && mb_strlen($reason) < 5 => 'Give a reason of at least 5 characters to reject a document.',
-        default => null,
-    };
-    if ($problem) {
-        flash($problem, 'error');
-        redirect('admin/application', $back);
-    }
-    db_transaction(function () use ($doc, $app, $verify, $reason, $isId): void {
-        db_run('UPDATE application_documents SET status = ?, reject_reason = ? WHERE id = ?',
-            [$verify ? 'verified' : 'rejected', $verify ? null : $reason, $doc['id']]);
-        if ($isId) {
-            db_run('UPDATE owner_applications SET name_matches = ? WHERE id = ?', [(int)$verify, $app['id']]);
-        }
-        log_activity('approval', ($verify ? 'Verified' : 'Rejected') . ' document', "{$app['applicant_name']} · {$doc['doc_type']}", $verify ? '' : $reason, ['user_id' => $app['user_id']]);
-    });
-    flash($doc['doc_type'] . ($verify ? ' verified.' : ' rejected.'));
-    redirect('admin/application', $back);
 }
 
 function admin_application_decide(): void {
@@ -178,13 +146,12 @@ function admin_application_decide(): void {
                 throw new UserError('This application was already decided.');
             }
             if ($approve) {
-                $docs = application_documents($id);
-                $verified = count(array_filter($docs, static fn($d) => $d['status'] === 'verified'));
-                if (!$docs || $verified < count($docs) || !$app['name_matches']) {
-                    throw new UserError('The valid ID must be verified, with a name matching the applicant, before approval.');
-                }
-                if (!$app['user_id']) {
+                $applicant = $app['user_id'] ? db_one('SELECT * FROM users WHERE id = ?', [$app['user_id']]) : null;
+                if (!$applicant) {
                     throw new UserError('The applicant no longer has an account.');
+                }
+                if ($problem = owner_identity_problem($applicant)) {
+                    throw new UserError($problem);
                 }
                 db_run("INSERT IGNORE INTO user_roles (user_id, role) VALUES (?, 'owner')", [$app['user_id']]);
                 db_run("DELETE FROM user_roles WHERE user_id = ? AND role = 'applicant'", [$app['user_id']]);
@@ -253,7 +220,7 @@ function admin_business_decide(): void {
                 throw new UserError('Give a reason of at least 5 characters.');
             }
             if ($action === 'approve' && !lot_documents_ready($id)) {
-                throw new UserError('Verify the land title and business permit of this business before approving it.');
+                throw new UserError('Verify all documents of this business before approving it.');
             }
             db_run('UPDATE parking_lots SET approval_status = ?, approval_note = ? WHERE id = ?', [$new, $reason ?: null, $id]);
             $label = $action === 'reinstate' ? 'Reinstated' : $new;
@@ -273,8 +240,7 @@ function admin_business_decide(): void {
 }
 
 /**
- * Verifies or rejects one document of a business. Verifying the land title also confirms that the name on it
- * matches the owner. A rejection tells the owner what to upload again.
+ * Verifies or rejects one document of a business. A rejection tells the owner what to upload again.
  */
 function admin_lot_document_decide(): void {
     $doc = db_one('SELECT d.*, l.name AS lot_name, l.owner_id, u.full_name AS owner_name FROM lot_documents d
@@ -282,7 +248,6 @@ function admin_lot_document_decide(): void {
     $verify = input('decision') === 'verify';
     $reason = input('reason');
     $problem = match (true) {
-        $verify && $doc['doc_type'] === 'Land Title' && input('name_match') !== '1' => "Confirm that the name on the land title matches the owner, {$doc['owner_name']}.",
         !$verify && mb_strlen($reason) < 5 => 'Give a reason of at least 5 characters to reject a document.',
         default => null,
     };
@@ -314,14 +279,16 @@ function admin_identity_decide(): void {
         redirect('admin/account', ['id' => $u['id']]);
     }
     if (!$verify && mb_strlen($reason) < 5) {
-        back_with_errors(['reason' => 'Give a reason of at least 5 characters, so the customer knows what to fix.'], 'admin/account', ['id' => $u['id']]);
+        back_with_errors(['reason' => 'Give a reason of at least 5 characters, so the customer knows what to fix.'], ...(input('application_id') ? ['admin/application', ['id' => (int)input('application_id')]] : ['admin/account', ['id' => $u['id']]]));
     }
     db_run('UPDATE users SET id_status = ?, id_note = ? WHERE id = ?', [$verify ? 'verified' : 'rejected', $verify ? null : $reason, $u['id']]);
     log_activity('account', $verify ? 'Identity verified' : 'Identity rejected', $u['full_name'], $verify ? '' : $reason, ['user_id' => $u['id']]);
     notify((int)$u['id'], 'account', $verify ? 'Your ID is verified' : 'Please upload your ID again',
         $verify ? 'Your valid ID and driver\'s license were checked.' : "$reason Upload a new photo under Settings.", url('profile'));
     flash($verify ? 'Identity verified.' : 'Identity rejected. The customer was notified.');
-    redirect('admin/account', ['id' => $u['id']]);
+    // Checked from an owner application: go back to it.
+    $appId = (int)input('application_id');
+    $appId ? redirect('admin/application', ['id' => $appId]) : redirect('admin/account', ['id' => $u['id']]);
 }
 
 function admin_monitoring(): void {

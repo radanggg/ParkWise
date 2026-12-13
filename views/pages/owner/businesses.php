@@ -30,7 +30,7 @@ $filtered = query('q') !== '' || query('status') !== '';
     </form><?php endif; ?>
   </div>
   <?php if (!$allCount): ?>
-    <div class="dash-empty"><span><?= icon('building', 26) ?></span><div><h3>Add your first parking business</h3><p>Enter its details, slots and rates, and attach the land title and business permit that prove the lot is yours and the business may operate.</p></div><button type="button" class="btn btn-primary" data-open="addBusiness"><?= icon('plus') ?>Add Parking Business</button></div>
+    <div class="dash-empty"><span><?= icon('building', 26) ?></span><div><h3>Add your first parking business</h3><p>Enter its details, slots and rates, and attach its business documents: name registration, tax declaration, zoning clearance, barangay clearance or Mayor's permit, and FSIC.</p></div><button type="button" class="btn btn-primary" data-open="addBusiness"><?= icon('plus') ?>Add Parking Business</button></div>
   <?php elseif (!$lots): ?>
     <section class="panel"><?= empty_state('No businesses match', '', '<a class="btn btn-sm" href="' . e(url('owner/businesses')) . '">Clear Filters</a>') ?></section>
   <?php else: ?>

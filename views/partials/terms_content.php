@@ -32,7 +32,7 @@
 
   <h3 id="terms-owners">6. Parking business owners</h3>
   <ul>
-    <li>An owner first confirms their identity with a valid government ID (Become an Owner). Each parking business then needs its own documents: proof that the lot belongs to the owner (a land title or deed of sale in the owner's name) and the permit to operate the business. Submitting false documents ends the application, the business and the account.</li>
+    <li>An owner is a customer whose valid ID and driver's license from sign-up have been verified (Become an Owner). Each parking business then needs its own documents: business name registration (DTI or SEC), the lot's tax declaration, a locational or zoning clearance, a barangay clearance or Mayor's permit, and a Fire Safety Inspection Certificate. Submitting false documents ends the application, the business and the account.</li>
     <li>Owners keep their business details, rates, hours and reservation settings accurate, honour confirmed reservations, and make sure their guards record every entry and exit.</li>
     <li>Owners add their guards by name and contact number, and are responsible for them, for complying with city ordinances and permits, and for the safety of the vehicles they accept. A guard signs in at the gate by choosing the business and typing their name; owners suspend or remove guards who no longer work there.</li>
     <li>A business appears to drivers only after the administrator approves it, and may be suspended if its information or operation puts drivers at risk.</li>

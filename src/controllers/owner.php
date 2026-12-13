@@ -124,7 +124,7 @@ function owner_business_new(): void {
     redirect('owner/businesses', ['add' => 1]);
 }
 
-/** A new business with its ownership documents, sent for Super Admin approval. */
+/** A new business with its business documents, sent for Super Admin approval. */
 function owner_business_create(): void {
     [$d, $errors] = validate_lot_input();
     $errors += lot_document_errors();
@@ -143,7 +143,7 @@ function owner_business_create(): void {
     try {
         $id = db_transaction(function () use ($d, $stored): int {
             $id = create_lot(uid(), $d);
-            save_lot_documents($id, $stored, current_user()['full_name']);
+            save_lot_documents($id, $stored);
             log_activity('business', 'Business registered', $d['name'], 'Documents: ' . implode(', ', array_keys($stored)), ['lot_id' => $id]);
             notify_admins('New business registration', "{$d['name']} and its documents are waiting for approval.", url('admin/business', ['id' => $id]));
             return $id;
@@ -285,7 +285,7 @@ function owner_document_upload(): void {
         back_with_errors($errors, 'owner/business', $back);
     }
     db_transaction(function () use ($lot, $stored, $type): void {
-        save_lot_documents($lot['id'], $stored, current_user()['full_name']);
+        save_lot_documents($lot['id'], $stored);
         log_activity('business', 'Document uploaded', "{$lot['name']} · $type", '', ['lot_id' => $lot['id']]);
         notify_admins('Business document uploaded', "{$lot['name']}: a new $type is waiting for verification.", url('admin/business', ['id' => $lot['id']]));
     });

@@ -102,7 +102,6 @@ return [
     'admin/vehicle/decide' => ['POST', 'superadmin', 'admin_vehicle_decide'],
     'admin/applications' => ['GET', 'superadmin', 'admin_applications'],
     'admin/application' => ['GET', 'superadmin', 'admin_application'],
-    'admin/document' => ['POST', 'superadmin', 'admin_document_decide'],
     'admin/application/decide' => ['POST', 'superadmin', 'admin_application_decide'],
     'admin/businesses' => ['GET', 'superadmin', 'admin_businesses'],
     'admin/business' => ['GET', 'superadmin', 'admin_business'],

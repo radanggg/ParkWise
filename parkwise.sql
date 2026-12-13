@@ -190,7 +190,6 @@ CREATE TABLE lot_documents (
   id INT AUTO_INCREMENT PRIMARY KEY,
   lot_id INT NOT NULL,
   doc_type VARCHAR(60) NOT NULL,
-  name_on_doc VARCHAR(120) DEFAULT NULL,
   file_path VARCHAR(255) NOT NULL,
   file_name VARCHAR(255) DEFAULT NULL,
   file_size INT DEFAULT NULL,
@@ -385,26 +384,11 @@ CREATE TABLE owner_applications (
   business_name VARCHAR(150) DEFAULT NULL,
   status ENUM('Pending','Approved','Rejected') NOT NULL DEFAULT 'Pending',
   rejection_reason TEXT DEFAULT NULL,
-  -- The Super Admin confirmed that the name on the valid ID matches the applicant.
-  name_matches TINYINT(1) NOT NULL DEFAULT 0,
   created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
   KEY idx_app_status (status),
   CONSTRAINT fk_app_user FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE SET NULL
 ) ENGINE=InnoDB;
 
-CREATE TABLE application_documents (
-  id INT AUTO_INCREMENT PRIMARY KEY,
-  application_id INT NOT NULL,
-  doc_type VARCHAR(60) NOT NULL,
-  name_on_doc VARCHAR(120) DEFAULT NULL,
-  file_path VARCHAR(255) DEFAULT NULL,
-  file_name VARCHAR(255) DEFAULT NULL,
-  file_size INT DEFAULT NULL,
-  status ENUM('pending','verified','rejected') NOT NULL DEFAULT 'pending',
-  reject_reason TEXT DEFAULT NULL,
-  KEY application_id (application_id),
-  FOREIGN KEY (application_id) REFERENCES owner_applications(id) ON DELETE CASCADE
-) ENGINE=InnoDB;
 
 CREATE TABLE approval_records (
   id INT AUTO_INCREMENT PRIMARY KEY,
