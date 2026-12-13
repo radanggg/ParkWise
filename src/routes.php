@@ -34,7 +34,9 @@ return [
 
     'logout' => ['POST', 'auth', 'do_logout'],
     'role/switch' => ['POST', 'auth', 'do_switch_role'],
+    // View Profile (account menu) shows the account; Settings (sidebar) changes it.
     'profile' => ['GET', 'auth', 'page_profile'],
+    'settings' => ['GET', 'auth', 'page_settings'],
     'profile/save' => ['POST', 'auth', 'do_profile_save'],
     'profile/password' => ['POST', 'auth', 'do_password'],
     'profile/notifications' => ['POST', 'auth', 'do_notification_prefs'],
@@ -56,6 +58,7 @@ return [
     'customer/vehicle/register' => ['POST', 'customer', 'customer_vehicle_register'],
     'customer/vehicle/default' => ['POST', 'customer', 'customer_vehicle_default'],
     'customer/vehicle/delete' => ['POST', 'customer', 'customer_vehicle_delete'],
+    // Parking History is part of My Vehicles; old links lead there.
     'customer/history' => ['GET', 'customer', 'customer_history'],
     'customer/reviews' => ['GET', 'customer', 'customer_reviews'],
     'customer/review' => ['POST', 'customer', 'customer_review_save'],

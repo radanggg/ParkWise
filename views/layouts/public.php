@@ -1,8 +1,9 @@
-<?php require __DIR__ . '/head.php'; $me = current_user(); $isLanding = !empty($landing); ?>
-<body class="public<?= $isLanding ? ' landing' : '' ?>"<?= is_customer() ? ' data-saved-account="' . e(json_encode(favorite_ids(uid()))) . '"' : '' ?>>
+<?php require __DIR__ . '/head.php'; $me = current_user(); $isLanding = !empty($landing); $isMap = !empty($mapPage); // the guest Find Parking map fills the width ?>
+<body class="public<?= $isLanding ? ' landing' : '' ?><?= $isMap ? ' map-page' : '' ?>"<?= is_customer() ? ' data-saved-account="' . e(json_encode(favorite_ids(uid()))) . '"' : '' ?>>
 <a class="skip" href="#main">Skip to content</a>
 <header class="public-header"<?= $isLanding ? ' data-landing-header' : '' ?>><div class="wrap">
   <a class="brand" href="<?= e(url()) ?>"><span class="brand-mark">P</span><span class="brand-text">park<b>wise</b></span></a>
+  <?php if ($isMap): ?><nav class="public-links" aria-label="Guest"><a class="is-on" href="<?= e(url('find')) ?>" aria-current="page">Find Parking</a><a href="<?= e(url('receipt/find')) ?>">Find My Receipt</a></nav><?php endif; ?>
   <nav aria-label="Account">
     <?php if ($me): ?>
       <a class="btn btn-primary btn-sm" href="<?= e(url(ROLE_HOME[current_role()])) ?>">Open Dashboard</a>
@@ -12,7 +13,7 @@
     <?php endif; ?>
   </nav>
 </div></header>
-<main id="main" class="<?= $isLanding ? 'landing-main' : 'wrap' ?>">
+<main id="main" class="<?= $isLanding ? 'landing-main' : ($isMap ? 'map-main' : 'wrap') ?>">
   <?= $content ?>
 </main>
 <footer class="site-footer"><div class="wrap">
@@ -26,11 +27,6 @@
       <a href="<?= e(url('find')) ?>">Find Parking</a>
       <a href="<?= e(url('receipt/find')) ?>">Find My Receipt</a>
       <?php if (!$me): ?><a href="<?= e(url('signup')) ?>">Create an Account</a><a href="<?= e(url('login')) ?>">Sign In</a><?php endif; ?>
-    </nav>
-    <nav aria-label="Business owners"><h2>Business Owners</h2>
-      <a href="<?= e(url($me ? 'apply' : 'signup')) ?>">Become an Owner</a>
-      <a href="<?= e(url()) ?>#owners">How It Works</a>
-      <?php if (!$me): ?><a href="<?= e(url('login')) ?>">Owner Sign In</a><?php endif; ?>
     </nav>
     <nav aria-label="Legal"><h2>Legal</h2>
       <a href="<?= e(url('terms')) ?>">Terms and Conditions</a>

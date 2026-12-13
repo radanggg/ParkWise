@@ -41,7 +41,7 @@ function customer_paid_visits(int $userId, int $lotId): array {
 
 /** Paid visits at public businesses (not the customer's own) that have no review yet. */
 function customer_unreviewed_visits(int $userId, int $limit = 20): array {
-    return db_all('SELECT s.*, l.name AS lot_name ' . customer_sessions_sql() . " AND s.status = 'Completed' AND s.is_paid = 1
+    return db_all('SELECT s.*, l.name AS lot_name, (SELECT a.name FROM areas a WHERE a.id = l.area_id) AS area ' . customer_sessions_sql() . " AND s.status = 'Completed' AND s.is_paid = 1
             AND NOT EXISTS (SELECT 1 FROM reviews r WHERE r.session_id = s.id) AND l.owner_id <> ?
             AND l.approval_status = 'Approved' AND l.owner_id IN (SELECT id FROM users WHERE status IN ('Active','Warned'))
         ORDER BY s.time_out DESC LIMIT $limit", [$userId, $userId]);
@@ -118,7 +118,7 @@ function own_vehicle(int $userId, int $vehicleId): array {
 function notify_vehicle_owner(string $plateKey, string $timeIn, string $title, string $body): void {
     $userId = db_value("SELECT user_id FROM vehicles WHERE plate_key = ? AND verified_from <= ? AND status = 'verified'", [$plateKey, $timeIn]);
     if ($userId) {
-        notify((int)$userId, 'parking', $title, $body, url('customer/history'));
+        notify((int)$userId, 'parking', $title, $body, url('customer/vehicles'));
     }
 }
 

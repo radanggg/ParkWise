@@ -46,6 +46,8 @@ function icon(string $name, int $size = 18): string {
         'calendar' => '<rect x="3" y="5" width="18" height="16" rx="2"/><path d="M16 3v4M8 3v4M3 10h18"/>',
         'info' => '<circle cx="12" cy="12" r="9"/><path d="M12 11v5M12 8h.01"/>',
         'sliders' => '<path d="M4 6h10M18 6h2M4 12h4M12 12h8M4 18h12M20 18h0"/><circle cx="16" cy="6" r="2"/><circle cx="10" cy="12" r="2"/><circle cx="18" cy="18" r="2"/>',
+        'lock' => '<rect x="4" y="11" width="16" height="10" rx="2"/><path d="M8 11V7a4 4 0 0 1 8 0v4"/>',
+        'mail' => '<rect x="3" y="5" width="18" height="14" rx="2"/><path d="m3 7 9 6 9-6"/>',
         'phone' => '<path d="M22 16.9v3a2 2 0 0 1-2.2 2A19.8 19.8 0 0 1 2.1 4.2 2 2 0 0 1 4.1 2h3a2 2 0 0 1 2 1.7c.1 1 .4 1.9.7 2.8a2 2 0 0 1-.5 2.1L8.1 9.9a16 16 0 0 0 6 6l1.3-1.3a2 2 0 0 1 2.1-.4c.9.3 1.8.6 2.8.7a2 2 0 0 1 1.7 2Z"/>',
         'alert' => '<path d="M10.3 3.9 1.8 18a2 2 0 0 0 1.7 3h17a2 2 0 0 0 1.7-3L13.7 3.9a2 2 0 0 0-3.4 0Z"/><path d="M12 9v4M12 17h.01"/>',
         'sidebar' => '<rect x="3" y="3" width="18" height="18" rx="2"/><path d="M9 3v18"/>',
@@ -324,20 +326,22 @@ function navigation(string $role): array {
             ['Overview', [$item('customer/dashboard', 'Dashboard', 'grid')]],
             ['Discover', [$item('find', 'Find Parking', 'search'), $item('customer/reservations', 'My Reservations', 'calendar', [],
                 (int)db_value("SELECT COUNT(*) FROM reservations WHERE user_id = ? AND status = 'Pending'", [$uid]))]],
-            ['My activity', [$item('customer/vehicles', 'My Vehicles', 'car'), $item('customer/history', 'Parking History', 'clock'),
-                $item('customer/reviews', 'Reviews and Rates', 'star')]],
+            // Parking History is the right side of My Vehicles.
+            ['My activity', [$item('customer/vehicles', 'My Vehicles', 'car'), $item('customer/reviews', 'Reviews and Rates', 'star')]],
             // After approval the account switches to owner from the account menu.
             ['For owners', in_array('owner', current_user()['roles'], true) ? [] : [$item('apply', 'Become an Owner', 'building')]],
-            ['Account', [$item('profile', 'Settings', 'sliders')]],
+            ['Account', [$item('settings', 'Settings', 'sliders')]],
         ],
         'applicant' => [
             ['Owner application', [$item('apply', 'My Application', 'file')]],
+            ['Account', [$item('settings', 'Settings', 'sliders')]],
         ],
         'owner' => [
             ['Overview', [$item('owner/businesses', 'Dashboard', 'grid'), $item('owner/businesses', 'Add Parking Business', 'plus', ['add' => 1])]],
             // Quick links into each business details page; the overview stays the one main dashboard.
             ['My businesses', array_map(static fn(array $l) => $item('owner/business', $l['name'], 'building', ['id' => (int)$l['id']]),
                 db_all('SELECT id, name FROM parking_lots WHERE owner_id = ? ORDER BY name LIMIT 8', [$uid]))],
+            ['Account', [$item('settings', 'Settings', 'sliders')]],
         ],
         'guard' => [
             ['Parking terminal', [$item('guard/dashboard', 'Vehicle Entry', 'in'), $item('guard/dashboard', 'Vehicle Exit', 'out', ['mode' => 'exit']),
@@ -350,6 +354,7 @@ function navigation(string $role): array {
                 $item('admin/businesses', 'Businesses', 'building', [], (int)db_value("SELECT COUNT(*) FROM parking_lots WHERE approval_status = 'Pending'")),
                 $item('admin/reports', 'Information Reports', 'flag', [], (int)db_value("SELECT COUNT(*) FROM lot_reports WHERE status = 'Open'"))]],
             ['Platform', [$item('admin/accounts', 'Accounts', 'users', [], (int)db_value("SELECT COUNT(*) FROM users WHERE id_status = 'pending'")), $item('admin/vehicles', 'Vehicles', 'car', [], (int)db_value("SELECT COUNT(*) FROM vehicles WHERE status = 'pending'")), $item('admin/monitoring', 'Monitoring', 'chart')]],
+            ['Account', [$item('settings', 'Settings', 'sliders')]],
         ],
     };
     // The most specific matching entry is highlighted: route and all its parameters must match.
@@ -384,6 +389,7 @@ function navigation(string $role): array {
 function nav_parent(string $route): string {
     return ['owner/business' => 'owner/businesses', 'admin/business' => 'admin/businesses', 'admin/account' => 'admin/accounts',
         'admin/application' => 'admin/applications', 'customer/reservation' => 'customer/reservations', 'reserve' => 'customer/reservations',
+        'customer/history' => 'customer/vehicles',
         'lot' => 'find'][$route] ?? $route;
 }
 

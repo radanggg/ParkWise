@@ -1,30 +1,48 @@
+<?php
+/**
+ * View Profile, opened from the account menu: the account as others know it, read only. Changes are made in Settings.
+ * @var array $user, $figures [label, value, icon]
+ */
+$isCustomer = in_array('customer', $user['roles'], true);
+$idState = ['verified' => ['Verified', 'green'], 'pending' => ['Waiting for check', 'amber'], 'rejected' => ['Upload again', 'red'], 'none' => ['Not added', 'grey']][$user['id_status']] ?? ['Not added', 'grey'];
+?>
 <section class="profile-hero">
   <span class="avatar avatar-xl"><?= e(initials($user['full_name'])) ?></span>
   <div class="grow">
-    <h1><?= e($user['full_name']) ?></h1>
-    <p><?= e($user['email']) ?><?= $user['phone'] ? ' · ' . e($user['phone']) : '' ?></p>
+    <h1><?= e($user['full_name']) ?><?php if ($user['id_status'] === 'verified'): ?> <span class="profile-verified" title="Name checked against a valid ID"><?= icon('verified', 18) ?></span><?php endif; ?></h1>
+    <p><?= e((string)$user['email']) ?></p>
     <div class="chips-inline"><?php foreach ($user['roles'] as $r): ?><?= badge(ROLE_LABELS[$r], 'blue') ?><?php endforeach; ?><?= status_badge($user['status']) ?></div>
   </div>
   <dl class="profile-facts"><div><dt>Member Since</dt><dd><?= e(when($user['created_at'], 'M Y')) ?></dd></div><div><dt>Last Login</dt><dd><?= e(when($user['last_login_at'], 'M j, g:i A')) ?></dd></div></dl>
 </section>
-<div class="columns columns-even">
-  <section class="panel"><div class="panel-head"><h2>Personal Information</h2></div><div class="panel-body">
-    <form class="form" method="post" action="<?= e(url('profile/save')) ?>"><?= csrf_field() ?>
-      <?= partial('name_fields', ['values' => ['first' => $user['first_name'], 'middle' => $user['middle_name'], 'last' => $user['last_name']]]) ?>
-      <div class="form-grid">
-        <?= field('email', 'Email Address', $user['email'], ['type' => 'email', 'required' => true]) ?>
-        <?= field('phone', 'Contact Number', $user['phone'], in_array('customer', $user['roles'], true) ? ['type' => 'tel', 'required' => true] : ['type' => 'tel', 'optional' => true]) ?>
-      </div>
-      <?= field('email_password', 'Current Password', '', ['type' => 'password', 'hint' => 'Required to change your email address.', 'attrs' => 'autocomplete="current-password"']) ?>
-      <div class="form-actions"><button class="btn btn-primary">Save Changes</button></div>
-    </form></div></section>
-  <div>
-    <section class="panel"><div class="panel-head"><h2>Password</h2></div><div class="panel-body"><?= partial('password_form') ?></div></section>
-    <?php if ($categories): ?><section class="panel"><div class="panel-head"><h2>Notification Preferences</h2></div><div class="panel-body">
-      <form class="form" method="post" action="<?= e(url('profile/notifications')) ?>"><?= csrf_field() ?>
-        <div class="toggle-list"><?php foreach ($categories as $k => $l): ?><label class="switch"><input type="checkbox" name="enabled[]" value="<?= e($k) ?>" <?= in_array($k, $optOuts, true) ? '' : 'checked' ?>><span class="switch-track" aria-hidden="true"></span><span><?= e($l) ?></span></label><?php endforeach; ?></div>
-        <div class="form-actions"><button class="btn btn-primary">Save Preferences</button></div>
-      </form></div></section><?php endif; ?>
-  </div>
+
+<?php if ($figures): ?>
+<div class="profile-figures">
+  <?php foreach ($figures as [$label, $value, $ico]): ?>
+    <div class="profile-figure"><span class="tile-icon tile-icon-sm"><?= icon($ico, 17) ?></span><div><b><?= (int)$value ?></b><small><?= e($label) ?></small></div></div>
+  <?php endforeach; ?>
 </div>
-<?php if (in_array('customer', $user['roles'], true)): ?><?= partial('identity_panel', ['user' => $user]) ?><?php endif; ?>
+<?php endif; ?>
+
+<div class="columns columns-even">
+  <section class="panel">
+    <div class="panel-head"><h2>Personal Information</h2></div>
+    <dl class="detail-list">
+      <div><dt><?= icon('user', 16) ?>Full Name</dt><dd><?= e($user['full_name']) ?></dd></div>
+      <div><dt><?= icon('mail', 16) ?>Email Address</dt><dd><?= e((string)$user['email'] ?: '—') ?></dd></div>
+      <div><dt><?= icon('phone', 16) ?>Contact Number</dt><dd><?= e((string)$user['phone'] ?: '—') ?></dd></div>
+      <div><dt><?= icon('calendar', 16) ?>Member Since</dt><dd><?= e(when($user['created_at'], 'F j, Y')) ?></dd></div>
+    </dl>
+  </section>
+  <section class="panel">
+    <div class="panel-head"><h2>Account</h2></div>
+    <dl class="detail-list">
+      <div><dt><?= icon('users', 16) ?>Account Type</dt><dd><?= e(implode(', ', array_map(static fn($r) => ROLE_LABELS[$r], $user['roles']))) ?></dd></div>
+      <div><dt><?= icon('shield', 16) ?>Status</dt><dd><?= status_badge($user['status']) ?></dd></div>
+      <?php if ($isCustomer): ?>
+      <div><dt><?= icon('verified', 16) ?>Valid ID</dt><dd><?= badge($idState[0], $idState[1]) ?><?= $user['id_type'] ? ' <span class="muted small">' . e($user['id_type']) . '</span>' : '' ?></dd></div>
+      <?php endif; ?>
+      <div><dt><?= icon('clock', 16) ?>Last Login</dt><dd><?= e(when($user['last_login_at'], 'M j, Y g:i A')) ?></dd></div>
+    </dl>
+  </section>
+</div>

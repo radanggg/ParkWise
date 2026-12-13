@@ -42,7 +42,7 @@ $idLabel = ['verified' => ['Verified', 'green'], 'pending' => ['Waiting for chec
           <span class="doc-icon"><?= icon('user', 20) ?></span>
           <div class="grow"><b><?= e($user['id_type'] ?: 'Valid ID') ?></b><small><?= $user['license_no'] ? "Driver's license " . e($user['license_no']) : "No driver's license on file" ?></small>
             <?php if ($error = form_error('identity')): ?><small class="field-error"><?= e($error) ?></small><?php endif; ?></div>
-          <div class="doc-card-side"><?= badge($idLabel[0], $idLabel[1]) ?><?php if (!$idReady): ?><a href="<?= e(url('profile')) ?>#identity">Open Settings</a><?php endif; ?></div>
+          <div class="doc-card-side"><?= badge($idLabel[0], $idLabel[1]) ?><?php if (!$idReady): ?><a href="<?= e(url('settings', ['tab' => 'identity'])) ?>">Open Settings</a><?php endif; ?></div>
         </div>
       </fieldset>
       <fieldset class="form-section"><header><h3><span class="step-no">2</span>Contact</h3></header>

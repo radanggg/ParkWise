@@ -284,7 +284,7 @@ function admin_identity_decide(): void {
     db_run('UPDATE users SET id_status = ?, id_note = ? WHERE id = ?', [$verify ? 'verified' : 'rejected', $verify ? null : $reason, $u['id']]);
     log_activity('account', $verify ? 'Identity verified' : 'Identity rejected', $u['full_name'], $verify ? '' : $reason, ['user_id' => $u['id']]);
     notify((int)$u['id'], 'account', $verify ? 'Your ID is verified' : 'Please upload your ID again',
-        $verify ? 'Your valid ID and driver\'s license were checked.' : "$reason Upload a new photo under Settings.", url('profile'));
+        $verify ? 'Your valid ID and driver\'s license were checked.' : "$reason Upload a new photo under Settings.", url('settings', ['tab' => 'identity']));
     flash($verify ? 'Identity verified.' : 'Identity rejected. The customer was notified.');
     // Checked from an owner application: go back to it.
     $appId = (int)input('application_id');

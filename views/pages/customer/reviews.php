@@ -1,36 +1,70 @@
-<?php /** @var array $toReview, $reviews, $lots, $years; bool $filtered */ ?>
-<?= page_header('Reviews and Rates', 'Rate your paid visits and keep track of what you said about each business.') ?>
-<?php if ($toReview): ?><section class="panel"><div class="panel-head"><h2>Rate Your Visits</h2><span class="muted small"><?= count($toReview) ?> paid visit<?= count($toReview) === 1 ? '' : 's' ?> without a review</span></div>
-  <ul class="rows"><?php foreach ($toReview as $s): ?><li><span class="tile-icon tile-icon-sm"><?= icon('building', 17) ?></span><div class="grow"><b><?= e($s['lot_name']) ?></b><small><span class="plate"><?= e($s['plate_number']) ?></span> · <?= e(when($s['time_out'], 'M j, Y g:i A')) ?> · <?= e(money($s['total_amount'])) ?></small></div><a class="btn btn-primary btn-sm" href="<?= e(url('lot', ['id' => $s['lot_id'], 'visit' => $s['id']])) ?>#reviews"><?= icon('star', 15) ?>Write Review</a></li><?php endforeach; ?></ul></section><?php endif; ?>
+<?php
+/**
+ * Reviews and Rates, two cards one above the other: "Ready to Rate" (paid visits without a review) and "Your Reviews"
+ * (the history, with a day/month/year filter). Writing and editing happen in a pop-up on this page.
+ * @var array $pending, $reviews, $summary, $years; bool $filtered
+ */
+?>
+<?= page_header('Reviews and Rates', 'Rate your paid visits and keep track of feedback shared with Zamboanga City parking businesses.') ?>
 
-<section class="panel">
-  <div class="panel-head"><div><h2>Your Reviews</h2><p class="muted small"><?= count($reviews) ?> review<?= count($reviews) === 1 ? '' : 's' ?><?= $filtered ? ' in this period' : '' ?></p></div></div>
-  <form class="history-search history-search-inline" method="get" action="index.php"><input type="hidden" name="r" value="customer/reviews">
+<?php if ($pending): ?>
+<section class="rv-card" aria-labelledby="readyHeading">
+  <div class="rv-head">
+    <div class="rv-title"><h2 id="readyHeading">Ready to Rate</h2><span class="rv-pill"><i aria-hidden="true"></i><?= count($pending) ?> visit<?= count($pending) === 1 ? '' : 's' ?> awaiting feedback</span></div>
+    <span class="muted small">Verified paid visits</span>
+  </div>
+  <ul class="rv-rows">
+    <?php foreach ($pending as $v): ?>
+    <li class="rv-pending">
+      <span class="rv-icon"><?= icon('star', 18) ?></span>
+      <div class="grow"><b><?= e($v['lot_name']) ?></b>
+        <small><?= e(when($v['time_out'], 'M j, Y')) ?> <i>•</i> Plate <strong><?= e($v['plate_number']) ?></strong> <i>•</i> <span class="rv-amount"><?= e(money($v['total_amount'])) ?></span><?= $v['area'] ? ' <i>•</i> ' . e($v['area']) : '' ?></small></div>
+      <button type="button" class="btn btn-primary btn-sm" data-open="write-<?= (int)$v['id'] ?>"><?= icon('file', 14) ?>Write Review</button>
+    </li>
+    <?php endforeach; ?>
+  </ul>
+</section>
+<?php endif; ?>
+
+<section class="rv-card" aria-labelledby="yourHeading">
+  <div class="rv-head">
+    <div>
+      <div class="rv-title"><h2 id="yourHeading">Your Reviews</h2><?php if ((int)$summary['n']): ?><span class="rv-pill"><?= (int)$summary['n'] ?> review<?= (int)$summary['n'] === 1 ? '' : 's' ?> • <?= e(number_format((float)$summary['avg'], 1)) ?>★ avg given</span><?php endif; ?></div>
+      <p class="muted small"><?= $filtered ? count($reviews) . ' review' . (count($reviews) === 1 ? '' : 's') . ' in the selected period' : 'Showing all ' . count($reviews) . ' review' . (count($reviews) === 1 ? '' : 's') . ' across Zamboanga City' ?></p>
+    </div>
+  </div>
+  <form class="rv-filter" method="get" action="index.php"><input type="hidden" name="r" value="customer/reviews">
     <?= partial('period_filter', ['years' => $years, 'filtered' => $filtered, 'clear' => 'customer/reviews']) ?>
   </form>
-  <?php if (!$reviews): ?><?= empty_state($filtered ? 'No reviews in this period' : 'No reviews yet', $filtered ? 'Try another day, month or year.' : 'Reviews you write while signed in appear here.') ?>
+  <?php if (!$reviews): ?>
+    <div class="rv-empty">
+      <span class="rv-empty-icon"><?= icon('star', 22) ?></span>
+      <h3><?= $filtered ? 'No reviews in this period' : 'No reviews yet' ?></h3>
+      <p><?= $filtered ? 'Try another day, month or year, or switch back to see your full review history.' : 'After a paid parking visit in Zamboanga City, your ratings and comments appear here.' ?></p>
+      <?= $filtered ? '<a class="btn btn-primary btn-sm" href="' . e(url('customer/reviews')) . '">View All Time</a>' : '<a class="btn btn-outline btn-sm" href="' . e(url('find')) . '">Find Parking to Visit</a>' ?>
+    </div>
   <?php else: ?>
-  <div class="review-cards">
-    <?php foreach ($reviews as $r): $l = $lots[$r['lot_id']] ?? null; ?>
-    <article class="review-card">
-      <?php if ($l): ?>
-      <a class="review-card-biz" href="<?= e(url('lot', ['id' => $r['lot_id']])) ?>">
-        <img src="<?= e($l['image']) ?>" alt="" loading="lazy">
-        <div><b><?= e($l['name']) ?></b>
-          <small><?= icon('pin', 13) ?><?= e($l['address']) ?> · <?= e($l['area']) ?></small>
-          <small><?= $l['rating'] !== null ? '★ ' . e(number_format((float)$l['rating'], 1)) . ' from ' . (int)$l['review_count'] . ' review' . ((int)$l['review_count'] === 1 ? '' : 's') : 'No rating yet' ?> · <?= e(lot_rate_label($l)) ?></small>
+  <ul class="rv-rows">
+    <?php foreach ($reviews as $r): ?>
+    <li class="rv-review">
+      <div class="rv-review-top">
+        <div class="grow">
+          <div class="rv-meta"><span class="rv-stars" aria-label="<?= (int)$r['rating'] ?> out of 5"><?= stars((int)$r['rating']) ?></span><b><?= (int)$r['rating'] ?>.0</b><i>•</i><span><?= e(when($r['created_at'], 'M j, Y')) ?></span><?php if ($r['receipt_no']): ?><span class="rv-receipt">Receipt #<?= e($r['receipt_no']) ?></span><?php endif; ?></div>
+          <h3><a href="<?= e(url('lot', ['id' => $r['lot_id']])) ?>"><?= e($r['lot_name']) ?></a></h3>
+          <p class="muted small">Brgy. <?= e($r['area']) ?><?= $r['plate_number'] ? ' • Plate ' . e($r['plate_number']) : '' ?></p>
         </div>
-      </a>
-      <?php endif; ?>
-      <div class="review-card-body">
-        <div class="feed-rating"><?= stars((int)$r['rating']) ?><b><?= (int)$r['rating'] ?>.0</b><span class="muted small"><?= e(when($r['created_at'], 'M j, Y')) ?></span></div>
-        <?= review_scores($r) ?>
-        <p>“<?= nl2br(e($r['comment'])) ?>”</p>
-        <?php if ($r['plate_number']): ?><small class="muted">Visit: <span class="plate"><?= e($r['plate_number']) ?></span> · <?= e(when($r['time_in'], 'M j, Y')) ?><?= $r['total_amount'] !== null ? ' · ' . e(money($r['total_amount'])) : '' ?></small><?php endif; ?>
+        <?php if ($r['plate_number']): ?><button type="button" class="btn btn-sm btn-outline" data-open="edit-<?= (int)$r['id'] ?>"><?= icon('file', 14) ?>Edit</button><?php endif; ?>
       </div>
-      <div class="tile-foot"><?= badge('Published', 'green') ?><a class="btn btn-light btn-sm" href="<?= e(url('lot', ['id' => $r['lot_id'], 'visit' => $r['session_id']])) ?>#reviews">Edit Review</a></div>
-    </article>
+      <?= review_scores($r) ?>
+      <p class="rv-quote">“<?= nl2br(e($r['comment'])) ?>”</p>
+    </li>
     <?php endforeach; ?>
-  </div>
+  </ul>
   <?php endif; ?>
 </section>
+
+<?php foreach ($pending as $v): ?><?= partial('review_dialog', ['id' => 'write-' . (int)$v['id'], 'visit' => $v]) ?><?php endforeach; ?>
+<?php foreach ($reviews as $r): if (!$r['plate_number']) continue; ?>
+  <?= partial('review_dialog', ['id' => 'edit-' . (int)$r['id'], 'review' => $r, 'visit' => ['id' => $r['session_id'], 'lot_id' => $r['lot_id'], 'lot_name' => $r['lot_name'],
+    'time_out' => $r['time_out'], 'time_in' => $r['time_in'], 'plate_number' => $r['plate_number'], 'total_amount' => $r['total_amount'], 'receipt_no' => $r['receipt_no']]]) ?>
+<?php endforeach; ?>

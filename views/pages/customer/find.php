@@ -4,11 +4,11 @@
  * search and results. The heart button switches the card to the saved parking list (Saved Parking lives here).
  * @var array $lots, $areas, $amenityFilter, $mapData, $reservable, $upcoming, $myVehicles, $savedLots; ?string $vehicle; bool $showSaved
  */
-$toggleIcons = ['open' => 'clock', 'h24' => 'calendar', 'space' => 'car', 'rated' => 'star'];
 $filtered = query('q') !== '' || $vehicle || query('area') !== '' || query('max_rate') !== '' || $amenityFilter || query('sort') !== ''
     || array_filter(array_keys(FIND_TOGGLES), static fn($k) => query($k) === '1');
 $account = is_customer();
-$amenity = $amenityFilter[0] ?? '';
+// Barangay, rate, amenities, 24 hours and 4 stars live in the Filters pop-up; the button shows how many are on.
+$filterCount = (query('area') !== '' ? 1 : 0) + (query('max_rate') !== '' ? 1 : 0) + count($amenityFilter) + (query('h24') === '1' ? 1 : 0) + (query('rated') === '1' ? 1 : 0);
 ?>
 <div class="explorer">
   <section class="explorer-map" aria-label="Parking map">
@@ -36,16 +36,18 @@ $amenity = $amenityFilter[0] ?? '';
             <label><input type="radio" name="vehicle" value="<?= e($t) ?>" <?= $vehicle === $t ? 'checked' : '' ?>><span><?= icon(VEHICLE_ICONS[$t], 16) ?><?= e(VEHICLE_PLURALS[$t]) ?><?php if (isset($myVehicles[$t])): ?><small title="Your vehicle"><?= e($myVehicles[$t]) ?></small><?php endif; ?></span></label>
           <?php endforeach; ?>
         </div>
-        <div class="explorer-selects">
-          <label><span>Amenity</span><select name="amenity[]"><option value="">Any amenity</option><?php foreach (amenities() as $code => $name): ?><option value="<?= e($code) ?>" <?= $amenity === $code ? 'selected' : '' ?>><?= e($name) ?></option><?php endforeach; ?></select></label>
-          <label><span>Barangay</span><select name="area"><option value="">All barangays</option><?php foreach ($areas as $a): ?><option value="<?= (int)$a['id'] ?>" <?= query('area') === (string)$a['id'] ? 'selected' : '' ?>><?= e($a['name']) ?> (<?= (int)$a['lots'] ?>)</option><?php endforeach; ?></select></label>
-          <label><span>Hourly rate</span><select name="max_rate"><option value="">Any rate</option><?php foreach (RATE_LIMITS as $r): ?><option value="<?= $r ?>" <?= query('max_rate') === (string)$r ? 'selected' : '' ?>>Up to ₱<?= $r ?>/hr</option><?php endforeach; ?></select></label>
-          <label><span>Sort by</span><select name="sort"><?php foreach (['' => 'Nearest', 'available' => 'Most available', 'rate' => 'Lowest rate', 'rating' => 'Highest rated'] as $k => $l): ?><option value="<?= $k ?>" <?= query('sort') === $k ? 'selected' : '' ?>><?= $l ?></option><?php endforeach; ?></select></label>
+        <div class="pill-row">
+          <div class="pill-group">
+            <label class="pill"><input type="checkbox" name="space" value="1" <?= query('space') === '1' ? 'checked' : '' ?>><span><?= icon('check', 14) ?>Has Space</span></label>
+            <label class="pill"><input type="checkbox" name="open" value="1" <?= query('open') === '1' ? 'checked' : '' ?>><span><?= icon('clock', 14) ?>Open Now</span></label>
+          </div>
+          <button type="button" class="pill-btn<?= $filterCount ? ' is-on' : '' ?>" data-open="findFilters"><?= icon('sliders', 14) ?>Filters<?= $filterCount ? " ($filterCount)" : '' ?></button>
         </div>
-        <div class="explorer-chips" role="group" aria-label="Quick filters">
-          <?php if (!$account): ?><input type="hidden" name="ids" value="<?= e(query('ids')) ?>" data-saved-ids><?php endif; ?>
-          <?php foreach (FIND_TOGGLES as $k => $label): ?><label class="filter-chip"><input type="checkbox" name="<?= $k ?>" value="1" <?= query($k) === '1' ? 'checked' : '' ?>><span><?= icon($toggleIcons[$k], 14) ?><?= e($label) ?></span></label><?php endforeach; ?>
+        <div class="results-bar">
+          <span><b><?= count($lots) ?></b> <?= count($lots) === 1 ? 'parking business' : 'parking businesses' ?><?php if ($filtered): ?> · <a href="<?= e(url('find')) ?>">Clear</a><?php endif; ?></span>
+          <label class="results-sort">Sort: <select name="sort"><?php foreach (FIND_SORTS as $k => [$label]): ?><option value="<?= $k ?>" <?= query('sort') === $k ? 'selected' : '' ?>><?= e($label) ?></option><?php endforeach; ?></select></label>
         </div>
+        <?= partial('find_filters', ['areas' => $areas, 'amenityFilter' => $amenityFilter, 'vehicle' => $vehicle]) ?>
       </form>
 
       <div class="explorer-scroll">
@@ -57,15 +59,11 @@ $amenity = $amenityFilter[0] ?? '';
             <?= icon('arrow', 16) ?>
           </a>
         <?php endforeach; ?>
-        <div class="explorer-summary">
-          <p><b><?= count($lots) ?></b> <?= count($lots) === 1 ? 'parking business' : 'parking businesses' ?><?= $vehicle ? ' for ' . e(strtolower(VEHICLE_PLURALS[$vehicle])) : '' ?></p>
-          <?php if ($filtered): ?><a class="link-btn" href="<?= e(url('find')) ?>"><?= icon('x', 14) ?>Clear filters</a><?php endif; ?>
-        </div>
         <?php if (!$lots): ?>
           <?= empty_state('No parking found', 'Remove a filter or search another barangay.', $filtered ? '<a class="btn btn-sm" href="' . e(url('find')) . '">Clear Filters</a>' : '') ?>
         <?php else: ?>
           <div class="explorer-results" data-distance-list="<?= query('sort') === '' ? 'sort' : 'label' ?>">
-            <?php foreach ($lots as $lot): ?><?= partial('explorer_card', ['lot' => $lot, 'vehicle' => $vehicle, 'canReserve' => $reservable[$lot['id']] ?? false]) ?><?php endforeach; ?>
+            <?php foreach ($lots as $lot): ?><?= partial('find_card', ['lot' => $lot, 'vehicle' => $vehicle, 'canReserve' => $reservable[$lot['id']] ?? false]) ?><?php endforeach; ?>
           </div>
         <?php endif; ?>
       </div>
@@ -83,7 +81,7 @@ $amenity = $amenityFilter[0] ?? '';
           <?= empty_state('No saved parking yet', 'Tap the heart on a parking business to keep it here.', '<button type="button" class="btn btn-sm" data-explorer-show="search">Find Parking</button>') ?>
         <?php else: ?>
           <div class="explorer-results" data-saved-list>
-            <?php foreach ($savedLots as $lot): ?><?= partial('explorer_card', ['lot' => $lot, 'vehicle' => null, 'canReserve' => is_customer() && $lot['owner_id'] !== uid() && reservable_types($lot) !== []]) ?><?php endforeach; ?>
+            <?php foreach ($savedLots as $lot): ?><?= partial('find_card', ['lot' => $lot, 'vehicle' => null, 'canReserve' => is_customer() && $lot['owner_id'] !== uid() && reservable_types($lot) !== []]) ?><?php endforeach; ?>
           </div>
         <?php endif; ?>
       </div>

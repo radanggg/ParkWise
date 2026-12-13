@@ -426,5 +426,10 @@ try {
 check('deleting a customer removes their saved parking and keeps their reviews', (bool)$deleted);
 check('no parking_spaces table: reservations count spaces, they never assign one', !db_all("SHOW TABLES LIKE '%space%'"));
 check('no business holds more spaces than its capacity', !db_all("SELECT r.lot_id FROM lot_rates r WHERE (SELECT COUNT(*) FROM reservations v WHERE v.lot_id = r.lot_id AND v.vehicle_type = r.vehicle_type AND " . reservation_holds_sql() . ") > r.capacity"));
+echo "-- Feed times\n";
+check('ago: under a minute is just now', ago(date('Y-m-d H:i:s', time() - 20)) === 'just now');
+check('ago: minutes, hours and days', ago(date('Y-m-d H:i:s', time() - 300)) === '5 min ago' && ago(date('Y-m-d H:i:s', time() - 3 * 3600)) === '3 hr ago'
+    && ago(date('Y-m-d H:i:s', time() - 86400 - 60)) === '1 day ago' && ago(date('Y-m-d H:i:s', time() - 3 * 86400)) === '3 days ago');
+check('ago: a week or more shows the date', ago('2026-01-05 10:00:00') === 'Jan 5, 2026');
 echo "\n$pass passed, $fail failed\n";
 exit($fail ? 1 : 0);

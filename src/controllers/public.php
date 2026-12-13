@@ -59,6 +59,8 @@ function type_figures(array $lot, string $type): array {
 /** Quick filters on Find Parking: query key => label. */
 const FIND_TOGGLES = ['open' => 'Open Now', 'h24' => 'Open 24 Hours', 'space' => 'Has Space', 'rated' => '4★ and Up'];
 const RATE_LIMITS = [20, 30, 50];
+/** Sort choices of Find Parking: value => [label, icon]. Nearest sorts in the browser by distance. */
+const FIND_SORTS = ['' => ['Nearest', 'nav'], 'available' => ['Most Available', 'car'], 'rate' => ['Lowest Rate', 'money'], 'rating' => ['Highest Rated', 'star']];
 const REPORT_TOPICS = ['Rates', 'Hours', 'Location', 'Amenities', 'Contact', 'Closed', 'Other'];
 const REPORTS_PER_HOUR = 5;
 
@@ -119,7 +121,10 @@ function page_find(): void {
     send_security_headers('maptiler');
     $data = ['title' => 'Find Parking', 'lots' => $lots, 'areas' => public_areas(), 'amenityFilter' => selected_amenities(), 'vehicle' => $vehicle];
     if (!current_user()) {
-        render('public/find', maptiler_assets() + $data + [
+        // The details pop-up of each business quotes its latest review.
+        $ids = array_map('intval', array_column($lots, 'id'));
+        $latest = $ids ? db_all('SELECT r.* FROM reviews r WHERE r.id IN (SELECT MAX(id) FROM reviews WHERE lot_id IN (' . implode(',', $ids) . ') GROUP BY lot_id)') : [];
+        render('public/find', maptiler_assets() + $data + ['mapPage' => true, 'latestReviews' => array_column($latest, null, 'lot_id'),
             'mapData' => array_map(static fn($l) => lot_map_data($l, 'lot', $vehicle ? type_figures($l, $vehicle) : []), $lots)], 'public');
         return;
     }

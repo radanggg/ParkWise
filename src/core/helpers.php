@@ -144,6 +144,18 @@ function when(?string $dt, string $format = 'M j, Y g:i A'): string {
     return $dt ? date($format, strtotime($dt)) : '—';
 }
 
+/** "just now", "5 min ago", "3 hr ago", "2 days ago", then the date. */
+function ago(string $dt): string {
+    $secs = time() - strtotime($dt);
+    return match (true) {
+        $secs < 60 => 'just now',
+        $secs < 3600 => intdiv($secs, 60) . ' min ago',
+        $secs < 86400 => intdiv($secs, 3600) . ' hr ago',
+        $secs < 7 * 86400 => ($d = intdiv($secs, 86400)) . ($d === 1 ? ' day ago' : ' days ago'),
+        default => date('M j, Y', strtotime($dt)),
+    };
+}
+
 function duration_label(string $from, ?string $to = null): string {
     $secs = max(0, ($to ? strtotime($to) : time()) - strtotime($from));
     $days = intdiv($secs, 86400);

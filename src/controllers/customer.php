@@ -53,21 +53,23 @@ function do_signup(): void {
 }
 
 function customer_dashboard(): void {
-    // The businesses this customer parks at most, from their vehicles' visits.
-    $regulars = db_all('SELECT s.lot_id, l.name, COUNT(*) AS visits, MAX(s.time_in) AS last_visit ' . customer_sessions_sql()
-        . ' GROUP BY s.lot_id, l.name ORDER BY visits DESC, last_visit DESC LIMIT 3', [uid()]);
-    $regularIds = array_map('intval', array_column($regulars, 'lot_id'));
-    $reviewSql = 'SELECT r.*, l.name AS lot_name, l.address AS lot_address, a.name AS area,
+    // Businesses this customer engaged with lately: parked at with a verified vehicle, or reserved. Newest first.
+    $engaged = db_all('SELECT x.lot_id, MAX(x.at) AS last_at, SUM(x.visit) AS visits FROM (
+            SELECT s.lot_id, s.time_in AS at, 1 AS visit ' . customer_sessions_sql() . '
+            UNION ALL SELECT lot_id, arrival_at, 0 FROM reservations WHERE user_id = ? AND status <> \'Cancelled\'
+        ) x GROUP BY x.lot_id ORDER BY last_at DESC LIMIT 12', [uid(), uid()]);
+    $engagedAt = array_column($engaged, null, 'lot_id');
+    $reviewSql = 'SELECT r.*, l.name AS lot_name, a.name AS area,
             (SELECT ROUND(AVG(x.rating), 1) FROM reviews x WHERE x.lot_id = l.id) AS lot_rating,
             (SELECT COUNT(*) FROM reviews x WHERE x.lot_id = l.id) AS lot_reviews
         FROM reviews r JOIN parking_lots l ON l.id = r.lot_id JOIN users u ON u.id = l.owner_id JOIN areas a ON a.id = l.area_id WHERE ' . LOT_PUBLIC;
-    $in = $regularIds ? implode(',', $regularIds) : '0';
+    $in = $engaged ? implode(',', array_map('intval', array_keys($engagedAt))) : '';
     render('customer/dashboard', [
         'title' => 'Dashboard', 'user' => current_user(),
-        // Feed: recent reviews of the places the customer uses, then the latest reviews anywhere else.
-        'regulars' => $regulars,
-        'myPlaceReviews' => db_all("$reviewSql AND r.lot_id IN ($in) ORDER BY r.created_at DESC LIMIT 6"),
-        'recentReviews' => db_all("$reviewSql AND r.lot_id NOT IN ($in) ORDER BY r.created_at DESC LIMIT 6"),
+        // Feed: the latest reviews of those businesses. Without any yet, the latest reviews in the city.
+        'feed' => $in !== '' ? db_all("$reviewSql AND r.lot_id IN ($in) ORDER BY r.created_at DESC LIMIT 20") : [],
+        'cityFeed' => $in === '' ? db_all("$reviewSql ORDER BY r.created_at DESC LIMIT 10") : [],
+        'engagedAt' => $engagedAt,
         'parkedNow' => db_all('SELECT s.*, l.name AS lot_name ' . customer_sessions_sql() . " AND s.status = 'Active' ORDER BY s.time_in DESC", [uid()]),
         'vehicles' => customer_vehicles(uid()),
         'visits' => (int)db_value('SELECT COUNT(*) ' . customer_sessions_sql(), [uid()]),
@@ -105,16 +107,40 @@ function api_saved_import(): void {
     json_response(['ids' => import_favorites(uid(), explode(',', input('ids')))]);
 }
 
+/** Vehicle list filter of My Vehicles: value => [label, statuses shown]. */
+const VEHICLE_SHOW = ['' => ['All Vehicles', ['verified', 'pending', 'rejected']], 'approved' => ['Approved', ['verified']],
+    'review' => ['Under Review', ['pending']], 'rejected' => ['Rejected', ['rejected']]];
+
+/**
+ * My Vehicles, in two columns: the vehicle cards (filtered by status) on the left, and the parking history of the verified
+ * vehicles on the right, with a day/month/year filter, a vehicle filter, and a Rate button on paid visits not yet reviewed.
+ */
 function customer_vehicles_page(): void {
-    // Recent visits of the verified vehicles, optionally between two dates.
-    [$from, $to] = [valid_date(query('from')), valid_date(query('to'))];
-    $where = '';
-    $params = [uid()];
-    if ($from) { $where .= ' AND s.time_in >= ?'; $params[] = "$from 00:00:00"; }
-    if ($to) { $where .= ' AND s.time_in <= ?'; $params[] = "$to 23:59:59"; }
-    render('customer/vehicles', ['title' => 'My Vehicles', 'vehicles' => customer_vehicles(uid(), false),
-        'recent' => db_all('SELECT s.*, l.name AS lot_name, l.address AS lot_address ' . customer_sessions_sql() . $where . ' ORDER BY s.time_in DESC LIMIT 8', $params),
-        'from' => $from, 'to' => $to]);
+    $all = customer_vehicles(uid(), false);
+    $show = isset(VEHICLE_SHOW[query('show')]) ? query('show') : '';
+    [$where, $params] = period_filter('s.time_in');
+    $verified = array_values(array_filter($all, static fn($v) => $v['status'] === 'verified'));
+    $vehicleId = query_int('vehicle');
+    if ($vehicleId && in_array($vehicleId, array_map('intval', array_column($verified, 'id')), true)) {
+        $where .= ' AND v.id = ?';
+        $params[] = $vehicleId;
+    } else {
+        $vehicleId = 0;
+    }
+    if (query('unrated') === '1') {
+        $where .= " AND s.is_paid = 1 AND s.status = 'Completed' AND NOT EXISTS (SELECT 1 FROM reviews r WHERE r.session_id = s.id)";
+    }
+    $from = str_replace('JOIN parking_lots l ON l.id = s.lot_id', 'JOIN parking_lots l ON l.id = s.lot_id JOIN areas a ON a.id = l.area_id', customer_sessions_sql()) . $where;
+    render('customer/vehicles', ['title' => 'My Vehicles',
+        'vehicles' => array_values(array_filter($all, static fn($v) => in_array($v['status'], VEHICLE_SHOW[$show][1], true))),
+        'counts' => array_count_values(array_column($all, 'status')) + ['verified' => 0, 'pending' => 0, 'rejected' => 0],
+        'total' => count($all), 'show' => $show, 'verified' => $verified, 'vehicleId' => $vehicleId,
+        'list' => paginate('SELECT s.*, l.name AS lot_name, l.address AS lot_address, a.name AS area, (SELECT r.id FROM reviews r WHERE r.session_id = s.id) AS review_id',
+            $from, [uid(), ...$params], 's.time_in DESC', 10),
+        'spent' => (float)db_value("SELECT COALESCE(SUM(s.total_amount), 0) $from AND s.is_paid = 1", [uid(), ...$params]),
+        'unrated' => count(customer_unreviewed_visits(uid(), 100)),
+        'filtered' => $where !== '',
+        'years' => db_all('SELECT DISTINCT YEAR(s.time_in) AS y ' . customer_sessions_sql() . ' ORDER BY y DESC', [uid()])]);
 }
 
 /** A vehicle the customer registers with its OR/CR and, when not the registered owner, an authorization letter. */
@@ -194,32 +220,23 @@ function period_filter(string $column): array {
     return ['', []];
 }
 
+/** Parking History is the right side of My Vehicles now; old links keep their period filter. */
 function customer_history(): void {
-    [$where, $params] = period_filter('s.time_in');
-    if (($q = query('q')) !== '') {
-        // Business name, address or barangay, or the plate number
-        $where .= ' AND (l.name LIKE ? OR l.address LIKE ? OR a.name LIKE ? OR s.plate_key LIKE ?)';
-        array_push($params, like($q), like($q), like($q), like(plate_key($q) ?: $q));
-    }
-    $from = str_replace('JOIN parking_lots l ON l.id = s.lot_id', 'JOIN parking_lots l ON l.id = s.lot_id JOIN areas a ON a.id = l.area_id', customer_sessions_sql()) . $where;
-    render('customer/history', ['title' => 'Parking History',
-        'list' => paginate('SELECT s.*, l.name AS lot_name, l.address AS lot_address, a.name AS area, (SELECT r.id FROM reviews r WHERE r.session_id = s.id) AS review_id',
-            $from, [uid(), ...$params], 's.time_in DESC'),
-        'spent' => (float)db_value("SELECT COALESCE(SUM(s.total_amount), 0) $from AND s.is_paid = 1", [uid(), ...$params]),
-        'filtered' => $where !== '',
-        'years' => db_all('SELECT DISTINCT YEAR(s.time_in) AS y ' . customer_sessions_sql() . ' ORDER BY y DESC', [uid()]),
-        'hasVehicles' => (bool)db_value("SELECT 1 FROM vehicles WHERE user_id = ? AND status = 'verified'", [uid()])]);
+    redirect('customer/vehicles', array_intersect_key(array_filter($_GET, 'is_string'), array_flip(['period', 'day', 'month', 'year'])));
 }
 
+/**
+ * Reviews and Rates, two cards one above the other: "Ready to Rate" lists paid visits without a review, and "Your Reviews"
+ * is the history with a day/month/year filter. Both write and edit in a pop-up on this page.
+ */
 function customer_reviews(): void {
     [$where, $params] = period_filter('r.created_at');
-    $reviews = db_all('SELECT r.*, s.plate_number, s.time_in, s.total_amount FROM reviews r LEFT JOIN parking_sessions s ON s.id = r.session_id
-        WHERE r.user_id = ?' . $where . ' ORDER BY r.created_at DESC', [uid(), ...$params]);
-    // Business details for each card: photo, address, rates and its overall rating.
-    $ids = array_values(array_unique(array_map('intval', array_column($reviews, 'lot_id'))));
-    $lots = $ids ? array_column(find_lots('l.id IN (' . implode(',', array_fill(0, count($ids), '?')) . ')', $ids), null, 'id') : [];
-    render('customer/reviews', ['title' => 'Reviews and Rates', 'toReview' => customer_unreviewed_visits(uid()),
-        'reviews' => $reviews, 'lots' => $lots, 'filtered' => $where !== '',
+    $base = 'FROM reviews r JOIN parking_lots l ON l.id = r.lot_id JOIN areas a ON a.id = l.area_id LEFT JOIN parking_sessions s ON s.id = r.session_id WHERE r.user_id = ?';
+    render('customer/reviews', ['title' => 'Reviews and Rates',
+        'pending' => customer_unreviewed_visits(uid(), 50),
+        'reviews' => db_all("SELECT r.*, l.name AS lot_name, a.name AS area, s.plate_number, s.time_in, s.time_out, s.total_amount, s.receipt_no $base$where ORDER BY r.created_at DESC", [uid(), ...$params]),
+        'summary' => db_one("SELECT COUNT(*) AS n, ROUND(AVG(r.rating), 1) AS avg $base", [uid()]),
+        'filtered' => $where !== '',
         'years' => db_all('SELECT DISTINCT YEAR(created_at) AS y FROM reviews WHERE user_id = ? ORDER BY y DESC', [uid()])]);
 }
 
@@ -230,13 +247,17 @@ function customer_review_save(): void {
     foreach (REVIEW_CATEGORIES as $key => $_) {
         $categories[$key] = input("rating_$key") === '' ? null : (int)input("rating_$key");
     }
+    // From the Reviews and Rates pop-up the customer stays on that page.
+    $fromList = input('from') === 'reviews';
+    $isEdit = (bool)db_value('SELECT 1 FROM reviews WHERE session_id = ?', [(int)input('session_id')]);
     try {
         save_customer_review($lot, current_user(), (int)input('session_id'), (int)input('rating'), input('comment'), $categories);
     } catch (UserError $ex) {
-        back_with_errors(['review' => $ex->getMessage()], 'lot', ['id' => $lot['id'], 'visit' => input('session_id')]);
+        $fromList ? back_with_errors(['review' => $ex->getMessage()], 'customer/reviews')
+            : back_with_errors(['review' => $ex->getMessage()], 'lot', ['id' => $lot['id'], 'visit' => input('session_id')]);
     }
-    flash('Review published. Thank you.');
-    redirect('lot', ['id' => $lot['id']]);
+    flash($isEdit ? "Your review of {$lot['name']} was updated." : "Thank you! Your review of {$lot['name']} was published.");
+    $fromList ? redirect('customer/reviews') : redirect('lot', ['id' => $lot['id']]);
 }
 
 // ---- Reservations ----

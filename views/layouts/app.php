@@ -5,13 +5,6 @@ $groups = navigation($role);
 $otherRoles = array_values(array_diff($me['roles'], [$role]));
 // The sidebar is an icon rail that expands while pointed at. On phones the menu button opens it as a drawer.
 $pinned = false;
-// The search bar in the top bar searches what matters to each role.
-[$searchRoute, $searchHint] = match ($role) {
-    'owner' => ['owner/businesses', 'Search your parking businesses'],
-    'guard' => ['guard/records', 'Search a plate number'],
-    'superadmin' => ['admin/businesses', 'Search parking businesses'],
-    default => ['find', 'Search parking by name, street or barangay'],
-};
 $unread = unread_count(uid());
 $bare = !empty($bare); // full-width pages without padding, such as the map on Find Parking
 // A guard signed in at the gate by name has the guard terminal only: no profile or account menu.
@@ -43,17 +36,13 @@ require __DIR__ . '/head.php';
   <header class="topbar">
     <button class="icon-btn nav-toggle" type="button" data-toggle-nav aria-controls="sidebar" aria-label="Open the menu"><?= icon('menu', 19) ?></button>
     <a class="brand brand-compact" href="<?= e(url(ROLE_HOME[$role])) ?>"><span class="brand-mark">P</span></a>
-    <form class="top-search" method="get" action="index.php" role="search">
-      <input type="hidden" name="r" value="<?= e($searchRoute) ?>">
-      <?= icon('search', 17) ?><label class="sr-only" for="topSearch"><?= e($searchHint) ?></label>
-      <input id="topSearch" name="q" value="<?= e(CURRENT_ROUTE === $searchRoute ? query('q') : '') ?>" placeholder="<?= e($searchHint) ?>" autocomplete="off">
-    </form>
+    <span class="spacer"></span>
     <?= partial('notification_menu', ['items' => recent_notifications(uid(), 15), 'unread' => $unread]) ?>
     <details class="menu">
       <summary><span class="avatar avatar-sm"><?= e(initials($me['full_name'])) ?></span><span class="menu-name"><b><?= e($me['full_name']) ?></b></span><?= icon('chevron', 16) ?></summary>
       <div class="menu-panel">
         <div class="menu-who"><b><?= e($me['full_name']) ?></b><small><?= e($gate ? 'Guard at ' . $gate : ($me['email'] ?? ROLE_LABELS[$role])) ?></small></div><hr>
-        <?php if (!$gate): ?><a href="<?= e(url('profile')) ?>"><?= icon('user') ?>My Profile</a><?php endif; ?>
+        <?php if (!$gate): ?><a href="<?= e(url('profile')) ?>"><?= icon('user') ?>View Profile</a><?php endif; ?>
         <?php if ($otherRoles): ?><hr><p class="menu-caption">Switch Account</p><?php endif; ?>
         <?php foreach ($otherRoles as $r): ?>
           <form method="post" action="<?= e(url('role/switch')) ?>"><?= csrf_field() ?><input type="hidden" name="role" value="<?= e($r) ?>"><button><?= icon('users') ?><?= e(ROLE_LABELS[$r]) ?></button></form>

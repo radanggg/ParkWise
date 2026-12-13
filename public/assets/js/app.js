@@ -458,15 +458,22 @@
     if (hint) hint.hidden = found;
     $$('[data-lot-card]').forEach((c) => c.classList.toggle('is-selected', c.dataset.lotCard === String(id)));
   };
-  document.addEventListener('parkwise:select', ({ detail }) => showDetail(detail));
+  document.addEventListener('parkwise:select', ({ detail }) => {
+    showDetail(detail);
+    // Guest Find Parking: the picked business opens in its details pop-up
+    const pop = document.getElementById(`lotInfo-${detail}`);
+    if (pop && !pop.open) pop.showModal();
+  });
   document.addEventListener('click', (e) => {
     if (!e.target.closest('[data-detail-close]')) return;
     showDetail(0);
     $$('.map-pin-red.is-selected').forEach((p) => p.classList.remove('is-selected'));
   });
 
-  // Find Parking: chips and dropdowns apply at once; typing still needs Enter or Search
+  // Find Parking: chips and dropdowns apply at once; typing still needs Enter or Search. Choices inside the
+  // Filters pop-up wait for its Show Results button.
   $$('form[data-auto-filter]').forEach((form) => form.addEventListener('change', (e) => {
+    if (e.target.closest('dialog')) return;
     if (e.target.matches('input[type=checkbox], input[type=radio], select')) form.requestSubmit();
   }));
 

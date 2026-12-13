@@ -127,7 +127,7 @@ function do_verify(): void {
     $user = db_one('SELECT * FROM users WHERE id = ?', [$user['id']]);
     begin_session($user);
     log_activity('account', 'Email confirmed', $user['full_name'], '', ['user_id' => $user['id']], $user);
-    notify((int)$user['id'], 'account', 'Welcome to ParkWise', 'Your valid ID and driver\'s license are with the administrator for a quick check.', url('profile'));
+    notify((int)$user['id'], 'account', 'Welcome to ParkWise', 'Your valid ID and driver\'s license are with the administrator for a quick check.', url('settings', ['tab' => 'identity']));
     flash('Email confirmed. Welcome to ParkWise, ' . $user['first_name'] . '.');
     redirect_signed_in($user, $returnTo);
 }
@@ -237,10 +237,34 @@ function notification_categories(array $roles): array {
     return $c;
 }
 
+/** View Profile, from the account menu: who the user is, read only. Changes are made in Settings. */
 function page_profile(): void {
     $user = current_user();
-    render('account/profile', [
-        'title' => in_array('customer', $user['roles'], true) ? 'Settings' : 'My Profile', 'user' => $user,
+    $isCustomer = in_array('customer', $user['roles'], true);
+    $isOwner = in_array('owner', $user['roles'], true);
+    render('account/profile', ['title' => 'My Profile', 'user' => $user,
+        'figures' => array_filter([
+            $isCustomer ? ['Vehicles', (int)db_value("SELECT COUNT(*) FROM vehicles WHERE user_id = ? AND status = 'verified'", [uid()]), 'car'] : null,
+            $isCustomer ? ['Parking Visits', (int)db_value('SELECT COUNT(*) ' . customer_sessions_sql(), [uid()]), 'clock'] : null,
+            $isCustomer ? ['Reviews', (int)db_value('SELECT COUNT(*) FROM reviews WHERE user_id = ?', [uid()]), 'star'] : null,
+            $isOwner ? ['Parking Businesses', (int)db_value('SELECT COUNT(*) FROM parking_lots WHERE owner_id = ?', [uid()]), 'building'] : null,
+        ]),
+    ]);
+}
+
+/** Settings sections, in the order of the tabs. Identity is for customers, who keep their ID and license here. */
+function settings_tabs(array $user): array {
+    return ['account' => 'Account', 'security' => 'Password']
+        + (notification_categories($user['roles']) ? ['notifications' => 'Notifications'] : [])
+        + (in_array('customer', $user['roles'], true) ? ['identity' => 'Identity'] : []);
+}
+
+/** Settings: email and contact number, password, notifications and (customers) the valid ID. The name cannot be changed. */
+function page_settings(): void {
+    $user = current_user();
+    $tabs = settings_tabs($user);
+    $tab = isset($tabs[query('tab')]) ? query('tab') : 'account';
+    render('account/settings', ['title' => 'Settings', 'user' => $user, 'tabs' => $tabs, 'tab' => $tab,
         'categories' => notification_categories($user['roles']),
         'optOuts' => array_column(db_all('SELECT category FROM notification_opt_outs WHERE user_id = ?', [uid()]), 'category'),
     ]);
@@ -260,34 +284,35 @@ function do_identity_save(): void {
         }
     }
     if ($errors) {
-        back_with_errors($errors, 'profile');
+        back_with_errors($errors, 'settings', ['tab' => 'identity']);
     }
     [$stored, $fileErrors] = store_documents($uploads);
     if ($fileErrors) {
-        back_with_errors($fileErrors, 'profile');
+        back_with_errors($fileErrors, 'settings', ['tab' => 'identity']);
     }
     save_identity(uid(), $stored);
     log_activity('account', 'Identity details updated', $user['full_name'], '', ['user_id' => uid()]);
     flash('Identity details saved. The administrator will check them.');
-    redirect('profile');
+    redirect('settings', ['tab' => 'identity']);
 }
 
+/** Saves the email and contact number. The name is not taken from the form: it has to match the verified ID. */
 function do_profile_save(): void {
     $user = current_user();
-    [$name, $email, $phone] = [name_input(), strtolower(input('email')), input('phone')];
+    [$email, $phone] = [strtolower(input('email')), input('phone')];
+    $name = ['first' => $user['first_name'], 'middle' => (string)$user['middle_name'], 'last' => $user['last_name']];
     // Customers keep a contact number: it is required at sign-up.
     $errors = person_errors($name, $email, $phone, in_array('customer', $user['roles'], true), uid());
     if ($email !== $user['email'] && !password_verify((string)($_POST['email_password'] ?? ''), $user['password_hash'])) {
         $errors['email_password'] = 'Current password is required to change your email address.';
     }
     if ($errors) {
-        back_with_errors($errors, 'profile');
+        back_with_errors($errors, 'settings');
     }
-    db_run('UPDATE users SET first_name = ?, middle_name = ?, last_name = ?, email = ?, phone = ? WHERE id = ?',
-        [$name['first'], $name['middle'] ?: null, $name['last'], $email, $phone ?: null, uid()]);
-    log_activity('account', 'Profile updated', implode(' ', array_filter($name)), '', ['user_id' => uid()]);
-    flash('Profile updated.');
-    redirect('profile');
+    db_run('UPDATE users SET email = ?, phone = ? WHERE id = ?', [$email, $phone ?: null, uid()]);
+    log_activity('account', 'Contact details updated', $user['full_name'], '', ['user_id' => uid()]);
+    flash('Contact details updated.');
+    redirect('settings');
 }
 
 function page_password_change(): void {
@@ -296,7 +321,7 @@ function page_password_change(): void {
 
 function do_password(): void {
     $user = current_user();
-    $back = $user['must_change_password'] ? 'password/change' : 'profile';
+    $back = $user['must_change_password'] ? 'password/change' : 'settings';
     $new = (string)($_POST['new_password'] ?? '');
     $errors = [];
     if (!password_verify((string)($_POST['current_password'] ?? ''), $user['password_hash'])) {
@@ -310,12 +335,12 @@ function do_password(): void {
         $errors['confirm_password'] = 'The passwords do not match.';
     }
     if ($errors) {
-        back_with_errors($errors, $back);
+        back_with_errors($errors, $back, $user['must_change_password'] ? [] : ['tab' => 'security']);
     }
     set_password(uid(), $new);
     log_activity('account', 'Password changed', $user['full_name'], '', ['user_id' => uid()]);
     flash('Password updated. Other sessions were signed out.');
-    redirect($user['must_change_password'] ? ROLE_HOME[current_role()] : 'profile');
+    $user['must_change_password'] ? redirect(ROLE_HOME[current_role()]) : redirect('settings', ['tab' => 'security']);
 }
 
 function do_notification_prefs(): void {
@@ -329,7 +354,7 @@ function do_notification_prefs(): void {
         }
     });
     flash('Notification preferences updated.');
-    redirect('profile');
+    redirect('settings', ['tab' => 'notifications']);
 }
 
 // Notifications live in the bell menu of the top bar (views/partials/notification_menu.php); there is no separate page.
