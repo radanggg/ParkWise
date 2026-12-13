@@ -1570,3 +1570,12 @@ button.saved-toggle:hover { background: var(--red-soft); transform: scale(1.05);
 .review-pop-comment textarea { resize: vertical; }
 .review-pop-foot { display: flex; justify-content: flex-end; gap: 8px; padding: 14px 22px; border-top: 1px solid var(--blue-soft); }
 @media (max-width: 520px) { .review-pop-grid, .filter-checks, .filter-amenities { grid-template-columns: minmax(0, 1fr); } .star-pick-row label { width: 40px; height: 40px; } }
+/* My Vehicles: Not Rated Yet button beside the Parking History title, with the number of businesses still to review */
+.history-side .panel-head { align-items: flex-start; }
+.rate-toggle { flex: none; gap: 6px; border: 1px solid #f3d7a1; background: var(--amber-soft); color: #8a5a00; }
+.rate-toggle:hover { border-color: #e9b955; background: #fdebc4; color: #8a5a00; text-decoration: none; }
+.rate-toggle .icon:first-child { color: #d98e04; fill: currentColor; }
+.rate-toggle.is-on { border-color: var(--blue); background: var(--blue-soft); color: var(--blue); }
+.rate-toggle.is-on .icon:first-child { color: var(--blue); }
+.rate-count { min-width: 20px; height: 20px; padding: 0 6px; border-radius: 10px; background: var(--red-fill); color: #fff; font-size: .72rem; font-weight: 800; line-height: 20px; text-align: center; }
+.history-filter-row:not(:has(select)) { display: none; }

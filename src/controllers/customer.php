@@ -127,8 +127,10 @@ function customer_vehicles_page(): void {
     } else {
         $vehicleId = 0;
     }
-    if (query('unrated') === '1') {
-        $where .= " AND s.is_paid = 1 AND s.status = 'Completed' AND NOT EXISTS (SELECT 1 FROM reviews r WHERE r.session_id = s.id)";
+    if (query('unrated') === '1') { // the same visits as customer_unreviewed_visits()
+        $where .= " AND s.is_paid = 1 AND s.status = 'Completed' AND NOT EXISTS (SELECT 1 FROM reviews r WHERE r.session_id = s.id)
+            AND l.owner_id <> ? AND l.approval_status = 'Approved' AND l.owner_id IN (SELECT id FROM users WHERE status IN ('Active','Warned'))";
+        $params[] = uid();
     }
     $from = str_replace('JOIN parking_lots l ON l.id = s.lot_id', 'JOIN parking_lots l ON l.id = s.lot_id JOIN areas a ON a.id = l.area_id', customer_sessions_sql()) . $where;
     render('customer/vehicles', ['title' => 'My Vehicles',
@@ -138,8 +140,9 @@ function customer_vehicles_page(): void {
         'list' => paginate('SELECT s.*, l.name AS lot_name, l.address AS lot_address, a.name AS area, (SELECT r.id FROM reviews r WHERE r.session_id = s.id) AS review_id',
             $from, [uid(), ...$params], 's.time_in DESC', 10),
         'spent' => (float)db_value("SELECT COALESCE(SUM(s.total_amount), 0) $from AND s.is_paid = 1", [uid(), ...$params]),
-        'unrated' => count(customer_unreviewed_visits(uid(), 100)),
-        'filtered' => $where !== '',
+        'unratedLots' => count(array_unique(array_column(customer_unreviewed_visits(uid(), 500), 'lot_id'))),
+        'unratedOn' => query('unrated') === '1',
+        'filtered' => $where !== '' && query('unrated') !== '1',
         'years' => db_all('SELECT DISTINCT YEAR(s.time_in) AS y ' . customer_sessions_sql() . ' ORDER BY y DESC', [uid()])]);
 }
 

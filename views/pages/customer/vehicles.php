@@ -76,7 +76,12 @@ $historyParams = array_intersect_key(array_filter($_GET, 'is_string'), array_fli
     <div class="panel-head">
       <div><h2 id="historyHeading">Parking History</h2>
         <p class="muted small"><?= number_format($list['total']) ?> visit<?= $list['total'] === 1 ? '' : 's' ?><?= $filtered ? ' matching your filters' : '' ?> · <?= e(money($spent)) ?> paid</p></div>
-      <?php if ($unrated): ?><span class="badge badge-amber"><?= $unrated ?> to rate</span><?php endif; ?>
+      <?php if ($verified && ($unratedLots || $unratedOn)):
+        $keep = array_filter(['show' => $show, 'vehicle' => $vehicleId ?: '', 'period' => query('period'), 'day' => query('day'), 'month' => query('month'), 'year' => query('year')], static fn($v) => $v !== '');
+        $tip = $unratedLots . ' parking business' . ($unratedLots === 1 ? '' : 'es') . ' you have not reviewed yet'; ?>
+      <a class="btn btn-sm rate-toggle<?= $unratedOn ? ' is-on' : '' ?>" href="<?= e(url('customer/vehicles', $unratedOn ? $keep : $keep + ['unrated' => 1])) ?>" title="<?= e($unratedOn ? 'Show all visits' : $tip) ?>" aria-label="<?= e($unratedOn ? 'Show all visits' : 'Not rated yet: ' . $tip) ?>"<?= $unratedOn ? ' aria-pressed="true"' : '' ?>>
+        <?= icon('star', 14) ?>Not Rated Yet<?php if ($unratedLots): ?><span class="rate-count"><?= $unratedLots ?></span><?php endif; ?><?php if ($unratedOn): ?><?= icon('x', 13) ?><?php endif; ?></a>
+      <?php endif; ?>
     </div>
     <?php if (!$verified): ?>
       <?= empty_state('No verified vehicles yet', 'Once a vehicle is approved, its visits, receipts and ratings appear here.') ?>
@@ -93,12 +98,12 @@ $historyParams = array_intersect_key(array_filter($_GET, 'is_string'), array_fli
           <?php foreach ($verified as $v): ?><option value="<?= (int)$v['id'] ?>" <?= (int)$v['id'] === $vehicleId ? 'selected' : '' ?>><?= e($v['plate_number']) ?></option><?php endforeach; ?>
         </select>
         <?php elseif ($vehicleId): ?><input type="hidden" name="vehicle" value="<?= $vehicleId ?>"><?php endif; ?>
-        <label class="filter-chip"><input type="checkbox" name="unrated" value="1" data-autosubmit <?= query('unrated') === '1' ? 'checked' : '' ?>><span><?= icon('star', 14) ?>Not rated yet</span></label>
+        <?php if ($unratedOn): ?><input type="hidden" name="unrated" value="1"><?php endif; ?>
       </div>
     </form>
 
     <?php if (!$list['rows']): ?>
-      <?= empty_state($filtered ? 'No visits match' : 'No visits yet', $filtered ? 'Try another day, month, year or vehicle.' : 'Visits of your approved vehicles appear here.') ?>
+      <?= empty_state($unratedOn ? 'Nothing left to rate' : ($filtered ? 'No visits match' : 'No visits yet'), $unratedOn ? 'Every paid visit in this view has a review. Thank you!' : ($filtered ? 'Try another day, month, year or vehicle.' : 'Visits of your approved vehicles appear here.')) ?>
     <?php else: ?>
     <ul class="visit-list">
       <?php foreach ($list['rows'] as $s): $toRate = $s['is_paid'] && $s['status'] === 'Completed' && !$s['review_id']; ?>
