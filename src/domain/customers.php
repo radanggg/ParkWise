@@ -296,8 +296,11 @@ function pending_name_request(int $userId): ?array {
     return db_one("SELECT * FROM name_change_requests WHERE user_id = ? AND status = 'Pending' ORDER BY id DESC LIMIT 1", [$userId]);
 }
 
-/** Who may ask for a name change: everyone with a password account except the Super Admin (who would approve it). */
-function can_request_name_change(array $user): bool {
+/**
+ * A member's own account (customer, owner or applicant), never the Super Admin and never a guard. Only these can ask for
+ * a name change (the Super Admin approves it) and deactivate their account in Settings.
+ */
+function is_member_account(array $user): bool {
     return !in_array('superadmin', $user['roles'], true) && (bool)array_intersect(['customer', 'owner', 'applicant'], $user['roles']);
 }
 

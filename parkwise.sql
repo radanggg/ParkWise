@@ -407,7 +407,6 @@ CREATE TABLE owner_applications (
   applicant_name VARCHAR(185) NOT NULL,
   email VARCHAR(160) NOT NULL,
   phone VARCHAR(40) DEFAULT NULL,
-  business_name VARCHAR(150) DEFAULT NULL,
   status ENUM('Pending','Approved','Rejected') NOT NULL DEFAULT 'Pending',
   rejection_reason TEXT DEFAULT NULL,
   created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,

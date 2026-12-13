@@ -213,7 +213,7 @@ function do_reset(): void {
 /** Sends a name change to the Super Admin with a supporting document (an ID or a civil registry record). */
 function do_name_request(): void {
     $user = current_user();
-    if (!can_request_name_change($user)) {
+    if (!is_member_account($user)) {
         throw new HttpError(403, 'This account cannot request a name change here.');
     }
     $name = name_input();
@@ -245,11 +245,6 @@ function do_name_request_cancel(): void {
     redirect('settings', ['tab' => 'account']);
 }
 
-/** Who may deactivate their own account in Settings: customers, owners and applicants, never the Super Admin. */
-function can_deactivate(array $user): bool {
-    return !in_array('superadmin', $user['roles'], true) && (bool)array_intersect(['customer', 'owner', 'applicant'], $user['roles']);
-}
-
 /**
  * The person turns their own account off: it is signed out everywhere, its upcoming reservations (and those at its
  * parking businesses) are cancelled, and its businesses leave Find Parking. Signing in again turns it back on.
@@ -258,7 +253,7 @@ function can_deactivate(array $user): bool {
 function do_deactivate(): void {
     $user = current_user();
     $fail = static fn(string $m) => back_with_errors(['deactivate_password' => $m], 'settings', ['tab' => 'roles']);
-    if (!can_deactivate($user)) {
+    if (!is_member_account($user)) {
         throw new HttpError(403, 'This account cannot be deactivated here.');
     }
     if (!password_verify((string)($_POST['deactivate_password'] ?? ''), $user['password_hash'])) {

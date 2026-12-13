@@ -12,7 +12,7 @@ $idLabel = ['verified' => 'Verified', 'pending' => 'Waiting for the administrato
 $idTone = ['verified' => 'green', 'pending' => 'amber', 'rejected' => 'red'][$user['id_status']] ?? 'grey';
 $hasErrors = static fn(array $names) => (bool)array_filter($names, static fn($n) => form_error($n) !== null);
 $open = static fn(string $k) => $tab === $k;
-$canRename = can_request_name_change($user);
+$member = is_member_account($user);
 $pendingName = $nameRequest && $nameRequest['status'] === 'Pending';
 $nameFields = ['first_name', 'middle_name', 'last_name', 'name_reason', 'name_doc_type', 'name_doc_file'];
 $section = static function (string $key, string $icon, string $title, string $summary, string $hint, string $keywords, bool $isOpen, string $body): string {
@@ -72,8 +72,8 @@ ob_start(); ?>
       </div>
       <div class="locked-note"><?= icon('verified', 15) ?><span><?= $isCustomer
         ? 'Your name has to match your verified ID, so you cannot edit it yourself.'
-        : 'Your name is tied to your verified identity, so you cannot edit it yourself.' ?><?= $canRename ? ' To correct or change it, send a request with a supporting document.' : '' ?></span>
-        <?php if ($canRename && !$pendingName): ?><button type="button" class="btn btn-sm btn-outline" data-open="nameDialog"><?= icon('idcard', 15) ?>Request Name Change</button><?php endif; ?></div>
+        : 'Your name is tied to your verified identity, so you cannot edit it yourself.' ?><?= $member ? ' To correct or change it, send a request with a supporting document.' : '' ?></span>
+        <?php if ($member && !$pendingName): ?><button type="button" class="btn btn-sm btn-outline" data-open="nameDialog"><?= icon('idcard', 15) ?>Request Name Change</button><?php endif; ?></div>
       <?php if ($pendingName): ?>
       <div class="name-req is-pending"><?= icon('clock', 18) ?><span class="grow"><b>Name change waiting for the administrator</b>
         <small>To <b><?= e(trim($nameRequest['first_name'] . ' ' . $nameRequest['middle_name'] . ' ' . $nameRequest['last_name'])) ?></b> · <?= e($nameRequest['document_type']) ?> · sent <?= e(when($nameRequest['created_at'], 'M j, Y')) ?></small></span>
@@ -148,7 +148,7 @@ ob_start(); ?>
     <?php if ($isCustomer && !array_intersect(['owner', 'applicant'], $user['roles'])): ?>
     <li><span class="grow"><b>Own a Parking Business?</b><small>Apply to list your parking business. You keep your customer access.</small></span><a class="btn btn-sm btn-outline" href="<?= e(url('apply')) ?>"><?= icon('building', 15) ?>Become an Owner</a></li>
     <?php endif; ?>
-    <?php if (can_deactivate($user)): ?>
+    <?php if ($member): ?>
     <li class="danger-row"><span class="grow"><b>Deactivate Account</b><small>Turn off your ParkWise account for now<?= in_array('owner', $user['roles'], true) ? ', including your parking businesses' : '' ?>. Sign in again any time to turn it back on.</small></span>
       <button type="button" class="btn btn-sm btn-danger" data-open="deactivateDialog">Deactivate Account</button></li>
     <?php endif; ?>
@@ -159,7 +159,7 @@ echo $section('roles', 'shield', 'Account & Role', implode(' & ', array_map(stat
 ?>
 </div>
 
-<?php if (can_deactivate($user)): $owns = in_array('owner', $user['roles'], true); ?>
+<?php if ($member): $owns = in_array('owner', $user['roles'], true); ?>
 <dialog class="modal deactivate-pop" id="deactivateDialog" aria-labelledby="deactivateTitle"<?= form_error('deactivate_password') ? ' data-autoopen' : '' ?>>
   <form method="post" action="<?= e(url('profile/deactivate')) ?>"><?= csrf_field() ?>
     <div class="deactivate-head"><span class="deactivate-ico"><?= icon('alert', 18) ?></span><h2 id="deactivateTitle">Deactivate Account?</h2>
@@ -182,7 +182,7 @@ echo $section('roles', 'shield', 'Account & Role', implode(' & ', array_map(stat
 
 <?php if ($pendingName): ?>
 <form id="cancelNameForm" method="post" action="<?= e(url('profile/name-request/cancel')) ?>"<?= confirm_attrs(['title' => 'Cancel name change?', 'text' => 'Your request and its document will be withdrawn. You can send a new one later.', 'ok' => 'Cancel Request']) ?>><?= csrf_field() ?><input type="hidden" name="id" value="<?= (int)$nameRequest['id'] ?>"></form>
-<?php elseif ($canRename): $nameErr = $hasErrors($nameFields); ?>
+<?php elseif ($member): $nameErr = $hasErrors($nameFields); ?>
 <dialog class="modal name-pop" id="nameDialog" aria-labelledby="nameTitle"<?= $nameErr ? ' data-autoopen' : '' ?>>
   <form method="post" action="<?= e(url('profile/name-request')) ?>" enctype="multipart/form-data"><?= csrf_field() ?>
     <div class="deactivate-head"><span class="deactivate-ico name-ico"><?= icon('idcard', 18) ?></span><div class="grow"><p class="eyebrow">Sent to the administrator</p><h2 id="nameTitle">Request Name Change</h2></div>

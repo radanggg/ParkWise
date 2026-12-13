@@ -61,6 +61,17 @@ const FIND_TOGGLES = ['open' => 'Open Now', 'h24' => 'Open 24 Hours', 'space' =>
 const RATE_LIMITS = [20, 30, 50];
 /** Sort choices of Find Parking: value => [label, icon]. Nearest sorts in the browser by distance. */
 const FIND_SORTS = ['' => ['Nearest', 'nav'], 'available' => ['Most Available', 'car'], 'rate' => ['Lowest Rate', 'money'], 'rating' => ['Highest Rated', 'star']];
+
+/** Whether Find Parking shows anything but the default list, so it offers Clear. Shared by the guest and signed-in pages. */
+function find_is_filtered(?string $vehicle, array $amenityFilter): bool {
+    return $vehicle || $amenityFilter || array_filter(['q', 'area', 'max_rate', 'sort'], static fn($k) => query($k) !== '')
+        || array_filter([...array_keys(FIND_TOGGLES), 'saved'], static fn($k) => query($k) === '1');
+}
+
+/** Filters inside the Filters pop-up that are on, for the count on its button. */
+function find_popup_filter_count(array $amenityFilter): int {
+    return (query('area') !== '' ? 1 : 0) + (query('max_rate') !== '' ? 1 : 0) + count($amenityFilter) + (query('h24') === '1' ? 1 : 0) + (query('rated') === '1' ? 1 : 0);
+}
 const REPORT_TOPICS = ['Rates', 'Hours', 'Location', 'Amenities', 'Contact', 'Closed', 'Other'];
 const REPORTS_PER_HOUR = 5;
 
@@ -178,10 +189,7 @@ function page_lot(): void {
 /** A driver reviews a paid visit with the receipt number and plate number from the receipt. */
 function do_review(): void {
     $lot = find_public_lot((int)input('lot_id')) ?? throw new HttpError(404, 'This parking business is not available.');
-    $categories = [];
-    foreach (REVIEW_CATEGORIES as $key => $_) {
-        $categories[$key] = input("rating_$key") === '' ? null : (int)input("rating_$key");
-    }
+    $categories = review_scores_input();
     try {
         save_receipt_review($lot, input('receipt_no'), input('plate'), input('reviewer_name'), (int)input('rating'), input('comment'), $categories);
     } catch (UserError $ex) {

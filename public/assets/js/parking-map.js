@@ -36,7 +36,7 @@
     const map = L.map(panel.querySelector('.map-canvas'), { center: [config.center.lat, config.center.lng], zoom: 13, zoomControl: !config.overlay });
     if (config.overlay) L.control.zoom({ position: 'bottomright' }).addTo(map);
     const fitOptions = () => {
-      const cover = (config.overlay || config.select) && window.innerWidth > 900 ? document.querySelector('[data-map-cover], .explorer-panel') : null;
+      const cover = (config.overlay || config.select) && window.innerWidth > 900 ? document.querySelector('.explorer-panel') : null;
       const left = cover ? Math.max(0, cover.getBoundingClientRect().right - panel.getBoundingClientRect().left) : 0;
       return { paddingTopLeft: [48 + left, 48], paddingBottomRight: [48, 48], maxZoom: 16 };
     };

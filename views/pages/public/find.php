@@ -5,9 +5,6 @@
  * Owner sign-up is not offered here: owners start as customers and apply from their account.
  * @var array $lots, $areas, $amenityFilter, $mapData, $latestReviews; ?string $vehicle
  */
-$filtered = query('q') !== '' || query('area') !== '' || query('max_rate') !== '' || $vehicle || $amenityFilter || query('saved') === '1'
-    || array_filter(array_keys(FIND_TOGGLES), static fn($k) => query($k) === '1');
-$filterCount = (query('area') !== '' ? 1 : 0) + (query('max_rate') !== '' ? 1 : 0) + count($amenityFilter) + (query('h24') === '1' ? 1 : 0) + (query('rated') === '1' ? 1 : 0);
 $names = amenities();
 ?>
 <div class="gf">
@@ -28,21 +25,9 @@ $names = amenities();
             <label><input type="radio" name="vehicle" value="<?= e($t) ?>" <?= $vehicle === $t ? 'checked' : '' ?>><span><?= icon(VEHICLE_ICONS[$t], 15) ?><?= e(VEHICLE_PLURALS[$t]) ?></span></label>
           <?php endforeach; ?>
         </div>
-        <div class="pill-row">
-          <div class="pill-group">
-            <label class="pill"><input type="checkbox" name="space" value="1" <?= query('space') === '1' ? 'checked' : '' ?>><span><?= icon('check', 14) ?>Has Space</span></label>
-            <label class="pill"><input type="checkbox" name="open" value="1" <?= query('open') === '1' ? 'checked' : '' ?>><span><?= icon('clock', 14) ?>Open Now</span></label>
-            <label class="pill"><input type="checkbox" name="saved" value="1" <?= query('saved') === '1' ? 'checked' : '' ?>><span><?= icon('heart', 14) ?>Saved<span data-saved-count></span></span></label>
-            <input type="hidden" name="ids" value="<?= e(query('ids')) ?>" data-saved-ids>
-          </div>
-          <button type="button" class="pill-btn<?= $filterCount ? ' is-on' : '' ?>" data-open="findFilters"><?= icon('sliders', 14) ?>Filters<?= $filterCount ? " ($filterCount)" : '' ?></button>
-        </div>
+        <?= partial('find_pills', ['amenityFilter' => $amenityFilter, 'savedPill' => true]) ?>
       </div>
-      <div class="results-bar">
-        <span><b><?= count($lots) ?></b> <?= count($lots) === 1 ? 'parking business' : 'parking businesses' ?><?php if ($filtered): ?> · <a href="<?= e(url('find')) ?>">Clear</a><?php endif; ?></span>
-        <label class="results-sort">Sort: <select name="sort"><?php foreach (FIND_SORTS as $k => [$label]): ?><option value="<?= $k ?>" <?= query('sort') === $k ? 'selected' : '' ?>><?= e($label) ?></option><?php endforeach; ?></select></label>
-      </div>
-      <?= partial('find_filters', ['areas' => $areas, 'amenityFilter' => $amenityFilter, 'vehicle' => $vehicle]) ?>
+      <?= partial('find_filters', ['areas' => $areas, 'amenityFilter' => $amenityFilter, 'vehicle' => $vehicle, 'count' => count($lots)]) ?>
     </form>
 
     <div class="gf-list">

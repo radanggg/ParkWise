@@ -246,10 +246,7 @@ function customer_reviews(): void {
 /** Reviews a paid visit from the customer's history; no receipt number needed. */
 function customer_review_save(): void {
     $lot = find_public_lot((int)input('lot_id')) ?? throw new HttpError(404, 'This parking business is not available.');
-    $categories = [];
-    foreach (REVIEW_CATEGORIES as $key => $_) {
-        $categories[$key] = input("rating_$key") === '' ? null : (int)input("rating_$key");
-    }
+    $categories = review_scores_input();
     // From the Reviews and Rates pop-up the customer stays on that page.
     $fromList = input('from') === 'reviews';
     $isEdit = (bool)db_value('SELECT 1 FROM reviews WHERE session_id = ?', [(int)input('session_id')]);

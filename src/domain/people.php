@@ -151,6 +151,15 @@ function set_assignment_status(int $assignmentId, int $lotId, string $status, ar
 
 /** Optional review scores: key => label. Stored in reviews.rating_<key>. Higher is better for every category. */
 const REVIEW_CATEGORIES = ['rates' => 'Rates', 'security' => 'Security', 'space' => 'Space', 'flooding' => 'Flood Safety'];
+
+/** The optional category scores of a submitted review form (rating_<key>): key => 1-5, or null when left empty. */
+function review_scores_input(): array {
+    $scores = [];
+    foreach (REVIEW_CATEGORIES as $key => $_) {
+        $scores[$key] = input("rating_$key") === '' ? null : (int)input("rating_$key");
+    }
+    return $scores;
+}
 const REVIEW_CATEGORY_HINTS = ['rates' => 'Fair for the time parked', 'security' => 'Guards, CCTV and lighting', 'space' => 'Room to park and turn',
     'flooding' => 'Stays dry in heavy rain'];
 const REVIEW_MAX_FAILED = 10;

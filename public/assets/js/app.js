@@ -45,7 +45,6 @@
     }
   });
   $$('dialog[data-autoopen]').forEach((d) => d.showModal());
-  $$('.alert[data-autohide]').forEach((a) => setTimeout(() => a.remove(), 6000));
 
   // Pop-up notices after every action: from the server (flash messages) and from actions done in place.
   const toastBox = $('[data-toasts]') || document.body.appendChild(Object.assign(document.createElement('div'), { className: 'toasts' }));
@@ -439,35 +438,12 @@
     history.replaceState(null, '', url);
   });
 
-  // Buttons that open a panel below them (Find Parking: Amenities)
-  document.addEventListener('click', (e) => {
-    const b = e.target.closest('[data-toggle-panel]');
-    if (!b) return;
-    const panel = document.getElementById(b.dataset.togglePanel);
-    if (!panel) return;
-    panel.hidden = !panel.hidden;
-    b.setAttribute('aria-expanded', String(!panel.hidden));
-    b.classList.toggle('is-open', !panel.hidden);
-  });
-
-  // Find Parking: the business picked on the map shows its full details in the card on the left
-  const showDetail = (id) => {
-    let found = false;
-    $$('[data-detail]').forEach((d) => { const on = d.dataset.detail === String(id); d.hidden = !on; found ||= on; });
-    const hint = $('[data-detail-hint]');
-    if (hint) hint.hidden = found;
-    $$('[data-lot-card]').forEach((c) => c.classList.toggle('is-selected', c.dataset.lotCard === String(id)));
-  };
+  // Find Parking: the business picked on the map is highlighted in the list
   document.addEventListener('parkwise:select', ({ detail }) => {
-    showDetail(detail);
+    $$('[data-lot-card]').forEach((c) => c.classList.toggle('is-selected', c.dataset.lotCard === String(detail)));
     // Guest Find Parking: the picked business opens in its details pop-up
     const pop = document.getElementById(`lotInfo-${detail}`);
     if (pop && !pop.open) pop.showModal();
-  });
-  document.addEventListener('click', (e) => {
-    if (!e.target.closest('[data-detail-close]')) return;
-    showDetail(0);
-    $$('.map-pin-red.is-selected').forEach((p) => p.classList.remove('is-selected'));
   });
 
   // Find Parking: chips and dropdowns apply at once; typing still needs Enter or Search. Choices inside the
@@ -476,19 +452,6 @@
     if (e.target.closest('dialog')) return;
     if (e.target.matches('input[type=checkbox], input[type=radio], select')) form.requestSubmit();
   }));
-
-  // Find Parking on small screens: one view at a time, list or map
-  const findLayout = $('[data-find-layout]');
-  const showView = (view) => {
-    if (!findLayout) return;
-    findLayout.classList.toggle('show-map', view === 'map');
-    $$('[data-find-view]').forEach((b) => { const on = b.dataset.findView === view; b.classList.toggle('is-on', on); b.setAttribute('aria-pressed', String(on)); });
-  };
-  document.addEventListener('click', (e) => {
-    const b = e.target.closest('[data-find-view]');
-    if (b) showView(b.dataset.findView);
-    if (e.target.closest('[data-show-on-map]') && window.matchMedia('(max-width: 1080px)').matches) showView('map');
-  });
 
   // Business page: highlight the section in view
   const sectionNav = $('[data-section-nav]');
@@ -606,8 +569,6 @@
         if (label && has) { label.textContent = d < 1 ? `${Math.round(d * 1000)} m away` : `${d.toFixed(1)} km away`; label.parentElement.hidden = false; }
       });
       if (list.dataset.distanceList === 'sort') cards.sort((a, b) => a.dataset.km - b.dataset.km).forEach((c) => list.append(c));
-      const limit = Number(list.dataset.limit || 0);
-      if (limit) $$('[data-lat]', list).forEach((c, i) => { c.hidden = i >= limit; });
     });
   });
   const locate = (button) => {
