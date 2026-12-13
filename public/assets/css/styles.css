@@ -1523,3 +1523,13 @@ button.saved-toggle:hover { background: var(--red-soft); transform: scale(1.05);
 .map-panel.is-moving .pick-pin { transform: translateY(-10px); } .map-panel.is-moving .pick-pin i { transform: translateY(10px) scale(.7); opacity: .6; }
 .map-panel.is-fallback .pick-pin { display: none; }
 @media (max-width: 700px) { .loc-fields { grid-template-columns: minmax(0, 1fr); } .loc-full { flex-wrap: wrap; } .map-picker { height: 300px; } }
+
+/* Reserve a Space pop-up (Find Parking and the business page) */
+.res-pop { width: min(620px, calc(100vw - 32px)); }
+.res-pop .review-pop-body { gap: 14px; }
+.res-pop .review-pop-label { margin: 4px 0 -6px; }
+.res-pop .vehicle-pick[hidden], .res-pop [data-reserve-type][hidden] { display: none; }
+.res-pop-note { display: flex; gap: 10px; margin: 0; padding: 12px 14px; border: 1px solid var(--line); border-radius: 12px; background: var(--bg); color: var(--muted); font-size: .8rem; }
+.res-pop-note .icon { flex: none; color: var(--blue); }
+.res-pop .review-pop-foot .btn-primary { min-width: 160px; }
+@media (max-width: 560px) { .res-pop .form-grid-3 { grid-template-columns: minmax(0, 1fr); } }

@@ -181,12 +181,16 @@ function stars(int $n): string {
     return '<span class="stars" role="img" aria-label="' . $n . ' of 5 stars">' . str_repeat('★', $n) . '<i>' . str_repeat('★', 5 - $n) . '</i></span>';
 }
 
-/** Labelled form control with its error. $opts: type, required, hint, attrs, options (select), rows (textarea), class */
+/**
+ * Labelled form control with its error. $opts: type, required, hint, attrs, options (select), rows (textarea), class,
+ * fresh (ignore the answers and errors sent back: they belong to another form on the page with a field of this name).
+ */
 function field(string $name, string $label, mixed $value = '', array $opts = []): string {
-    $error = form_error($name);
+    $fresh = !empty($opts['fresh']);
+    $error = $fresh ? null : form_error($name);
     $type = $opts['type'] ?? 'text';
     $isPassword = $type === 'password';
-    if (!$isPassword && $type !== 'file') {
+    if (!$isPassword && $type !== 'file' && !$fresh) {
         $value = old($name, $value);
     }
     $id = 'f-' . preg_replace('/\W/', '-', $name) . ($opts['id'] ?? '');

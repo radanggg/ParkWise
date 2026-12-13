@@ -133,8 +133,7 @@
       el('p', { textContent: lot.vehicle ? `${lot.available} of ${lot.total} ${lot.vehicle.toLowerCase()} spaces free`
         : `${lot.available} available · ${lot.occupied} occupied · ${lot.total} total` }), el('p', { textContent: lot.rate }),
       el('p', {}, el('a', { href: lot.url, textContent: 'View details' }), ' · ',
-        el('a', { href: `https://www.google.com/maps/dir/?api=1&destination=${lot.lat},${lot.lng}`, target: '_blank', rel: 'noopener', textContent: 'Directions' }),
-        ...(lot.reserve ? [' · ', el('a', { href: lot.reserve, textContent: 'Reserve' })] : [])));
+        el('a', { href: `https://www.google.com/maps/dir/?api=1&destination=${lot.lat},${lot.lng}`, target: '_blank', rel: 'noopener', textContent: 'Directions' })));
 
     const markers = new Map();
     config.lots.filter((l) => l.lat !== null).forEach((lot) => {
@@ -155,6 +154,9 @@
 
     document.addEventListener('click', (e) => {
       const button = e.target.closest('[data-show-on-map]');
+      // A card's own buttons and links (Details, Reserve, the heart) do their own thing, not "show on map".
+      const control = e.target.closest('a, button, input, label, select');
+      if (control && control !== button && button?.contains(control)) return;
       const hit = button && markers.get(Number(button.dataset.showOnMap));
       if (!hit) return;
       // On small screens the map has just been shown, so let it measure itself first.

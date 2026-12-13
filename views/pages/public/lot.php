@@ -7,6 +7,9 @@ $security = array_values(array_filter([$has('security') ? 'Security guard' : nul
 $reportOpen = form_error('topic') || form_error('details');
 $reservable = reservable_types($lot);
 $canReserve = $reservable && !$isOwnLot && (!current_user() || is_customer());
+// A customer reserves in the pop-up on this page; a guest signs in first and comes back with it open.
+$reserveAttrs = $reserveForm ? 'type="button" data-reserve="' . $lot['id'] . '"' : 'href="' . e(url('reserve', ['lot' => $lot['id']])) . '"';
+$reserveTag = $reserveForm ? 'button' : 'a';
 ?>
 <a class="crumb" href="<?= e(url('find')) ?>"><?= icon('back', 16) ?>Find Parking</a>
 
@@ -22,7 +25,7 @@ $canReserve = $reservable && !$isOwnLot && (!current_user() || is_customer());
     </ul>
   </div>
   <div class="actions">
-    <?php if ($canReserve): ?><a class="btn btn-primary" href="<?= e(url('reserve', ['lot' => $lot['id']])) ?>"><?= icon('calendar') ?>Reserve a Space</a><?php endif; ?>
+    <?php if ($canReserve): ?><<?= $reserveTag ?> class="btn btn-primary" <?= $reserveAttrs ?>><?= icon('calendar') ?>Reserve a Space</<?= $reserveTag ?>><?php endif; ?>
     <a class="btn <?= $canReserve ? '' : 'btn-primary' ?>" target="_blank" rel="noopener" href="<?= e(directions_url($lot)) ?>"><?= icon('nav') ?>Get Directions</a>
     <button type="button" class="btn save-btn" data-save="<?= $lot['id'] ?>" aria-pressed="false" title="Save"><?= icon('heart') ?><span data-save-label>Save</span></button>
   </div>
@@ -141,7 +144,7 @@ $canReserve = $reservable && !$isOwnLot && (!current_user() || is_customer());
             <?php if (!$customerError && ($err = form_error('review'))): ?><p class="alert alert-red" role="alert"><span><?= e($err) ?></span></p><?php endif; ?>
             <div class="form-grid">
               <?= field('receipt_no', 'Receipt Number', '', ['required' => true, 'attrs' => 'maxlength="40" placeholder="PW-20261202-000123-K7QX" autocomplete="off" autocapitalize="characters"']) ?>
-              <?= field('plate', 'Plate Number', '', ['required' => true, 'attrs' => 'maxlength="15" placeholder="ABC 1234" autocomplete="off" autocapitalize="characters"']) ?>
+              <?= field('plate', 'Plate Number', '', ['required' => true, 'fresh' => old('reserve_form') === '1', 'attrs' => 'maxlength="15" placeholder="ABC 1234" autocomplete="off" autocapitalize="characters"']) ?>
             </div>
             <?= field('reviewer_name', 'Your Name', '', ['optional' => true, 'attrs' => 'maxlength="60" autocomplete="name"', 'hint' => 'Shown with your review. Leave empty to post as "Verified driver".']) ?>
             <div class="field"><span class="legend">Overall <span class="req" aria-hidden="true">*</span></span><?= star_input('rating', (int)old('rating', 0), 'Overall rating') ?></div>
@@ -162,7 +165,7 @@ $canReserve = $reservable && !$isOwnLot && (!current_user() || is_customer());
     <section class="panel aside-card">
       <div class="panel-body">
         <div class="aside-price"><small>Rates</small><?= vehicle_prices($lot) ?></div>
-        <?php if ($canReserve): ?><a class="btn btn-primary btn-block" href="<?= e(url('reserve', ['lot' => $lot['id']])) ?>"><?= icon('calendar') ?>Reserve a Space</a>
+        <?php if ($canReserve): ?><<?= $reserveTag ?> class="btn btn-primary btn-block" <?= $reserveAttrs ?>><?= icon('calendar') ?>Reserve a Space</<?= $reserveTag ?>>
         <p class="muted small">Held from <?= RESERVATION_LEAD_MINUTES ?> minutes before you arrive until <?= $lot['reservation_grace'] ?> minutes after. No prepayment.<?= current_user() ? '' : ' Needs a free account.' ?></p><?php endif; ?>
         <a class="btn btn-block <?= $canReserve ? '' : 'btn-primary' ?>" target="_blank" rel="noopener" href="<?= e(directions_url($lot)) ?>"><?= icon('nav') ?>Get Directions</a>
         <?php if ($lot['contact_phone']): ?><a class="btn btn-block" href="tel:<?= e(preg_replace('/[^+\d]/', '', $lot['contact_phone'])) ?>"><?= icon('phone') ?>Call <?= e($lot['contact_phone']) ?></a><?php endif; ?>
@@ -195,3 +198,5 @@ $canReserve = $reservable && !$isOwnLot && (!current_user() || is_customer());
   </form>
 </dialog>
 <?php endif; ?>
+
+<?php if ($reserveForm && $canReserve): ?><?= partial('reserve_dialog', ['lots' => [$lot], 'form' => $reserveForm, 'from' => 'lot', 'openLot' => query('reserve') === '1' ? $lot['id'] : null]) ?><?php endif; ?>

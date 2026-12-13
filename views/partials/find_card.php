@@ -2,7 +2,8 @@
 /**
  * Compact result card of Find Parking, for guests and signed-in users: free spaces, rating and state on top, the name and
  * address, then the hourly rate and the action. Clicking the card finds the business on the map.
- * @var array $lot; ?string $vehicle figures for one vehicle type; bool $guest opens the details pop-up; bool $canReserve
+ * Details opens the business in its pop-up (lot_info_modal) and Reserve the reservation pop-up (reserve_dialog).
+ * @var array $lot; ?string $vehicle figures for one vehicle type; bool $guest; bool $canReserve
  */
 $vehicle = $vehicle ?? null;
 $guest = $guest ?? false;
@@ -33,10 +34,10 @@ $onMap = $lot['has_location'] && config('maptiler_key') !== '';
       <?php if ($guest): ?>
         <button type="button" class="btn btn-sm btn-primary" data-open="lotInfo-<?= $lot['id'] ?>">View &amp; Reserve</button>
       <?php elseif ($canReserve): ?>
-        <a class="btn btn-sm" href="<?= e($href) ?>">Details</a>
-        <a class="btn btn-sm btn-primary" href="<?= e(url('reserve', ['lot' => $lot['id']])) ?>">Reserve</a>
+        <button type="button" class="btn btn-sm" data-open="lotInfo-<?= $lot['id'] ?>">Details</button>
+        <button type="button" class="btn btn-sm btn-primary" data-reserve="<?= $lot['id'] ?>">Reserve</button>
       <?php else: ?>
-        <a class="btn btn-sm btn-primary" href="<?= e($href) ?>">View Details</a>
+        <button type="button" class="btn btn-sm btn-primary" data-open="lotInfo-<?= $lot['id'] ?>">View Details</button>
       <?php endif; ?>
     </div>
   </div>

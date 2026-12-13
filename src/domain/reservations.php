@@ -317,3 +317,25 @@ function reservation_stats(int $lotId, string $from, string $to): array {
     $decided = (int)$row['arrived'] + (int)$row['no_shows'];
     return array_map('intval', $row) + ['no_show_rate' => $decided ? (int)round($row['no_shows'] / $decided * 100) : null];
 }
+
+/**
+ * What the reservation pop-up needs for a customer: their details to prefill (name, phone, their verified vehicle or
+ * last reservation's plate), the arrival window, and whether they can book at all right now.
+ * @return array{prefill: array, minArrival: string, maxArrival: string, blockedUntil: ?string, pending: int}
+ */
+function reservation_form(array $user): array {
+    $uid = (int)$user['id'];
+    $vehicle = customer_vehicles($uid)[0] ?? null;
+    $last = db_one('SELECT * FROM reservations WHERE user_id = ? ORDER BY id DESC LIMIT 1', [$uid]);
+    // Earliest arrival, rounded up to the next 5 minutes; the suggested one is 15 minutes after that.
+    $min = (int)ceil((time() + RESERVATION_MIN_AHEAD * 60) / 300) * 300;
+    return [
+        'prefill' => ['first_name' => $user['first_name'], 'middle_name' => (string)$user['middle_name'], 'last_name' => $user['last_name'],
+            'phone' => $user['phone'] ?: ($last['phone'] ?? ''), 'plate' => $vehicle['plate_number'] ?? $last['plate_number'] ?? '',
+            'vehicle_type' => $vehicle['vehicle_type'] ?? $last['vehicle_type'] ?? '', 'arrival' => date('Y-m-d\TH:i', $min + 900)],
+        'minArrival' => date('Y-m-d\TH:i', $min),
+        'maxArrival' => date('Y-m-d\TH:i', time() + RESERVATION_MAX_AHEAD_HOURS * 3600),
+        'blockedUntil' => reservation_blocked_until('', $uid),
+        'pending' => (int)db_value("SELECT COUNT(*) FROM reservations WHERE user_id = ? AND status = 'Pending'", [$uid]),
+    ];
+}

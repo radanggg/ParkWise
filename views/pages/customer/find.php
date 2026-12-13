@@ -2,14 +2,16 @@
 /**
  * Find Parking for a signed-in user: the map fills the page inside the account layout, with a floating card for
  * search and results. The heart button switches the card to the saved parking list (Saved Parking lives here).
- * @var array $lots, $areas, $amenityFilter, $mapData, $reservable, $upcoming, $myVehicles, $savedLots; ?string $vehicle; bool $showSaved
+ * A card's Details button or its pin opens the business in a pop-up, and Reserve the reservation pop-up, so the page stays.
+ * @var array $lots, $areas, $amenityFilter, $mapData, $reservable, $upcoming, $myVehicles, $savedLots, $latestReviews; ?string $vehicle;
+ *      bool $showSaved; ?array $reserveForm
  */
 $filtered = find_is_filtered($vehicle, $amenityFilter);
 $account = is_customer();
 ?>
 <div class="explorer">
   <section class="explorer-map" aria-label="Parking map">
-    <?= partial('parking_map', ['mapData' => $mapData, 'class' => 'map-fill', 'overlay' => true, 'red' => true]) ?>
+    <?= partial('parking_map', ['mapData' => $mapData, 'class' => 'map-fill', 'overlay' => true, 'select' => true]) ?>
     <button type="button" class="explorer-locate" data-locate><?= icon('nav', 17) ?><span>Near Me</span></button>
     <p class="explorer-note" data-locate-note hidden role="status"></p>
   </section>
@@ -68,7 +70,7 @@ $account = is_customer();
           <?= empty_state('No saved parking yet', 'Tap the heart on a parking business to keep it here.', '<button type="button" class="btn btn-sm" data-explorer-show="search">Find Parking</button>') ?>
         <?php else: ?>
           <div class="explorer-results" data-saved-list>
-            <?php foreach ($savedLots as $lot): ?><?= partial('find_card', ['lot' => $lot, 'vehicle' => null, 'canReserve' => is_customer() && $lot['owner_id'] !== uid() && reservable_types($lot) !== []]) ?><?php endforeach; ?>
+            <?php foreach ($savedLots as $lot): ?><?= partial('find_card', ['lot' => $lot, 'vehicle' => null, 'canReserve' => $reservable[$lot['id']] ?? false]) ?><?php endforeach; ?>
           </div>
         <?php endif; ?>
       </div>
@@ -76,3 +78,8 @@ $account = is_customer();
     <?php endif; ?>
   </aside>
 </div>
+
+<?php $names = amenities(); foreach (array_column([...$lots, ...$savedLots], null, 'id') as $lot): ?>
+<?= partial('lot_info_modal', ['lot' => $lot, 'vehicle' => $vehicle, 'review' => $latestReviews[$lot['id']] ?? null, 'names' => $names, 'guest' => false, 'canReserve' => $reservable[$lot['id']] ?? false]) ?>
+<?php endforeach; ?>
+<?php if ($reserveForm): ?><?= partial('reserve_dialog', ['lots' => [...$lots, ...$savedLots], 'form' => $reserveForm, 'from' => 'find']) ?><?php endif; ?>

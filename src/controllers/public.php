@@ -131,26 +131,27 @@ function page_find(): void {
     }
     send_security_headers('maptiler');
     $data = ['title' => 'Find Parking', 'lots' => $lots, 'areas' => public_areas(), 'amenityFilter' => selected_amenities(), 'vehicle' => $vehicle];
+    // Saved Parking lives in the signed-in Find Parking card: the heart button shows this list.
+    $savedLots = is_customer() ? find_lots(LOT_PUBLIC . ' AND l.id IN (SELECT lot_id FROM favorites WHERE user_id = ?)', [uid()]) : [];
+    // The details pop-up of each business quotes its latest review.
+    $ids = array_map('intval', array_unique([...array_column($lots, 'id'), ...array_column($savedLots, 'id')]));
+    $latest = $ids ? db_all('SELECT r.* FROM reviews r WHERE r.id IN (SELECT MAX(id) FROM reviews WHERE lot_id IN (' . implode(',', $ids) . ') GROUP BY lot_id)') : [];
+    $data['latestReviews'] = array_column($latest, null, 'lot_id');
     if (!current_user()) {
-        // The details pop-up of each business quotes its latest review.
-        $ids = array_map('intval', array_column($lots, 'id'));
-        $latest = $ids ? db_all('SELECT r.* FROM reviews r WHERE r.id IN (SELECT MAX(id) FROM reviews WHERE lot_id IN (' . implode(',', $ids) . ') GROUP BY lot_id)') : [];
-        render('public/find', maptiler_assets() + $data + ['mapPage' => true, 'latestReviews' => array_column($latest, null, 'lot_id'),
+        render('public/find', maptiler_assets() + $data + ['mapPage' => true,
             'mapData' => array_map(static fn($l) => lot_map_data($l, 'lot', $vehicle ? type_figures($l, $vehicle) : []), $lots)], 'public');
         return;
     }
-    // Signed in: the map fills the page inside the account layout, so the sidebar stays. Customers can reserve from it.
+    // Signed in: the map fills the page inside the account layout, so the sidebar stays. Customers reserve in a pop-up.
     $reservable = static fn(array $l): bool => is_customer() && $l['owner_id'] !== uid() && reservable_types($l) !== [];
     render('customer/find', maptiler_assets() + $data + [
-        'bare' => true, 'reservable' => array_map($reservable, array_column($lots, null, 'id')),
-        // Saved Parking lives in the Find Parking card: the heart button shows this list.
-        'savedLots' => is_customer() ? find_lots(LOT_PUBLIC . ' AND l.id IN (SELECT lot_id FROM favorites WHERE user_id = ?)', [uid()]) : [],
+        'bare' => true, 'reservable' => array_map($reservable, array_column([...$lots, ...$savedLots], null, 'id')),
+        'savedLots' => $savedLots, 'reserveForm' => is_customer() ? reservation_form(current_user()) : null,
         'showSaved' => query('view') === 'saved',
         'upcoming' => is_customer() ? db_all("SELECT v.*, l.name AS lot_name FROM reservations v JOIN parking_lots l ON l.id = v.lot_id
             WHERE v.user_id = ? AND v.status = 'Pending' ORDER BY v.arrival_at", [uid()]) : [],
         'myVehicles' => is_customer() ? array_column(array_reverse(customer_vehicles(uid())), 'plate_number', 'vehicle_type') : [],
-        'mapData' => array_map(static fn($l) => lot_map_data($l, 'lot', ($vehicle ? type_figures($l, $vehicle) : [])
-            + ($reservable($l) ? ['reserve' => url('reserve', ['lot' => $l['id']])] : [])), $lots)]);
+        'mapData' => array_map(static fn($l) => lot_map_data($l, 'lot', $vehicle ? type_figures($l, $vehicle) : []), $lots)]);
 }
 
 /** Pages anyone can open use the account layout, with its sidebar, for a signed-in user. */
@@ -183,6 +184,8 @@ function page_lot(): void {
         // A customer reviews a visit from their history; everyone else uses the receipt.
         'myVisits' => is_customer() ? customer_paid_visits(uid(), $lot['id']) : [],
         'visitId' => query_int('visit'),
+        // Customers reserve in a pop-up on this page (?reserve=1 opens it, e.g. after signing in to reserve).
+        'reserveForm' => is_customer() ? reservation_form($user) : null,
     ], public_layout());
 }
 

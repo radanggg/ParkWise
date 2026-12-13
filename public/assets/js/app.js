@@ -441,10 +441,54 @@
   // Find Parking: the business picked on the map is highlighted in the list
   document.addEventListener('parkwise:select', ({ detail }) => {
     $$('[data-lot-card]').forEach((c) => c.classList.toggle('is-selected', c.dataset.lotCard === String(detail)));
-    // Guest Find Parking: the picked business opens in its details pop-up
+    // Find Parking: the picked business opens in its details pop-up
     const pop = document.getElementById(`lotInfo-${detail}`);
     if (pop && !pop.open) pop.showModal();
   });
+
+  // Reserve a Space pop-up (Find Parking and the business page): one form, filled in for the business whose
+  // [data-reserve] button was pressed, with only the vehicle types that business takes reservations for.
+  const reserveDialog = $('#reserveDialog');
+  if (reserveDialog) {
+    const lots = JSON.parse(reserveDialog.dataset.reserveLots || '{}');
+    const form = $('form', reserveDialog);
+    const fill = (id, keepChoice = false) => {
+      const lot = lots[id];
+      if (!lot) return false;
+      $$('[data-reserve-name]', reserveDialog).forEach((n) => { n.textContent = lot.name; });
+      $$('[data-reserve-grace]', reserveDialog).forEach((n) => { n.textContent = lot.grace; });
+      form.elements.lot_id.value = id;
+      form.elements.lot_name.value = lot.name;
+      if ('confirm' in form.dataset) {
+        form.dataset.confirm = `Your space is held from ${reserveDialog.dataset.reserveLead} minutes before you arrive until ${lot.grace} minutes after. If you do not arrive, it counts as a no-show.`;
+      }
+      const radios = $$('input[name=vehicle_type]', form);
+      radios.forEach((r) => {
+        const n = lot.types[r.value];
+        const label = r.closest('[data-reserve-type]');
+        label.hidden = n === undefined;
+        r.disabled = n === undefined;
+        const free = $('[data-reserve-free]', label);
+        if (free && n !== undefined) free.textContent = n;
+      });
+      const open = radios.filter((r) => !r.disabled);
+      // One type only: no choice to make, so the picker hides.
+      const pick = $('[data-reserve-pick]', form);
+      if (pick) pick.hidden = open.length < 2;
+      const choice = open.find((r) => r.value === reserveDialog.dataset.reservePref) || open[0];
+      if (choice && !(keepChoice && open.some((r) => r.checked))) choice.checked = true;
+      return true;
+    };
+    document.addEventListener('click', (e) => {
+      const b = e.target.closest('[data-reserve]');
+      if (!b || !fill(b.dataset.reserve)) return;
+      e.preventDefault();
+      $$('dialog[open]').forEach((d) => { if (d !== reserveDialog) d.close(); });
+      if (!reserveDialog.open) reserveDialog.showModal();
+    });
+    // Back from a failed booking (or ?reserve=1): it is already open; keep the answers sent back.
+    if (reserveDialog.dataset.reserveOpen) fill(reserveDialog.dataset.reserveOpen, true);
+  }
 
   // Find Parking: chips and dropdowns apply at once; typing still needs Enter or Search. Choices inside the
   // Filters pop-up wait for its Show Results button.

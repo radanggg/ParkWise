@@ -263,23 +263,10 @@ function customer_review_save(): void {
 // ---- Reservations ----
 
 /** Booking form. Name and contact come from the account, the plate from the default vehicle (or the last booking). */
+/** Reserving happens in a pop-up on the business page; this address (e.g. after signing in to reserve) opens it there. */
 function page_reserve(): void {
     $lot = find_public_lot(query_int('lot')) ?? throw new HttpError(404, 'This parking business is not available.');
-    $user = current_user();
-    $vehicle = customer_vehicles(uid())[0] ?? null;
-    $last = db_one('SELECT * FROM reservations WHERE user_id = ? ORDER BY id DESC LIMIT 1', [uid()]);
-    $types = reservable_types($lot);
-    $type = $vehicle['vehicle_type'] ?? $last['vehicle_type'] ?? '';
-    // Earliest arrival, rounded up to the next 5 minutes.
-    $min = (int)ceil((time() + RESERVATION_MIN_AHEAD * 60) / 300) * 300;
-    render('customer/reserve', ['title' => 'Reserve a Space', 'lot' => $lot, 'types' => $types,
-        'prefill' => ['first_name' => $user['first_name'], 'middle_name' => (string)$user['middle_name'], 'last_name' => $user['last_name'],
-            'phone' => $user['phone'] ?: ($last['phone'] ?? ''), 'plate' => $vehicle['plate_number'] ?? $last['plate_number'] ?? '',
-            'vehicle_type' => isset($types[$type]) ? $type : (string)array_key_first($types), 'arrival' => date('Y-m-d\TH:i', $min + 900)],
-        'minArrival' => date('Y-m-d\TH:i', $min), 'maxArrival' => date('Y-m-d\TH:i', time() + RESERVATION_MAX_AHEAD_HOURS * 3600),
-        'blockedUntil' => reservation_blocked_until('', uid()),
-        'pending' => (int)db_value("SELECT COUNT(*) FROM reservations WHERE user_id = ? AND status = 'Pending'", [uid()]),
-        'isOwnLot' => $lot['owner_id'] === uid()]);
+    redirect('lot', ['id' => $lot['id'], 'reserve' => 1]);
 }
 
 function do_reserve(): void {
@@ -288,7 +275,9 @@ function do_reserve(): void {
         $r = book_reservation(current_user(), $lotId, ['vehicle_type' => input('vehicle_type'), 'plate' => input('plate'), 'first_name' => input('first_name'),
             'middle_name' => input('middle_name'), 'last_name' => input('last_name'), 'phone' => input('phone'), 'arrival' => input('arrival')]);
     } catch (ReservationError $ex) {
-        back_with_errors([$ex->field ?: 'reservation' => $ex->getMessage()], 'reserve', ['lot' => $lotId]);
+        // Back to the page the pop-up was on, which opens it again with the answers.
+        input('from') === 'find' ? back_with_errors([$ex->field ?: 'reservation' => $ex->getMessage()], 'find')
+            : back_with_errors([$ex->field ?: 'reservation' => $ex->getMessage()], 'lot', ['id' => $lotId]);
     }
     flash("Reservation {$r['code']} confirmed. Show the code to the guard when you arrive.");
     redirect('customer/reservation', ['id' => $r['id']]);
