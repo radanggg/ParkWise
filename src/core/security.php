@@ -56,7 +56,7 @@ function send_security_headers(string $maps = ''): void {
     header('X-Frame-Options: DENY');
     // Map key restrictions rely on the referrer, so the origin is kept cross-site.
     header('Referrer-Policy: strict-origin-when-cross-origin');
-    header('Permissions-Policy: geolocation=(self), camera=(), microphone=()');
+    header('Permissions-Policy: geolocation=(self), camera=(self), microphone=()');
     header('Cache-Control: no-store');
     header_remove('X-Powered-By');
 }

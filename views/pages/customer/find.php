@@ -4,7 +4,7 @@
  * search and results. The heart button switches the card to the saved parking list (Saved Parking lives here).
  * A card's Details button or its pin opens the business in a pop-up, and Reserve the reservation pop-up, so the page stays.
  * @var array $lots, $areas, $amenityFilter, $mapData, $reservable, $upcoming, $myVehicles, $savedLots, $latestReviews; ?string $vehicle;
- *      bool $showSaved; ?array $reserveForm
+ *      bool $showSaved; ?array $reserveForm; array $garage the customer's verified vehicles; ?array $using the one chosen (?use=)
  */
 $filtered = find_is_filtered($vehicle, $amenityFilter);
 $account = is_customer();
@@ -31,10 +31,26 @@ $account = is_customer();
         </label>
         <div class="vehicle-switch" role="radiogroup" aria-label="Vehicle">
           <label><input type="radio" name="vehicle" value="" <?= $vehicle ? '' : 'checked' ?>><span><?= icon('grid', 16) ?>Any</span></label>
-          <?php foreach (VEHICLE_CLASSES as $t): ?>
-            <label><input type="radio" name="vehicle" value="<?= e($t) ?>" <?= $vehicle === $t ? 'checked' : '' ?>><span><?= icon(VEHICLE_ICONS[$t], 16) ?><?= e(VEHICLE_PLURALS[$t]) ?><?php if (isset($myVehicles[$t])): ?><small title="Your vehicle"><?= e($myVehicles[$t]) ?></small><?php endif; ?></span></label>
+          <?php foreach (VEHICLE_CLASSES as $t): $plate = $using && $using['vehicle_type'] === $t ? $using['plate_number'] : ($myVehicles[$t] ?? null); ?>
+            <label><input type="radio" name="vehicle" value="<?= e($t) ?>" <?= $vehicle === $t ? 'checked' : '' ?><?= $account ? ' data-vehicle-choose' : '' ?>><span><?= icon(VEHICLE_ICONS[$t], 16) ?><?= e(VEHICLE_PLURALS[$t]) ?><?php if ($plate): ?><small title="Your vehicle"><?= e($plate) ?></small><?php endif; ?></span></label>
           <?php endforeach; ?>
         </div>
+        <?php if ($account): ?>
+          <input type="hidden" name="use" value="<?= $using ? (int)$using['id'] : '' ?>" data-use-input>
+          <?php if ($using): ?><p class="vc-using"><?= icon(VEHICLE_ICONS[$using['vehicle_type']], 15) ?><span>Using <span class="plate"><?= e($using['plate_number']) ?></span><?= $using['make_model'] ? ' ' . e(trim($using['color'] . ' ' . $using['make_model'])) : '' ?></span><button type="button" class="link-btn" data-vehicle-reopen="<?= e($using['vehicle_type']) ?>">Change</button></p><?php endif; ?>
+          <div class="vehicle-chooser" data-vehicle-chooser hidden>
+            <?php foreach (VEHICLE_CLASSES as $t): $word = strtolower($t); ?>
+              <div class="vc-panel" data-chooser-for="<?= e($t) ?>" role="group" aria-label="Which <?= e($word) ?> are you using?" hidden>
+                <p class="vc-title"><?= icon(VEHICLE_ICONS[$t], 16) ?>Which <?= e($word) ?> are you using?<button type="button" class="icon-btn vc-close" data-chooser-close aria-label="Close"><?= icon('x', 14) ?></button></p>
+                <?php foreach (array_filter($garage, static fn($v) => $v['vehicle_type'] === $t) as $v): ?>
+                  <button type="button" class="vc-option<?= $using && (int)$using['id'] === (int)$v['id'] ? ' is-on' : '' ?>" data-use="<?= (int)$v['id'] ?>" data-type="<?= e($t) ?>"><span class="plate"><?= e($v['plate_number']) ?></span><small><?= e(trim($v['color'] . ' ' . $v['make_model']) ?: 'Your ' . $word) ?><?= $v['is_default'] ? ' · Default' : '' ?></small></button>
+                <?php endforeach; ?>
+                <button type="button" class="vc-option vc-other" data-use="" data-type="<?= e($t) ?>"><b>Another <?= e($word) ?></b><small>Not in My Vehicles: type its plate when you reserve</small></button>
+                <a class="vc-add" href="<?= e(url('customer/vehicles')) ?>"><?= icon('plus', 14) ?>Add a <?= e($word) ?> to My Vehicles</a>
+              </div>
+            <?php endforeach; ?>
+          </div>
+        <?php endif; ?>
         <?= partial('find_pills', ['amenityFilter' => $amenityFilter]) ?>
         <?= partial('find_filters', ['areas' => $areas, 'amenityFilter' => $amenityFilter, 'vehicle' => $vehicle, 'count' => count($lots)]) ?>
       </form>
@@ -80,6 +96,6 @@ $account = is_customer();
 </div>
 
 <?php $names = amenities(); foreach (array_column([...$lots, ...$savedLots], null, 'id') as $lot): ?>
-<?= partial('lot_info_modal', ['lot' => $lot, 'vehicle' => $vehicle, 'review' => $latestReviews[$lot['id']] ?? null, 'names' => $names, 'guest' => false, 'canReserve' => $reservable[$lot['id']] ?? false]) ?>
+<?= partial('lot_info_modal', ['lot' => $lot, 'vehicle' => $vehicle, 'review' => $latestReviews[$lot['id']] ?? null, 'names' => $names, 'photos' => array_slice($lotPhotos[$lot['id']] ?? [], 0, 8), 'guest' => false, 'canReserve' => $reservable[$lot['id']] ?? false]) ?>
 <?php endforeach; ?>
 <?php if ($reserveForm): ?><?= partial('reserve_dialog', ['lots' => [...$lots, ...$savedLots], 'form' => $reserveForm, 'from' => 'find']) ?><?php endif; ?>

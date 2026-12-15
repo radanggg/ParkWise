@@ -15,7 +15,7 @@ $statusBadge = static fn(array $v): string => match ($v['status']) {
 };
 $showCounts = ['' => $total, 'approved' => $counts['verified'], 'review' => $counts['pending'], 'rejected' => $counts['rejected']];
 // The two filters keep each other's choice.
-$historyParams = array_intersect_key(array_filter($_GET, 'is_string'), array_flip(['period', 'day', 'month', 'year', 'vehicle', 'unrated']));
+$historyParams = array_intersect_key(array_filter($_GET, 'is_string'), array_flip(['period', 'day', 'month', 'year', 'vehicle', 'unrated', 'q']));
 ?>
 <?= page_header('My Vehicles', 'Your vehicles and every visit they made, in one place.', $addButton) ?>
 
@@ -77,7 +77,7 @@ $historyParams = array_intersect_key(array_filter($_GET, 'is_string'), array_fli
       <div><h2 id="historyHeading">Parking History</h2>
         <p class="muted small"><?= number_format($list['total']) ?> visit<?= $list['total'] === 1 ? '' : 's' ?><?= $filtered ? ' matching your filters' : '' ?> · <?= e(money($spent)) ?> paid</p></div>
       <?php if ($verified && ($unratedLots || $unratedOn)):
-        $keep = array_filter(['show' => $show, 'vehicle' => $vehicleId ?: '', 'period' => query('period'), 'day' => query('day'), 'month' => query('month'), 'year' => query('year')], static fn($v) => $v !== '');
+        $keep = array_filter(['show' => $show, 'vehicle' => $vehicleId ?: '', 'period' => query('period'), 'day' => query('day'), 'month' => query('month'), 'year' => query('year'), 'q' => trim(query('q'))], static fn($v) => $v !== '');
         $tip = $unratedLots . ' parking business' . ($unratedLots === 1 ? '' : 'es') . ' you have not reviewed yet'; ?>
       <a class="btn btn-sm rate-toggle<?= $unratedOn ? ' is-on' : '' ?>" href="<?= e(url('customer/vehicles', $unratedOn ? $keep : $keep + ['unrated' => 1])) ?>" title="<?= e($unratedOn ? 'Show all visits' : $tip) ?>" aria-label="<?= e($unratedOn ? 'Show all visits' : 'Not rated yet: ' . $tip) ?>"<?= $unratedOn ? ' aria-pressed="true"' : '' ?>>
         <?= icon('star', 14) ?>Not Rated Yet<?php if ($unratedLots): ?><span class="rate-count"><?= $unratedLots ?></span><?php endif; ?><?php if ($unratedOn): ?><?= icon('x', 13) ?><?php endif; ?></a>
@@ -89,7 +89,7 @@ $historyParams = array_intersect_key(array_filter($_GET, 'is_string'), array_fli
     <form class="history-filters" method="get" action="index.php">
       <input type="hidden" name="r" value="customer/vehicles">
       <?php if ($show !== ''): ?><input type="hidden" name="show" value="<?= e($show) ?>"><?php endif; ?>
-      <?= partial('period_filter', ['years' => $years, 'filtered' => $filtered, 'clear' => 'customer/vehicles']) ?>
+      <?= partial('search_filter', ['id' => 'hsearch', 'label' => 'Search parking business', 'placeholder' => 'Search parking business name', 'route' => 'customer/vehicles', 'years' => $years, 'filtered' => $filtered]) ?>
       <div class="history-filter-row">
         <?php if (count($verified) > 1): ?>
         <label class="sr-only" for="hvehicle">Vehicle</label>
@@ -103,7 +103,7 @@ $historyParams = array_intersect_key(array_filter($_GET, 'is_string'), array_fli
     </form>
 
     <?php if (!$list['rows']): ?>
-      <?= empty_state($unratedOn ? 'Nothing left to rate' : ($filtered ? 'No visits match' : 'No visits yet'), $unratedOn ? 'Every paid visit in this view has a review. Thank you!' : ($filtered ? 'Try another day, month, year or vehicle.' : 'Visits of your approved vehicles appear here.')) ?>
+      <?= empty_state($unratedOn ? 'Nothing left to rate' : ($filtered ? 'No visits match' : 'No visits yet'), $unratedOn ? 'Every paid visit in this view has a review. Thank you!' : ($filtered ? (query('q') !== '' ? 'No parking business name matches "' . trim(query('q')) . '". ' : '') . 'Try another name, day, month, year or vehicle.' : 'Visits of your approved vehicles appear here.')) ?>
     <?php else: ?>
     <ul class="visit-list">
       <?php foreach ($list['rows'] as $s): $toRate = $s['is_paid'] && $s['status'] === 'Completed' && !$s['review_id']; ?>

@@ -20,6 +20,8 @@ const NO_SHOW_DAYS = 30;
 const NO_SHOW_BLOCK_DAYS = 7;
 const MAX_PENDING_PER_ACCOUNT = 2;
 const RESERVATION_TONES = ['Pending' => 'blue', 'Confirmed' => 'green', 'Completed' => 'grey', 'Cancelled' => 'grey', 'No-show' => 'red'];
+/** The owner's reservation filter: key => [label, statuses]. Bookings are never accepted by hand: the guard confirms the arrival. */
+const RESERVATION_GROUPS = ['pending' => ['Pending Confirmation', ['Pending']], 'accepted' => ['Accepted', ['Confirmed', 'Completed']], 'rejected' => ['Rejected', ['Cancelled', 'No-show']]];
 /** Notice endings for customers whose reservation the business or the system cancelled; they follow the business name. */
 const CLOSED_RESERVATION_NOTE = 'closed temporarily, so this reservation was cancelled. You can book elsewhere.';
 const UNAVAILABLE_RESERVATION_NOTE = 'is not taking reservations right now, so this reservation was cancelled. You can book elsewhere.';
@@ -34,9 +36,9 @@ function reserved_count(int $lotId, string $type, int $exceptId = 0): int {
     return (int)db_value('SELECT COUNT(*) FROM reservations v WHERE v.lot_id = ? AND v.vehicle_type = ? AND v.id <> ? AND ' . reservation_holds_sql(), [$lotId, $type, $exceptId]);
 }
 
-/** How many spaces of each type may be reserved at once. 0 means no reservations for that type. */
+/** How many spaces of each type may be reserved at once, as the owner set it. 0 means no reservations for that type. */
 function reservable_spaces(array $lot, string $type): int {
-    return (int)floor(($lot['rates'][$type]['capacity'] ?? 0) * (int)$lot['reserve_cap_pct'] / 100);
+    return (int)($lot['rates'][$type]['reserve_slots'] ?? 0);
 }
 
 /** Vehicle types a business takes reservations for: type => reservable spaces. */
@@ -143,8 +145,9 @@ function book_reservation(array $user, int $lotId, array $in): array {
     }
     $arrivalAt = date('Y-m-d H:i:00', $at);
     $grace = (int)$lot['reservation_grace'];
+    $fee = $lot['reservation_fee'];
     try {
-        $id = db_transaction(function () use ($lot, $user, $type, $plate, $key, $name, $phone, $arrivalAt, $grace, $types, $fail): int {
+        $id = db_transaction(function () use ($lot, $user, $type, $plate, $key, $name, $phone, $arrivalAt, $grace, $fee, $types, $fail): int {
             lock_lot($lot['id']);
             if (db_value("SELECT 1 FROM reservations WHERE active_plate = ?", [$key])) {
                 $fail('plate', "$plate already has an upcoming reservation. Cancel it first.");
@@ -167,9 +170,9 @@ function book_reservation(array $user, int $lotId, array $in): array {
             }
             for ($try = 0; ; $try++) {
                 try {
-                    db_run('INSERT INTO reservations (code, user_id, lot_id, vehicle_type, plate_number, plate_key, first_name, middle_name, last_name, phone, arrival_at, grace_minutes, expires_at)
-                            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ? + INTERVAL ? MINUTE)',
-                        [reservation_code(), $user['id'], $lot['id'], $type, $plate, $key, $name['first'], $name['middle'] ?: null, $name['last'], $phone, $arrivalAt, $grace, $arrivalAt, $grace]);
+                    db_run('INSERT INTO reservations (code, user_id, lot_id, vehicle_type, plate_number, plate_key, first_name, middle_name, last_name, phone, arrival_at, grace_minutes, reservation_fee, expires_at)
+                            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ? + INTERVAL ? MINUTE)',
+                        [reservation_code(), $user['id'], $lot['id'], $type, $plate, $key, $name['first'], $name['middle'] ?: null, $name['last'], $phone, $arrivalAt, $grace, $fee, $arrivalAt, $grace]);
                     break;
                 } catch (PDOException $ex) {
                     // A repeated code: draw another. A repeated plate is reported below.

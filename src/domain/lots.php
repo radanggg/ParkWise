@@ -16,10 +16,13 @@ const VEHICLE_ICONS = ['Car' => 'car', 'Motorcycle' => 'moto'];
  * (see navigation()), so the business page itself has no tab strip.
  */
 const OWNER_TABS = ['overview' => ['Overview', 'grid'], 'statistics' => ['Statistics', 'chart'], 'transactions' => ['Transactions', 'list'],
-    'reservations' => ['Reservations', 'calendar'], 'guards' => ['Guards', 'shield'], 'documents' => ['Documents', 'file'],
-    'reviews' => ['Reviews', 'star'], 'settings' => ['Settings', 'sliders']];
-/** Former page names. Old links keep working. */
-const OWNER_TAB_ALIASES = ['history' => 'statistics', 'revenue' => 'statistics', 'reports' => 'statistics'];
+    'reservations' => ['Reservations', 'calendar'], 'guards' => ['Guards', 'shield'], 'reviews' => ['Reviews', 'star'], 'settings' => ['Settings', 'sliders']];
+/** Former page names. Old links keep working; Documents is a section of Settings now. */
+const OWNER_TAB_ALIASES = ['history' => 'statistics', 'revenue' => 'statistics', 'reports' => 'statistics', 'documents' => 'settings'];
+/** Sections of a business's Settings: key => [label, icon, what it holds]. */
+const SETTINGS_SECTIONS = ['general' => ['Business Information', 'building', 'Name, location, entrances, slots, rates, reservations and hours'],
+    'photos' => ['Photos', 'eye', 'What drivers see on the map and the business page'],
+    'documents' => ['Documents and Privacy', 'lock', 'Business permits, and who can open them']];
 
 const LOT_PUBLIC = "l.approval_status = 'Approved' AND u.status IN ('Active','Warned')";
 
@@ -71,7 +74,7 @@ function owned_lot(int $id, int $ownerId): array {
 }
 
 function hydrate_lot(array $l, array $rateRows = []): array {
-    foreach (['id', 'owner_id', 'area_id', 'total_spaces', 'occupied', 'grace_minutes', 'review_count', 'reservation_grace', 'reserve_cap_pct'] as $k) {
+    foreach (['id', 'owner_id', 'area_id', 'total_spaces', 'occupied', 'grace_minutes', 'review_count', 'reservation_grace'] as $k) {
         $l[$k] = (int)$l[$k];
     }
     // Each vehicle type has its own spaces: a full car area never borrows motorcycle spaces.
@@ -83,12 +86,14 @@ function hydrate_lot(array $l, array $rateRows = []): array {
         $res = min((int)$r['reserved'], max(0, $cap - $occ));
         $rate = ['vehicle_type' => $type, 'capacity' => $cap, 'occupied' => $occ, 'reserved' => $res, 'available' => max(0, $cap - $occ - $res),
             'initial_fee' => $r['initial_fee'], 'initial_hours' => (int)$r['initial_hours'], 'hourly_rate' => $r['hourly_rate'],
-            'daily_max' => $r['daily_max'], 'grace_minutes' => $l['grace_minutes']];
+            'daily_max' => $r['daily_max'], 'grace_minutes' => $l['grace_minutes'], 'reserve_slots' => min($cap, (int)$r['reserve_slots'])];
         $rate['pct'] = $cap > 0 ? (int)round(min(100, ($occ + $res) / $cap * 100)) : 0;
         [$rate['vacancy'], $rate['vacancy_tone']] = vacancy_of($rate['available'], $cap);
         $l['rates'][$type] = $rate;
     }
     $l['vehicles'] = array_keys($l['rates']);
+    $l['entrance_list'] = lot_entrances($l);
+    $l['reserve_slots'] = array_sum(array_column($l['rates'], 'reserve_slots'));
     $l['available'] = array_sum(array_column($l['rates'], 'available'));
     $l['reserved'] = array_sum(array_column($l['rates'], 'reserved'));
     $l['pct'] = $l['total_spaces'] > 0 ? (int)round(min(100, ($l['occupied'] + $l['reserved']) / $l['total_spaces'] * 100)) : 0;
@@ -241,10 +246,10 @@ function set_lot_rates(int $lotId, array $rates): void {
     $keep = $types ? ' AND vehicle_type NOT IN (' . implode(',', array_fill(0, count($types), '?')) . ')' : '';
     db_run("DELETE FROM lot_rates WHERE lot_id = ?$keep", [$lotId, ...$types]);
     foreach ($rates as $type => $r) {
-        db_run('INSERT INTO lot_rates (lot_id, vehicle_type, capacity, initial_fee, initial_hours, hourly_rate, daily_max) VALUES (?, ?, ?, ?, ?, ?, ?)
+        db_run('INSERT INTO lot_rates (lot_id, vehicle_type, capacity, initial_fee, initial_hours, hourly_rate, daily_max, reserve_slots) VALUES (?, ?, ?, ?, ?, ?, ?, ?)
                 ON DUPLICATE KEY UPDATE capacity = VALUES(capacity), initial_fee = VALUES(initial_fee), initial_hours = VALUES(initial_hours),
-                hourly_rate = VALUES(hourly_rate), daily_max = VALUES(daily_max)',
-            [$lotId, $type, $r['capacity'], $r['initial_fee'], $r['initial_hours'], $r['hourly_rate'], $r['daily_max']]);
+                hourly_rate = VALUES(hourly_rate), daily_max = VALUES(daily_max), reserve_slots = VALUES(reserve_slots)',
+            [$lotId, $type, $r['capacity'], $r['initial_fee'], $r['initial_hours'], $r['hourly_rate'], $r['daily_max'], min((int)($r['reserve_slots'] ?? 0), (int)$r['capacity'])]);
     }
 }
 
@@ -265,6 +270,11 @@ function set_lot_amenities(int $lotId, array $codes): void {
         $marks = implode(',', array_fill(0, count($codes), '?'));
         db_run("INSERT INTO lot_amenities (lot_id, amenity_id) SELECT ?, id FROM amenities WHERE code IN ($marks)", [$lotId, ...$codes]);
     }
+}
+
+/** The gates of a business, as listed by the owner; a guard's post is one of them. */
+function lot_entrances(array $l): array {
+    return array_values(array_filter(array_map('trim', explode("\n", (string)($l['entrances'] ?? ''))), 'strlen')) ?: ['Main entrance'];
 }
 
 /** Opening hours for each weekday: [day, hours, is_today]. */
@@ -337,7 +347,8 @@ function validate_lot_input(): array {
         'amenities' => array_values(array_intersect(array_keys(amenities()), array_filter((array)($_POST['amenities'] ?? []), 'is_string'))),
         'latitude' => input('latitude'), 'longitude' => input('longitude'),
         'grace_minutes' => input('grace_minutes', '0'),
-        'reservation_grace' => input('reservation_grace', '10'), 'reserve_cap_pct' => input('reserve_cap_pct', '60'),
+        'reservation_grace' => input('reservation_grace', '10'), 'reservation_fee' => input('reservation_fee', '0'),
+        'entrances' => implode("\n", array_values(array_unique(array_filter(array_map('trim', explode(',', input('entrances', 'Main entrance'))), 'strlen')))),
         'is_24h' => input('is_24h') === '1' ? 1 : 0, 'opens_at' => input('opens_at'), 'closes_at' => input('closes_at'),
         'is_closed' => input('is_closed') === '1' ? 1 : 0,
         'open_days' => implode(',', array_values(array_intersect(WEEK_DAYS, array_filter((array)($_POST['open_days'] ?? []), 'is_string')))),
@@ -371,7 +382,13 @@ function validate_lot_input(): array {
     };
     $int('grace_minutes', 0, 120, 'Grace period');
     $int('reservation_grace', 5, 15, 'Reservation grace period');
-    $int('reserve_cap_pct', 0, 100, 'Reservable share');
+    if (!preg_match('/^\d{1,6}(\.\d{1,2})?$/', $d['reservation_fee'])) {
+        $err['reservation_fee'] = 'Reservation fee must be an amount from 0 to 999,999.99.';
+    }
+    $gates = $d['entrances'] === '' ? [] : explode("\n", $d['entrances']);
+    if (!$gates || count($gates) > 10 || mb_strlen($d['entrances']) > 255 || max(array_map('mb_strlen', $gates)) > 60) {
+        $err['entrances'] = 'List 1 to 10 entrances, separated by commas, each up to 60 characters.';
+    }
     [$d['rates'], $rateErrors] = validate_rate_input();
     $err += $rateErrors;
     // The pin on the map sets the coordinates; there are no coordinate fields to type in.
@@ -413,7 +430,7 @@ function validate_rate_input(): array {
         $in = is_array($_POST['rates'][$type] ?? null) ? $_POST['rates'][$type] : [];
         $val = static fn(string $k): string => is_string($in[$k] ?? null) ? trim($in[$k]) : '';
         $r = [];
-        foreach (['capacity' => [1, 10000, 'Capacity'], 'initial_hours' => [1, 24, 'Initial hours']] as $k => [$min, $max, $label]) {
+        foreach (['capacity' => [1, 10000, 'Capacity'], 'initial_hours' => [1, 24, 'Initial hours'], 'reserve_slots' => [0, 10000, 'Reservable slots']] as $k => [$min, $max, $label]) {
             $v = filter_var($val($k), FILTER_VALIDATE_INT, ['options' => ['min_range' => $min, 'max_range' => $max]]);
             if ($v === false) {
                 $err["rates[$type][$k]"] = "$label must be a whole number from $min to " . number_format($max) . '.';
@@ -431,6 +448,9 @@ function validate_rate_input(): array {
                 $r[$k] = $v;
             }
         }
+        if (isset($r['reserve_slots'], $r['capacity']) && $r['reserve_slots'] > $r['capacity']) {
+            $err["rates[$type][reserve_slots]"] = 'Reservable slots cannot be more than the slots.';
+        }
         if (isset($r['daily_max'], $r['initial_fee']) && (float)$r['daily_max'] < (float)$r['initial_fee']) {
             $err["rates[$type][daily_max]"] = 'The daily maximum cannot be lower than the initial fee.';
         }
@@ -439,9 +459,9 @@ function validate_rate_input(): array {
     return [$rates, $err];
 }
 
-const RATE_INPUTS = ['capacity', 'initial_fee', 'initial_hours', 'hourly_rate', 'daily_max'];
+const RATE_INPUTS = ['capacity', 'initial_fee', 'initial_hours', 'hourly_rate', 'daily_max', 'reserve_slots'];
 const LOT_FIELDS = ['name', 'area_id', 'lot_type', 'address', 'description', 'contact_phone', 'latitude', 'longitude',
-    'grace_minutes', 'reservation_grace', 'reserve_cap_pct', 'is_24h', 'opens_at', 'closes_at', 'open_days', 'is_closed'];
+    'grace_minutes', 'reservation_grace', 'reservation_fee', 'entrances', 'is_24h', 'opens_at', 'closes_at', 'open_days', 'is_closed'];
 
 function create_lot(int $ownerId, array $d): int {
     $cols = implode(', ', LOT_FIELDS);
@@ -531,35 +551,32 @@ function owner_totals(int $ownerId): array {
     ];
 }
 
+/** Periods of the owner's performance ranking: key => [label, start of the current period, start of the one before]. */
+const PERFORMANCE_PERIODS = ['week' => ['This Week', 'monday this week', 'monday last week'], 'month' => ['This Month', 'first day of this month', 'first day of last month'],
+    'year' => ['This Year', 'first day of january this year', 'first day of january last year']];
+
 /**
- * Figures of each of the owner's businesses, for the dashboard's statistics table: today, this month, the last
- * 30 days, upcoming reservations, and entries on each of the last 7 days (oldest first). @return array lot id => figures
+ * How each of the owner's businesses did this week, month or year so far, ranked by recorded fees, against the same
+ * stretch of the period before (e.g. Monday to Wednesday of last week). @return array{label, from, prevFrom, prevTo, rows}
  */
-function owner_lot_stats(int $ownerId): array {
-    $rows = db_all("SELECT l.id,
-            (SELECT COUNT(*) FROM parking_sessions s WHERE s.lot_id = l.id AND s.status <> 'Voided' AND s.time_in >= CURDATE()) AS entries_today,
-            (SELECT COALESCE(SUM(s.total_amount), 0) FROM parking_sessions s WHERE s.lot_id = l.id AND s.status = 'Completed' AND s.time_out >= CURDATE()) AS fees_today,
-            (SELECT COALESCE(SUM(s.total_amount), 0) FROM parking_sessions s WHERE s.lot_id = l.id AND s.status = 'Completed' AND s.time_out >= DATE_FORMAT(CURDATE(), '%Y-%m-01')) AS fees_month,
-            (SELECT COALESCE(SUM(s.total_amount), 0) FROM parking_sessions s WHERE s.lot_id = l.id AND s.status = 'Completed' AND s.is_paid = 1 AND s.time_out >= DATE_FORMAT(CURDATE(), '%Y-%m-01')) AS paid_month,
-            (SELECT COUNT(*) FROM parking_sessions s WHERE s.lot_id = l.id AND s.status = 'Completed' AND s.time_out >= CURDATE() - INTERVAL 29 DAY) AS visits_30,
-            (SELECT AVG(TIMESTAMPDIFF(SECOND, s.time_in, s.time_out)) FROM parking_sessions s WHERE s.lot_id = l.id AND s.status = 'Completed' AND s.time_out >= CURDATE() - INTERVAL 29 DAY) AS avg_secs_30,
-            (SELECT COUNT(*) FROM reservations v WHERE v.lot_id = l.id AND v.status = 'Pending') AS upcoming
-        FROM parking_lots l WHERE l.owner_id = ?", [$ownerId]);
-    $days = [];
-    foreach (db_all("SELECT s.lot_id, DATE(s.time_in) d, COUNT(*) n FROM parking_sessions s JOIN parking_lots l ON l.id = s.lot_id
-            WHERE l.owner_id = ? AND s.status <> 'Voided' AND s.time_in >= CURDATE() - INTERVAL 6 DAY GROUP BY s.lot_id, d", [$ownerId]) as $r) {
-        $days[(int)$r['lot_id']][$r['d']] = (int)$r['n'];
+function owner_performance(int $ownerId, string $period): array {
+    [$label, $start, $prevStart] = PERFORMANCE_PERIODS[$period] ?? PERFORMANCE_PERIODS['week'];
+    $from = date('Y-m-d', strtotime($start));
+    $prevFrom = date('Y-m-d', strtotime($prevStart));
+    $prevTo = date('Y-m-d H:i:s', strtotime($prevFrom) + (time() - strtotime($from)));
+    $sum = static fn(string $a, string $b): array => array_column(db_all("SELECT l.id,
+            (SELECT COALESCE(SUM(s.total_amount), 0) FROM parking_sessions s WHERE s.lot_id = l.id AND s.status = 'Completed' AND s.time_out >= ? AND s.time_out < ?) AS fees,
+            (SELECT COUNT(*) FROM parking_sessions s WHERE s.lot_id = l.id AND s.status <> 'Voided' AND s.time_in >= ? AND s.time_in < ?) AS entries
+        FROM parking_lots l WHERE l.owner_id = ?", [$a, $b, $a, $b, $ownerId]), null, 'id');
+    $now = $sum($from, date('Y-m-d H:i:s', time() + 1));
+    $before = $sum($prevFrom, $prevTo);
+    $rows = [];
+    foreach (db_all('SELECT id, name FROM parking_lots WHERE owner_id = ? AND approval_status = ?', [$ownerId, 'Approved']) as $l) {
+        $fees = (float)$now[$l['id']]['fees'];
+        $prev = (float)$before[$l['id']]['fees'];
+        $rows[] = ['id' => (int)$l['id'], 'name' => $l['name'], 'fees' => $fees, 'entries' => (int)$now[$l['id']]['entries'],
+            'prev_fees' => $prev, 'change' => $prev > 0 ? (int)round(($fees - $prev) / $prev * 100) : null];
     }
-    $out = [];
-    foreach ($rows as $r) {
-        $week = [];
-        for ($i = 6; $i >= 0; $i--) {
-            $d = date('Y-m-d', strtotime("-$i days"));
-            $week[] = ['date' => $d, 'entries' => $days[(int)$r['id']][$d] ?? 0];
-        }
-        $out[(int)$r['id']] = ['entries_today' => (int)$r['entries_today'], 'fees_today' => (float)$r['fees_today'], 'fees_month' => (float)$r['fees_month'],
-            'paid_month' => (float)$r['paid_month'], 'visits_30' => (int)$r['visits_30'], 'avg_secs_30' => $r['avg_secs_30'] !== null ? (float)$r['avg_secs_30'] : null,
-            'upcoming' => (int)$r['upcoming'], 'week' => $week];
-    }
-    return $out;
+    usort($rows, static fn($a, $b) => [$b['fees'], $b['entries']] <=> [$a['fees'], $a['entries']]);
+    return ['label' => $label, 'from' => $from, 'prevFrom' => $prevFrom, 'prevTo' => $prevTo, 'rows' => $rows];
 }

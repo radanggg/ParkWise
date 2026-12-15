@@ -1,5 +1,5 @@
 <?php
-/** @var array $lots up to 6 businesses, $barangays every barangay with its lots count, $map coverage_map(); int $lotCount, $freeNow */
+/** @var array $lots the 3 top-rated businesses, $barangays every barangay with its lots count, $map coverage_map(); int $lotCount, $freeNow */
 $slides = ['1543465077-db45d34b88a5', '1621929747188-0b4dc28498d2', '1590674899484-d5640e854abe'];
 $withParking = count(array_filter($barangays, static fn($b) => $b['lots'] > 0));
 ?>

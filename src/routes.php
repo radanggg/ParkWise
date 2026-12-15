@@ -10,6 +10,8 @@ return [
     '' => ['GET', 'public', 'page_landing'],
     'find' => ['GET', 'public', 'page_find'],
     'lot' => ['GET', 'public', 'page_lot'],
+    // A business's full details as a profile, fetched into a pop-up on Find Parking (no page change).
+    'lot/profile' => ['GET', 'public', 'lot_profile'],
     'login' => ['GET', 'guest', 'page_login'],
     'login/submit' => ['POST', 'guest', 'do_login'],
     // Owners start as customers (Become an Owner); the old Register Your Business address leads to sign-up.

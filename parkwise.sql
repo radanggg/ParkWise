@@ -40,10 +40,13 @@ CREATE TABLE users (
   -- Set when the person confirmed their email with a code. Sign-up accounts cannot sign in before that.
   email_verified_at DATETIME DEFAULT NULL,
   -- Customers' identity, given at sign-up and checked by the Super Admin. Files are in storage/documents.
+  -- Front and back of each card, taken with the camera at sign-up (accounts from before December 16, 2026 have only the front).
   id_type VARCHAR(40) DEFAULT NULL,
   id_file VARCHAR(255) DEFAULT NULL,
+  id_file_back VARCHAR(255) DEFAULT NULL,
   license_no VARCHAR(30) DEFAULT NULL,
   license_file VARCHAR(255) DEFAULT NULL,
+  license_file_back VARCHAR(255) DEFAULT NULL,
   id_status ENUM('none','pending','verified','rejected') NOT NULL DEFAULT 'none',
   id_note TEXT DEFAULT NULL,
   UNIQUE KEY email (email)
@@ -120,10 +123,12 @@ CREATE TABLE parking_lots (
   longitude DECIMAL(10,7) DEFAULT NULL,
   -- Free minutes before any fee; applies to every vehicle type. Capacity and rates are in lot_rates.
   grace_minutes INT NOT NULL DEFAULT 0,
-  -- Reservations: minutes a reserved space waits after the arrival time (5 to 15), and the share of each vehicle
-  -- type's spaces that may be reserved at once (0 turns reservations off)
+  -- Reservations: minutes a reserved space waits after the arrival time (5 to 15), and the fee added to the bill of a
+  -- reserved visit at exit. How many spaces of each vehicle type can be reserved is lot_rates.reserve_slots.
   reservation_grace TINYINT NOT NULL DEFAULT 10,
-  reserve_cap_pct TINYINT NOT NULL DEFAULT 60,
+  reservation_fee DECIMAL(10,2) NOT NULL DEFAULT 0.00,
+  -- The gates of the business, one per line; a guard's post is one of them
+  entrances VARCHAR(255) NOT NULL DEFAULT 'Main entrance',
   is_24h TINYINT(1) NOT NULL DEFAULT 1,
   opens_at TIME DEFAULT NULL,
   closes_at TIME DEFAULT NULL,
@@ -138,10 +143,11 @@ CREATE TABLE parking_lots (
   CONSTRAINT fk_lots_owner FOREIGN KEY (owner_id) REFERENCES users(id),
   CONSTRAINT fk_lots_area FOREIGN KEY (area_id) REFERENCES areas(id),
   CONSTRAINT chk_grace CHECK (grace_minutes >= 0),
-  CONSTRAINT chk_reservation_rules CHECK (reservation_grace BETWEEN 5 AND 15 AND reserve_cap_pct BETWEEN 0 AND 100)
+  CONSTRAINT chk_reservation_rules CHECK (reservation_grace BETWEEN 5 AND 15 AND reservation_fee >= 0)
 ) ENGINE=InnoDB;
 
 -- Vehicle types a business accepts, each with its own capacity and rates. Copied onto each visit at entry.
+-- reserve_slots: how many of the type's spaces customers may reserve at once (0: no reservations for that type).
 CREATE TABLE lot_rates (
   lot_id INT NOT NULL,
   vehicle_type ENUM('Car','Motorcycle') NOT NULL,
@@ -150,9 +156,10 @@ CREATE TABLE lot_rates (
   initial_hours INT NOT NULL DEFAULT 1,
   hourly_rate DECIMAL(10,2) NOT NULL,
   daily_max DECIMAL(10,2) DEFAULT NULL,
+  reserve_slots INT NOT NULL DEFAULT 0,
   PRIMARY KEY (lot_id, vehicle_type),
   CONSTRAINT fk_rates_lot FOREIGN KEY (lot_id) REFERENCES parking_lots(id) ON DELETE CASCADE,
-  CONSTRAINT chk_rate_values CHECK (capacity >= 1 AND initial_fee >= 0 AND hourly_rate >= 0 AND initial_hours >= 1 AND (daily_max IS NULL OR daily_max >= 0))
+  CONSTRAINT chk_rate_values CHECK (capacity >= 1 AND initial_fee >= 0 AND hourly_rate >= 0 AND initial_hours >= 1 AND (daily_max IS NULL OR daily_max >= 0) AND reserve_slots BETWEEN 0 AND capacity)
 ) ENGINE=InnoDB;
 
 -- Fixed amenity checklist shown on business pages and used by the Find Parking filters
@@ -213,8 +220,13 @@ CREATE TABLE guard_assignments (
   guard_id INT NOT NULL,
   lot_id INT NOT NULL,
   entrance VARCHAR(100) NOT NULL DEFAULT 'Main entrance',
-  shift_hours VARCHAR(80) NOT NULL DEFAULT '8 AM - 4 PM',
+  -- Working days and hours; an end at or before the start runs past midnight. A guard's shifts never overlap.
+  shift_days SET('Mon','Tue','Wed','Thu','Fri','Sat','Sun') NOT NULL DEFAULT 'Mon,Tue,Wed,Thu,Fri',
+  shift_start TIME NOT NULL DEFAULT '08:00:00',
+  shift_end TIME NOT NULL DEFAULT '16:00:00',
   status ENUM('Active','Suspended','Removed') NOT NULL DEFAULT 'Active',
+  -- A suspension for a set time ends by itself; NULL while suspended means until the owner reinstates
+  suspended_until DATETIME DEFAULT NULL,
   assigned_by INT DEFAULT NULL,
   created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
   UNIQUE KEY uq_guard_lot (guard_id, lot_id),
@@ -245,6 +257,8 @@ CREATE TABLE parking_sessions (
   initial_fee DECIMAL(10,2) NOT NULL DEFAULT 0.00,
   grace_minutes INT NOT NULL DEFAULT 0,
   daily_max DECIMAL(10,2) DEFAULT NULL,
+  -- The fee of the reservation this visit came from, added to total_amount at exit
+  reservation_fee DECIMAL(10,2) NOT NULL DEFAULT 0.00,
   paid_at DATETIME DEFAULT NULL,
   guard_in_id INT DEFAULT NULL,
   guard_out_id INT DEFAULT NULL,
@@ -281,8 +295,9 @@ CREATE TABLE reservations (
   last_name VARCHAR(60) NOT NULL,
   phone VARCHAR(40) NOT NULL,
   arrival_at DATETIME NOT NULL,
-  -- Copied from the business at booking, so a later change never shortens a reservation already made
+  -- Copied from the business at booking, so a later change never shortens a reservation or raises its fee
   grace_minutes TINYINT NOT NULL,
+  reservation_fee DECIMAL(10,2) NOT NULL DEFAULT 0.00,
   extended_min TINYINT NOT NULL DEFAULT 0,
   expires_at DATETIME NOT NULL,
   status ENUM('Pending','Confirmed','Completed','Cancelled','No-show') NOT NULL DEFAULT 'Pending',

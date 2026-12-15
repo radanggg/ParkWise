@@ -160,7 +160,12 @@ function import_favorites(int $userId, array $lotIds): array {
 // ---- Identity: valid ID and driver's license, given at sign-up and checked by the Super Admin ----
 
 const ID_TYPES = ['Passport', "Driver's License", 'UMID', 'PhilSys National ID', 'SSS ID', 'Postal ID', "Voter's ID", 'PRC ID'];
-const IDENTITY_FILES = ['id' => ['id_file', 'valid ID'], 'license' => ['license_file', "driver's license"]];
+/** The four camera photos: key => [column and form field, label]. Keys are also the `which` of the document link. */
+const IDENTITY_FILES = ['id' => ['id_file', 'front of your valid ID'], 'id_back' => ['id_file_back', 'back of your valid ID'],
+    'license' => ['license_file', "front of your driver's license"], 'license_back' => ['license_file_back', "back of your driver's license"]];
+
+/** The camera saves JPEG photos; identity photos are taken live, so a PDF or a saved PNG is not accepted. */
+const IDENTITY_TYPES = ['image/jpeg' => 'jpg'];
 
 /** Checks the identity fields of a form; $requireFiles false when only replacing some. @return array field => message */
 function identity_errors(bool $requireFiles = true): array {
@@ -173,7 +178,7 @@ function identity_errors(bool $requireFiles = true): array {
     }
     foreach (IDENTITY_FILES as [$field, $label]) {
         if ($requireFiles && ($_FILES[$field]['error'] ?? UPLOAD_ERR_NO_FILE) === UPLOAD_ERR_NO_FILE) {
-            $errors[$field] = "Attach a clear photo or scan of your $label.";
+            $errors[$field] = "Take a photo of the $label with the camera.";
         }
     }
     return $errors;
@@ -185,10 +190,11 @@ function license_input(): string {
 
 /** Saves the identity details and any uploaded files; they wait for the Super Admin's check again. Replaced files are deleted. */
 function save_identity(int $userId, array $stored): void {
-    $old = db_one('SELECT id_file, license_file FROM users WHERE id = ?', [$userId]);
-    db_run('UPDATE users SET id_type = ?, license_no = ?, id_file = COALESCE(?, id_file), license_file = COALESCE(?, license_file), id_status = ?, id_note = NULL WHERE id = ?',
-        [input('id_type'), license_input(), $stored['id']['path'] ?? null, $stored['license']['path'] ?? null, 'pending', $userId]);
-    foreach (['id' => 'id_file', 'license' => 'license_file'] as $k => $col) {
+    $cols = array_column(IDENTITY_FILES, 0);
+    $old = db_one('SELECT ' . implode(', ', $cols) . ' FROM users WHERE id = ?', [$userId]);
+    db_run('UPDATE users SET id_type = ?, license_no = ?, ' . implode(', ', array_map(static fn($c) => "$c = COALESCE(?, $c)", $cols)) . ', id_status = ?, id_note = NULL WHERE id = ?',
+        [input('id_type'), license_input(), ...array_map(static fn($k) => $stored[$k]['path'] ?? null, array_keys(IDENTITY_FILES)), 'pending', $userId]);
+    foreach (IDENTITY_FILES as $k => [$col]) {
         if (isset($stored[$k]) && $old[$col]) {
             @unlink(DOCUMENT_DIR . '/' . basename($old[$col]));
         }
@@ -363,10 +369,13 @@ function decide_name_request(array $admin, int $requestId, bool $approve, string
             // A valid ID sent as proof becomes the ID on file, so the name and the ID agree again. The license and the
             // identity status stay as they were. The old file is deleted unless an earlier request still shows it.
             if (in_array($r['document_type'], ID_TYPES, true)) {
-                $old = (string)db_value('SELECT id_file FROM users WHERE id = ?', [$r['user_id']]);
-                db_run('UPDATE users SET id_type = ?, id_file = ? WHERE id = ?', [$r['document_type'], $r['document_file'], $r['user_id']]);
-                if ($old !== '' && $old !== $r['document_file'] && !db_value('SELECT 1 FROM name_change_requests WHERE document_file = ?', [$old])) {
-                    @unlink(DOCUMENT_DIR . '/' . basename($old));
+                // The proof is a single file, so the back photo of the old ID no longer matches and is cleared.
+                $prev = db_one('SELECT id_file, id_file_back FROM users WHERE id = ?', [$r['user_id']]);
+                db_run('UPDATE users SET id_type = ?, id_file = ?, id_file_back = NULL WHERE id = ?', [$r['document_type'], $r['document_file'], $r['user_id']]);
+                foreach ([(string)$prev['id_file'], (string)$prev['id_file_back']] as $old) {
+                    if ($old !== '' && $old !== $r['document_file'] && !db_value('SELECT 1 FROM name_change_requests WHERE document_file = ?', [$old])) {
+                        @unlink(DOCUMENT_DIR . '/' . basename($old));
+                    }
                 }
                 $idReplaced = true;
             }

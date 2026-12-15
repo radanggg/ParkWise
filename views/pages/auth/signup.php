@@ -18,14 +18,12 @@
         <?= field('password_confirm', 'Confirm Password', '', ['type' => 'password', 'required' => true, 'attrs' => 'autocomplete="new-password"']) ?>
       </div>
       <p class="hint pw-hint">Use at least 8 characters, with a letter and a number. We will email you a code to confirm your address.</p>
-      <fieldset class="form-section identity-section"><header><h3>Your Identity</h3><p>A valid ID and your driver's license keep ParkWise free of fake accounts. Only you and the ParkWise administrator can see them.</p></header>
+      <fieldset class="form-section identity-section"><header><h3>Your Identity</h3><p>A valid ID and your driver's license keep ParkWise free of fake accounts. Take a live photo of the front and back of each. Only you and the ParkWise administrator can see them.</p></header>
         <div class="form-grid">
           <?= field('id_type', 'Valid ID', '', ['required' => true, 'options' => ['' => 'Choose the ID type'] + array_combine(ID_TYPES, ID_TYPES)]) ?>
-          <?= field('id_file', 'Photo of the ID', '', ['type' => 'file', 'required' => true, 'attrs' => 'accept=".jpg,.jpeg,.png,.pdf"']) ?>
           <?= field('license_no', "Driver's License Number", '', ['required' => true, 'attrs' => 'maxlength="20" placeholder="N01-23-456789" autocapitalize="characters" autocomplete="off"']) ?>
-          <?= field('license_file', "Photo of the Driver's License", '', ['type' => 'file', 'required' => true, 'attrs' => 'accept=".jpg,.jpeg,.png,.pdf"']) ?>
         </div>
-        <p class="hint">JPG, PNG or PDF, up to 8 MB each.</p>
+        <?= partial('id_capture') ?>
       </fieldset>
       <?= partial('terms_agree') ?>
       <button class="btn btn-primary btn-block btn-lg">Create Account</button>

@@ -350,13 +350,13 @@ function do_identity_save(): void {
     $errors = identity_errors(false);
     foreach (IDENTITY_FILES as $k => [$field, $label]) {
         if (!$user[$field] && !isset($uploads[$k])) {
-            $errors[$field] = "Attach a clear photo or scan of your $label.";
+            $errors[$field] = "Take a photo of the $label with the camera.";
         }
     }
     if ($errors) {
         back_with_errors($errors, 'settings', ['tab' => 'identity']);
     }
-    [$stored, $fileErrors] = store_documents($uploads);
+    [$stored, $fileErrors] = store_documents($uploads, IDENTITY_TYPES);
     if ($fileErrors) {
         back_with_errors($fileErrors, 'settings', ['tab' => 'identity']);
     }
@@ -496,9 +496,9 @@ function page_receipt_find(): void {
 function download_document(): void {
     $d = match (query('kind')) {
         'business' => db_one('SELECT d.*, l.owner_id AS user_id FROM lot_documents d JOIN parking_lots l ON l.id = d.lot_id WHERE d.id = ?', [query_int('id')]),
-        // A customer's valid ID or driver's license (which=id|license; id = the user)
+        // A customer's valid ID or driver's license, front or back (which = a key of IDENTITY_FILES; id = the user)
         'identity' => (static function (): ?array {
-            $col = query('which') === 'license' ? 'license_file' : 'id_file';
+            $col = (IDENTITY_FILES[query('which')] ?? IDENTITY_FILES['id'])[0];
             $u = db_one("SELECT id AS user_id, $col AS file_path FROM users WHERE id = ?", [query_int('id')]);
             return $u ? $u + ['file_name' => basename((string)$u['file_path'])] : null;
         })(),

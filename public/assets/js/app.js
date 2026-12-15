@@ -237,6 +237,8 @@
     // The saved list in the Find Parking card drops a business as soon as its heart is turned off.
     $$('[data-saved-list] [data-lot-card]').forEach((c) => { c.hidden = !saved.has(c.dataset.lotCard); });
   };
+  // Hearts in content added later (a business profile pop-up) show their state too.
+  document.addEventListener('parkwise:content', paintSaved);
   document.addEventListener('click', async (e) => {
     const b = e.target.closest('[data-save]');
     if (!b) return;
@@ -455,12 +457,13 @@
     const fill = (id, keepChoice = false) => {
       const lot = lots[id];
       if (!lot) return false;
-      $$('[data-reserve-name]', reserveDialog).forEach((n) => { n.textContent = lot.name; });
-      $$('[data-reserve-grace]', reserveDialog).forEach((n) => { n.textContent = lot.grace; });
+      $$('[data-reserve-name]', form).forEach((n) => { n.textContent = lot.name; });
+      $$('[data-reserve-grace]', form).forEach((n) => { n.textContent = lot.grace; });
+      $$('[data-reserve-fee]', form).forEach((n) => { n.textContent = lot.fee; });
       form.elements.lot_id.value = id;
       form.elements.lot_name.value = lot.name;
       if ('confirm' in form.dataset) {
-        form.dataset.confirm = `Your space is held from ${reserveDialog.dataset.reserveLead} minutes before you arrive until ${lot.grace} minutes after. If you do not arrive, it counts as a no-show.`;
+        form.dataset.confirm = `Your space is held from ${reserveDialog.dataset.reserveLead} minutes before you arrive until ${lot.grace} minutes after. When you leave, ${lot.fee}. If you do not arrive, it counts as a no-show.`;
       }
       const radios = $$('input[name=vehicle_type]', form);
       radios.forEach((r) => {
@@ -479,23 +482,405 @@
       if (choice && !(keepChoice && open.some((r) => r.checked))) choice.checked = true;
       return true;
     };
+    // Inside a pop-up that has room for it (a business's details or its profile), the form shows right there instead of
+    // in a second pop-up, and goes back to its own pop-up when that one closes.
+    const home = () => { if (form.parentElement !== reserveDialog) reserveDialog.append(form); };
+    document.addEventListener('parkwise:reserve-home', home);
     document.addEventListener('click', (e) => {
+      const back = e.target.closest('[data-reserve-back]');
+      if (back) {
+        back.closest('dialog').classList.remove('is-reserving');
+        back.closest('[data-reserve-slot]').hidden = true;
+        home();
+        return;
+      }
       const b = e.target.closest('[data-reserve]');
       if (!b || !fill(b.dataset.reserve)) return;
       e.preventDefault();
+      const host = b.closest('dialog');
+      const slot = host && host !== reserveDialog ? $('[data-reserve-slot]', host) : null;
+      if (slot) {
+        slot.append(form);
+        slot.hidden = false;
+        host.classList.add('is-reserving');
+        host.dispatchEvent(new CustomEvent('parkwise:tab', { detail: 'reserve' }));
+        slot.scrollIntoView({ block: 'start' });
+        return;
+      }
+      home();
       $$('dialog[open]').forEach((d) => { if (d !== reserveDialog) d.close(); });
       if (!reserveDialog.open) reserveDialog.showModal();
     });
+    // 'close' does not bubble, so it is caught on the way down.
+    document.addEventListener('close', (e) => {
+      const host = e.target;
+      if (host === reserveDialog || !(host instanceof HTMLDialogElement) || !host.contains(form)) return;
+      host.classList.remove('is-reserving');
+      $$('[data-reserve-slot]', host).forEach((s) => { if (!s.closest('[data-tab-panel]')) s.hidden = true; });
+      home();
+    }, true);
     // Back from a failed booking (or ?reserve=1): it is already open; keep the answers sent back.
     if (reserveDialog.dataset.reserveOpen) fill(reserveDialog.dataset.reserveOpen, true);
   }
+
+  // History: a business name opens the business profile in a pop-up, fetched without leaving the page: photos, actions, and tabs for the overview, rates, reviews, photos and the reservation form.
+  const profile = $('#lotProfile');
+  if (profile) {
+    const closeBtn = '<button type="button" class="prof-close" data-close aria-label="Close">&times;</button>';
+    const showTab = (name) => {
+      $$('[data-tab]', profile).forEach((t) => t.setAttribute('aria-selected', String(t.dataset.tab === name)));
+      $$('[data-tab-panel]', profile).forEach((p) => { p.hidden = p.dataset.tabPanel !== name; });
+      if (name !== 'reserve') profile.classList.remove('is-reserving');
+    };
+    profile.addEventListener('parkwise:tab', ({ detail }) => showTab(detail));
+    profile.addEventListener('click', (e) => {
+      const tab = e.target.closest('[data-tab]');
+      if (tab && !tab.hasAttribute('data-reserve')) showTab(tab.dataset.tab);
+    });
+    const open = async (id) => {
+      document.dispatchEvent(new Event('parkwise:reserve-home'));
+      $$('dialog[open]').forEach((d) => { if (d !== profile) d.close(); });
+      profile.innerHTML = `<div class="prof-loading" role="status"><span class="prof-spin" aria-hidden="true"></span>Loading the business…${closeBtn}</div>`;
+      if (!profile.open) profile.showModal();
+      try {
+        const res = await fetch(`index.php?r=lot/profile&id=${encodeURIComponent(id)}`, { credentials: 'same-origin' });
+        if (!res.ok) throw new Error(String(res.status));
+        profile.innerHTML = await res.text();
+        profile.setAttribute('aria-labelledby', `profName-${id}`);
+        document.dispatchEvent(new CustomEvent('parkwise:content', { detail: profile }));
+      } catch {
+        profile.innerHTML = `<div class="prof-loading" role="alert">This business could not be loaded. Check the connection and try again.${closeBtn}</div>`;
+      }
+    };
+    document.addEventListener('click', (e) => {
+      const opener = e.target.closest('[data-profile]');
+      // Ctrl or Cmd + click on a name still opens the full page in a new tab.
+      if (!opener || e.ctrlKey || e.metaKey || e.shiftKey) return;
+      e.preventDefault();
+      open(opener.dataset.profile);
+    });
+  }
+
+  // Photo slideshow of a business pop-up: arrows move one photo; swiping works too, and the counter follows.
+  const slideState = (box) => {
+    const track = $('[data-slides-track]', box);
+    const i = Math.round(track.scrollLeft / Math.max(1, track.clientWidth));
+    const n = track.children.length;
+    $('[data-slide-index]', box).textContent = String(Math.min(n, i + 1));
+    $('[data-slide="-1"]', box).disabled = i <= 0;
+    $('[data-slide="1"]', box).disabled = i >= n - 1;
+  };
+  $$('[data-slides]').forEach((box) => {
+    $('[data-slides-track]', box).addEventListener('scroll', () => slideState(box), { passive: true });
+    slideState(box);
+  });
+  document.addEventListener('click', (e) => {
+    const arrow = e.target.closest('[data-slide]');
+    if (!arrow) return;
+    const track = $('[data-slides-track]', arrow.closest('[data-slides]'));
+    track.scrollBy({ left: Number(arrow.dataset.slide) * track.clientWidth });
+  });
+
+  // Statistics: line chart of the chosen figure per day, this period against the one before (dashed), like a
+  // creator-earnings dashboard. A crosshair follows the pointer (or the arrow keys) and the tooltip lists both periods.
+  $$('[data-trend]').forEach((box, boxIndex) => {
+    const data = JSON.parse($('[data-trend-data]', box).textContent);
+    const host = $('[data-trend-chart]', box);
+    const tip = $('[data-trend-tip]', box);
+    const NS = 'http://www.w3.org/2000/svg';
+    const fillId = `trendFill${boxIndex}`;
+    let metric = data.metrics[0];
+    let focus = -1;
+    let geo = null;
+    const el = (name, attrs, parent) => {
+      const n = document.createElementNS(NS, name);
+      Object.entries(attrs).forEach(([k, v]) => n.setAttribute(k, v));
+      parent.appendChild(n);
+      return n;
+    };
+    const money = new Intl.NumberFormat('en-PH', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+    const full = (v, kind) => (kind === 'money' ? `₱${money.format(v)}` : v.toLocaleString('en-PH'));
+    const short = (v, kind) => {
+      const s = v >= 1000 ? `${(v / 1000).toFixed(v >= 10000 ? 0 : 1).replace(/\.0$/, '')}k` : String(Math.round(v * 10) / 10);
+      return kind === 'money' ? `₱${s}` : s;
+    };
+    // A round top for the y axis, so the four grid steps land on readable values.
+    const niceMax = (m) => {
+      if (m <= 0) return 4;
+      const p = 10 ** Math.floor(Math.log10(m));
+      return [1, 2, 2.5, 5, 10].find((s) => s * p >= m) * p;
+    };
+    const show = (i) => {
+      const { x, y } = geo;
+      focus = i;
+      const nowV = metric.now[i] ?? 0;
+      const beforeV = metric.before[i];
+      geo.cross.setAttribute('x1', x(i));
+      geo.cross.setAttribute('x2', x(i));
+      geo.cross.setAttribute('visibility', 'visible');
+      geo.dotNow.setAttribute('cx', x(i));
+      geo.dotNow.setAttribute('cy', y(nowV));
+      geo.dotNow.setAttribute('visibility', 'visible');
+      geo.dotBefore.setAttribute('cx', x(i));
+      geo.dotBefore.setAttribute('cy', y(beforeV ?? 0));
+      geo.dotBefore.setAttribute('visibility', beforeV === undefined ? 'hidden' : 'visible');
+      tip.textContent = '';
+      const head = document.createElement('small');
+      head.textContent = metric.label;
+      tip.append(head);
+      const row = (cls, value, label) => {
+        const p = document.createElement('p');
+        p.className = cls;
+        const b = document.createElement('b');
+        b.textContent = value;
+        const s = document.createElement('span');
+        s.textContent = label;
+        p.append(document.createElement('i'), b, s);
+        tip.append(p);
+      };
+      row('is-now', full(nowV, metric.kind), data.labels[i]);
+      if (beforeV !== undefined) row('is-before', full(beforeV, metric.kind), data.prevLabels[i]);
+      tip.hidden = false;
+      const right = x(i) + 14;
+      tip.style.left = `${right + tip.offsetWidth > geo.W ? Math.max(0, x(i) - tip.offsetWidth - 14) : right}px`;
+      tip.style.top = `${Math.max(0, y(nowV) - tip.offsetHeight / 2)}px`;
+    };
+    const hide = () => {
+      focus = -1;
+      tip.hidden = true;
+      ['cross', 'dotNow', 'dotBefore'].forEach((k) => geo[k].setAttribute('visibility', k !== 'cross' && geo.n === 1 ? 'visible' : 'hidden'));
+    };
+    const draw = () => {
+      const W = Math.max(280, host.clientWidth);
+      const H = 260;
+      const L = 56;
+      const R = 14;
+      const T = 14;
+      const B = 30;
+      const n = metric.now.length;
+      const max = niceMax(Math.max(0, ...metric.now, ...metric.before));
+      const x = (i) => L + (n === 1 ? (W - L - R) / 2 : (i * (W - L - R)) / (n - 1));
+      const y = (v) => T + (H - T - B) * (1 - v / max);
+      host.textContent = '';
+      const svg = el('svg', { viewBox: `0 0 ${W} ${H}`, width: W, height: H, 'aria-hidden': 'true' }, host);
+      const grad = el('linearGradient', { id: fillId, x1: 0, x2: 0, y1: 0, y2: 1 }, el('defs', {}, svg));
+      el('stop', { offset: '0%', 'stop-color': '#1263a8', 'stop-opacity': '.22' }, grad);
+      el('stop', { offset: '100%', 'stop-color': '#1263a8', 'stop-opacity': '0' }, grad);
+      for (let s = 0; s <= 4; s++) {
+        const v = (max * s) / 4;
+        el('line', { x1: L, x2: W - R, y1: y(v), y2: y(v), class: s ? 'tr-grid' : 'tr-base' }, svg);
+        el('text', { x: L - 8, y: y(v) + 4, class: 'tr-ylab', 'text-anchor': 'end' }, svg).textContent = short(v, metric.kind);
+      }
+      // Date labels about every 80px, always the first and the last.
+      const step = Math.max(1, Math.ceil(n / Math.max(2, Math.floor((W - L - R) / 80))));
+      data.labels.forEach((label, i) => {
+        const last = i === n - 1;
+        if (!last && (i % step || n - 1 - i < step * 0.6)) return;
+        const anchor = n === 1 ? 'middle' : i === 0 ? 'start' : last ? 'end' : 'middle';
+        el('text', { x: x(i), y: H - 8, class: 'tr-xlab', 'text-anchor': anchor }, svg).textContent = label;
+      });
+      const line = (vals) => vals.map((v, i) => `${i ? 'L' : 'M'}${x(i).toFixed(1)} ${y(v).toFixed(1)}`).join(' ');
+      if (n > 1) {
+        el('path', { d: `${line(metric.now)} L${x(n - 1)} ${y(0)} L${x(0)} ${y(0)} Z`, fill: `url(#${fillId})` }, svg);
+        el('path', { d: line(metric.before.slice(0, n)), class: 'tr-before' }, svg);
+        el('path', { d: line(metric.now), class: 'tr-now' }, svg);
+      }
+      geo = { W, L, R, n, x, y };
+      geo.cross = el('line', { y1: T, y2: H - B, class: 'tr-cross', visibility: 'hidden' }, svg);
+      geo.dotBefore = el('circle', { r: 4.5, class: 'tr-dot-before', cx: x(0), cy: y(metric.before[0] ?? 0), visibility: n === 1 ? 'visible' : 'hidden' }, svg);
+      geo.dotNow = el('circle', { r: 5, class: 'tr-dot-now', cx: x(0), cy: y(metric.now[0] ?? 0), visibility: n === 1 ? 'visible' : 'hidden' }, svg);
+      if (focus >= 0) show(Math.min(focus, n - 1));
+    };
+    const indexAt = (clientX) => {
+      const px = clientX - host.getBoundingClientRect().left;
+      return geo.n === 1 ? 0 : Math.max(0, Math.min(geo.n - 1, Math.round(((px - geo.L) / (geo.W - geo.L - geo.R)) * (geo.n - 1))));
+    };
+    host.tabIndex = 0;
+    host.addEventListener('pointermove', (e) => show(indexAt(e.clientX)));
+    host.addEventListener('pointerleave', hide);
+    host.addEventListener('blur', hide);
+    host.addEventListener('keydown', (e) => {
+      if (!['ArrowLeft', 'ArrowRight', 'Home', 'End'].includes(e.key)) return;
+      e.preventDefault();
+      const last = geo.n - 1;
+      const from = focus < 0 ? last : focus;
+      show(e.key === 'Home' ? 0 : e.key === 'End' ? last : Math.max(0, Math.min(last, from + (e.key === 'ArrowLeft' ? -1 : 1))));
+    });
+    $$('[data-metric]', box).forEach((tab) => tab.addEventListener('click', () => {
+      $$('[data-metric]', box).forEach((t) => t.setAttribute('aria-selected', String(t === tab)));
+      metric = data.metrics.find((m) => m.key === tab.dataset.metric) || metric;
+      draw();
+    }));
+    draw();
+    new ResizeObserver(() => { if (Math.abs(host.clientWidth - geo.W) > 4) draw(); }).observe(host);
+  });
+
+  // Share a business: the device's share sheet when it has one, otherwise the link is copied.
+  document.addEventListener('click', async (e) => {
+    const b = e.target.closest('[data-share]');
+    if (!b) return;
+    const link = new URL(b.dataset.share, location.href).href;
+    try {
+      if (navigator.share) await navigator.share({ title: b.dataset.shareTitle || document.title, url: link });
+      else { await navigator.clipboard.writeText(link); toast('Link copied. Paste it anywhere to share this business.'); }
+    } catch (err) {
+      if (err?.name !== 'AbortError') toast(`Could not share. The link is ${link}`, 'red');
+    }
+  });
 
   // Find Parking: chips and dropdowns apply at once; typing still needs Enter or Search. Choices inside the
   // Filters pop-up wait for its Show Results button.
   $$('form[data-auto-filter]').forEach((form) => form.addEventListener('change', (e) => {
     if (e.target.closest('dialog')) return;
+    // Cars or Motorcycles first asks which of the customer's vehicles they are using (below).
+    if (e.target.matches('[data-vehicle-choose]')) return;
     if (e.target.matches('input[type=checkbox], input[type=radio], select')) form.requestSubmit();
   }));
+
+  // Find Parking, signed in: "Which car are you using?" Picking one of My Vehicles (or another) filters by its type and
+  // fills its plate into the reservation form. Closing the chooser still filters by the type.
+  const chooser = $('[data-vehicle-chooser]');
+  if (chooser) {
+    const form = chooser.closest('form');
+    const useInput = $('[data-use-input]', form);
+    const show = (type) => {
+      chooser.hidden = false;
+      $$('[data-chooser-for]', chooser).forEach((p) => { p.hidden = p.dataset.chooserFor !== type; });
+      $(`[data-chooser-for="${type}"] .vc-option`, chooser)?.focus();
+    };
+    const done = (use) => {
+      chooser.hidden = true;
+      useInput.value = use;
+      form.requestSubmit();
+    };
+    form.addEventListener('change', (e) => {
+      if (e.target.matches('[data-vehicle-choose]')) show(e.target.value);
+      else if (e.target.name === 'vehicle') useInput.value = '';
+    });
+    chooser.addEventListener('click', (e) => {
+      const option = e.target.closest('[data-use]');
+      if (option) {
+        $(`input[name=vehicle][value="${option.dataset.type}"]`, form).checked = true;
+        done(option.dataset.use);
+      } else if (e.target.closest('[data-chooser-close]')) done('');
+    });
+    document.addEventListener('click', (e) => {
+      const again = e.target.closest('[data-vehicle-reopen]');
+      if (again) { show(again.dataset.vehicleReopen); return; }
+      // Tapping the type that is already chosen asks again (no change event fires for it).
+      const current = e.target.closest('.vehicle-switch label')?.querySelector('[data-vehicle-choose]:checked');
+      if (current) { show(current.value); return; }
+      if (!chooser.hidden && !chooser.contains(e.target) && !e.target.closest('.vehicle-switch')) done('');
+    });
+    document.addEventListener('keydown', (e) => { if (e.key === 'Escape' && !chooser.hidden) done(''); });
+  }
+
+  // ID photos are taken live with the camera, front and back (partials/id_capture.php). There is no file picker:
+  // the captured frame, cropped to the card guide, goes into the slot's hidden file input as a JPEG.
+  const camDialog = $('[data-id-camera]');
+  if (camDialog && $('[data-id-capture]')) {
+    const video = $('[data-cam-video]', camDialog);
+    const msg = $('[data-cam-msg]', camDialog);
+    const shoot = $('[data-cam-shoot]', camDialog);
+    const switchBtn = $('[data-cam-switch]', camDialog);
+    let stream = null;
+    let slot = null;
+    let facing = 'environment';
+    const canUseCamera = window.isSecureContext && !!navigator.mediaDevices?.getUserMedia;
+    const unsupported = (text) => $$('[data-id-capture]').forEach((box) => {
+      const note = $('[data-cam-unsupported]', box);
+      if (text) $('[data-cam-unsupported-text]', note).textContent = text;
+      note.hidden = false;
+    });
+    if (!canUseCamera) {
+      unsupported(window.isSecureContext ? '' : 'The camera only works over a secure (https) link. Open ParkWise on your phone through its https address to take the ID photos.');
+      $$('[data-shot-take]').forEach((b) => { b.disabled = true; });
+    }
+    const stop = () => {
+      stream?.getTracks().forEach((t) => t.stop());
+      stream = null;
+      video.srcObject = null;
+      shoot.disabled = true;
+    };
+    const start = async () => {
+      stop();
+      msg.hidden = false;
+      msg.textContent = 'Starting the camera…';
+      try {
+        stream = await navigator.mediaDevices.getUserMedia({ audio: false, video: { facingMode: { ideal: facing }, width: { ideal: 1920 }, height: { ideal: 1080 } } });
+        video.srcObject = stream;
+        await video.play().catch(() => {});
+        msg.hidden = true;
+        shoot.disabled = false;
+        const cams = (await navigator.mediaDevices.enumerateDevices()).filter((d) => d.kind === 'videoinput');
+        switchBtn.hidden = cams.length < 2;
+      } catch (err) {
+        const name = err?.name || '';
+        msg.textContent = name === 'NotAllowedError' || name === 'SecurityError'
+          ? 'Camera access was blocked. Allow the camera for this site in your browser settings, then try again.'
+          : name === 'NotFoundError' || name === 'OverconstrainedError' || name === 'NotReadableError'
+            ? 'No camera is available on this device. Open ParkWise on your phone to take the ID photos.'
+            : 'The camera could not start. Close other apps using it and try again.';
+        if (name === 'NotFoundError') unsupported('');
+      }
+    };
+    document.addEventListener('click', (e) => {
+      const take = e.target.closest('[data-shot-take]');
+      if (!take || take.disabled) return;
+      slot = take.closest('[data-shot]');
+      $('[data-cam-title]', camDialog).textContent = slot.dataset.label;
+      camDialog.showModal();
+      start();
+    });
+    switchBtn.addEventListener('click', () => { facing = facing === 'environment' ? 'user' : 'environment'; start(); });
+    camDialog.addEventListener('close', stop);
+    shoot.addEventListener('click', () => {
+      const vw = video.videoWidth;
+      const vh = video.videoHeight;
+      if (!vw || !vh || !slot) return;
+      // The same box as .cam-guide: 78% of the width, ID-card proportions (85.6 × 54 mm), centred.
+      let cw = vw * 0.78;
+      let ch = cw * 54 / 85.6;
+      if (ch > vh * 0.9) { ch = vh * 0.9; cw = ch * 85.6 / 54; }
+      const scale = Math.min(1, 1600 / cw);
+      const canvas = document.createElement('canvas');
+      canvas.width = Math.round(cw * scale);
+      canvas.height = Math.round(ch * scale);
+      canvas.getContext('2d').drawImage(video, (vw - cw) / 2, (vh - ch) / 2, cw, ch, 0, 0, canvas.width, canvas.height);
+      const target = slot;
+      canvas.toBlob((blob) => {
+        if (!blob) return;
+        const input = $('[data-shot-input]', target);
+        const dt = new DataTransfer();
+        dt.items.add(new File([blob], `${input.name}.jpg`, { type: 'image/jpeg' }));
+        input.files = dt.files;
+        const img = $('[data-shot-preview]', target);
+        if (img.src.startsWith('blob:')) URL.revokeObjectURL(img.src);
+        img.src = URL.createObjectURL(blob);
+        img.hidden = false;
+        $('[data-shot-empty]', target).hidden = true;
+        $('[data-shot-status]', target).textContent = 'Photo taken';
+        $('[data-shot-take-label]', target).textContent = 'Retake';
+        target.classList.add('is-taken');
+        target.classList.remove('has-error');
+        $('.field-error', target)?.remove();
+        camDialog.close();
+      }, 'image/jpeg', 0.9);
+    });
+    // Before any other submit handling (the sign-up confirmation): every required photo must be taken.
+    document.addEventListener('submit', (e) => {
+      const missing = $$('[data-shot][data-required]', e.target).filter((s) => !$('[data-shot-input]', s).files.length);
+      if (!missing.length) return;
+      e.preventDefault();
+      e.stopImmediatePropagation();
+      missing.forEach((s) => {
+        s.classList.add('has-error');
+        if (!$('.field-error', s)) $('.id-shot-info', s).append(Object.assign(document.createElement('p'), { className: 'field-error', textContent: `Take a photo of the ${s.dataset.label.charAt(0).toLowerCase()}${s.dataset.label.slice(1)}.` }));
+      });
+      missing[0].scrollIntoView({ behavior: 'smooth', block: 'center' });
+      $('[data-shot-take]', missing[0]).focus({ preventScroll: true });
+    }, true);
+  }
 
   // Business page: highlight the section in view
   const sectionNav = $('[data-section-nav]');

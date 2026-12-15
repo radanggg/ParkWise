@@ -6,15 +6,17 @@
  * @var array $lots businesses on the page; array $form reservation_form(); string $from find|lot; ?int $openLot opens at load
  */
 $book = [];
+// What a reservation adds to the bill at exit, in words; shown before booking.
+$feeNote = static fn(array $l): string => (float)$l['reservation_fee'] > 0 ? 'a ' . money($l['reservation_fee']) . ' reservation fee is added' : 'there is no reservation fee';
 foreach ($lots as $l) {
     if ($l['owner_id'] !== uid() && ($types = reservable_types($l))) {
-        $book[$l['id']] = ['name' => $l['name'], 'types' => $types, 'grace' => (int)$l['reservation_grace']];
+        $book[$l['id']] = ['name' => $l['name'], 'types' => $types, 'grace' => (int)$l['reservation_grace'], 'fee' => $feeNote($l)];
     }
 }
 // Back from a failed booking: open again on the same business, even when the list no longer shows it.
 $retry = old('reserve_form') === '1' ? (int)old('lot_id') : 0;
 if ($retry && !isset($book[$retry]) && ($l = find_public_lot($retry)) && $l['owner_id'] !== uid() && ($types = reservable_types($l))) {
-    $book[$retry] = ['name' => $l['name'], 'types' => $types, 'grace' => (int)$l['reservation_grace']];
+    $book[$retry] = ['name' => $l['name'], 'types' => $types, 'grace' => (int)$l['reservation_grace'], 'fee' => $feeNote($l)];
 }
 $open = $retry ?: (int)($openLot ?? 0);
 $open = isset($book[$open]) ? $open : 0;
@@ -29,7 +31,7 @@ $chosen = old('vehicle_type', $p['vehicle_type']);
 <dialog class="modal review-pop res-pop" id="reserveDialog" aria-labelledby="reserveTitle" data-reserve-lots="<?= e(json_encode($book)) ?>"
   data-reserve-pref="<?= e($chosen) ?>" data-reserve-lead="<?= RESERVATION_LEAD_MINUTES ?>"<?= $open ? ' data-reserve-open="' . $open . '" data-autoopen' : '' ?>>
   <form class="form" method="post" action="<?= e(url('reserve/submit')) ?>"<?= $canBook ? confirm_attrs(['title' => 'Confirm your reservation', 'tone' => 'primary', 'icon' => 'calendar', 'ok' => 'Confirm Reservation',
-    'text' => 'Your space is held from ' . RESERVATION_LEAD_MINUTES . ' minutes before you arrive until ' . $first['grace'] . ' minutes after. If you do not arrive, it counts as a no-show.',
+    'text' => 'Your space is held from ' . RESERVATION_LEAD_MINUTES . ' minutes before you arrive until ' . $first['grace'] . ' minutes after. When you leave, ' . $first['fee'] . '. If you do not arrive, it counts as a no-show.',
     'summary' => ['Business' => 'lot_name', 'Vehicle' => 'vehicle_type', 'Plate Number' => 'plate', 'Arrival' => 'arrival', 'Driver' => 'first_name middle_name last_name', 'Contact Number' => 'phone']]) : '' ?>>
     <?= csrf_field() ?>
     <input type="hidden" name="reserve_form" value="1">
@@ -67,7 +69,7 @@ $chosen = old('vehicle_type', $p['vehicle_type']);
         <div class="form-grid">
           <?= field('phone', 'Contact Number', $p['phone'], ['type' => 'tel', 'required' => true, 'id' => '-r', 'attrs' => 'maxlength="20" autocomplete="tel" placeholder="0917 123 4567"']) ?>
         </div>
-        <p class="res-pop-note"><?= icon('clock', 16) ?><span>Held from <?= RESERVATION_LEAD_MINUTES ?> minutes before you arrive until <b data-reserve-grace><?= $first['grace'] ?></b> minutes after. No prepayment: you pay the usual rate when you leave. Cancel any time before your arrival.</span></p>
+        <p class="res-pop-note"><?= icon('clock', 16) ?><span>Held from <?= RESERVATION_LEAD_MINUTES ?> minutes before you arrive until <b data-reserve-grace><?= $first['grace'] ?></b> minutes after. No prepayment: you pay the usual rate when you leave, and <b data-reserve-fee><?= e($first['fee']) ?></b>. Cancel any time before your arrival.</span></p>
       <?php endif; ?>
     </div>
     <div class="review-pop-foot">

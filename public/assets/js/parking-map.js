@@ -139,7 +139,7 @@
     config.lots.filter((l) => l.lat !== null).forEach((lot) => {
       const marker = L.marker([lot.lat, lot.lng], { icon: pinIcon(lot), title: red ? '' : lot.name, alt: lot.name }).addTo(map);
       if (red) marker.bindTooltip(() => summary(lot), { direction: 'top', className: 'map-tip-box', opacity: 1 });
-      if (config.select) marker.on('click', () => select(lot)); else marker.bindPopup(() => popup(lot));
+      if (config.select) marker.on('click', () => select(lot)); else if (!config.plain) marker.bindPopup(() => popup(lot));
       marker.on('popupopen', () => document.querySelectorAll('[data-lot-card]').forEach((c) => {
         const on = c.dataset.lotCard === String(lot.id);
         c.classList.toggle('is-selected', on);
@@ -158,7 +158,8 @@
       const control = e.target.closest('a, button, input, label, select');
       if (control && control !== button && button?.contains(control)) return;
       const hit = button && markers.get(Number(button.dataset.showOnMap));
-      if (!hit) return;
+      // A map from a closed business profile is no longer on the page.
+      if (!hit || !panel.isConnected) return;
       // On small screens the map has just been shown, so let it measure itself first.
       setTimeout(() => {
         map.invalidateSize();
@@ -200,6 +201,7 @@
     let me = null;
     let circle = null;
     document.addEventListener('parkwise:location', ({ detail }) => {
+      if (!panel.isConnected) return;
       const point = L.latLng(detail.lat, detail.lng);
       if (!me) {
         circle = L.circle(point, { radius: detail.accuracy, color: '#1d5fd1', weight: 1, fillOpacity: 0.12, interactive: false }).addTo(map);
@@ -370,4 +372,6 @@
   document.querySelectorAll('[data-loc]').forEach(initLocation);
 
   document.querySelectorAll('[data-parking-map]').forEach(initMap);
+  // Content added later (e.g. a business profile in a pop-up) starts its own maps.
+  document.addEventListener('parkwise:content', ({ detail: root }) => root.querySelectorAll('[data-parking-map]').forEach(initMap));
 })();

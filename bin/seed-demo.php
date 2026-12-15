@@ -37,11 +37,11 @@ try {
         $o2 = create_user(split_name('Sam Rivera'), 'owner2@parkwise.test', '+63 917 222 3355', $pw, ['owner']);
         $g1 = create_user(split_name('Chris Reyes'), 'guard@parkwise.test', '+63 917 444 5566', $pw, ['guard']);
         $g2 = create_user(split_name('Pat Santos'), 'guard2@parkwise.test', '+63 917 777 8899', $pw, ['guard']);
-        $base = ['description' => null, 'contact_phone' => '+63 62 991 0000', 'grace_minutes' => 0, 'reservation_grace' => 10, 'reserve_cap_pct' => 60, 'is_24h' => 1,
+        $base = ['description' => null, 'contact_phone' => '+63 62 991 0000', 'grace_minutes' => 0, 'reservation_grace' => 10, 'reservation_fee' => '20', 'entrances' => "Main entrance\nBack gate", 'is_24h' => 1,
             'opens_at' => null, 'closes_at' => null, 'open_days' => implode(',', WEEK_DAYS), 'is_closed' => 0];
         $area = static fn(string $name): int => (int)db_value('SELECT id FROM areas WHERE name = ?', [$name]);
         $rate = static fn(int $capacity, float $fee, int $hours, float $hourly, ?float $max = null): array
-            => ['capacity' => $capacity, 'initial_fee' => $fee, 'initial_hours' => $hours, 'hourly_rate' => $hourly, 'daily_max' => $max];
+            => ['capacity' => $capacity, 'initial_fee' => $fee, 'initial_hours' => $hours, 'hourly_rate' => $hourly, 'daily_max' => $max, 'reserve_slots' => intdiv($capacity * 6, 10)];
         // Demo businesses in Zamboanga City. Names are fictional; coordinates are approximate.
         $lots = [
             create_lot($o1, ['name' => 'Pilar Street Parking', 'area_id' => $area('Zone II (Poblacion)'), 'lot_type' => 'Parking Lot', 'address' => 'Pilar Street', 'latitude' => 6.9071, 'longitude' => 122.0772,
@@ -95,8 +95,10 @@ try {
             }
         }
 
-        foreach ([[$g1, $lots[0], $o1], [$g1, $lots[1], $o1], [$g1, $lots[3], $o2], [$g2, $lots[0], $o1]] as $a) {
-            db_run('INSERT INTO guard_assignments (guard_id, lot_id, assigned_by) VALUES (?, ?, ?)', $a);
+        // Chris works days at three businesses on different weekdays; Pat covers Pilar's main entrance at night.
+        foreach ([[$g1, $lots[0], $o1, 'Main entrance', 'Mon,Tue,Wed', '06:00', '14:00'], [$g1, $lots[1], $o1, 'Main entrance', 'Thu,Fri', '06:00', '14:00'],
+                [$g1, $lots[3], $o2, 'Main entrance', 'Sat,Sun', '08:00', '16:00'], [$g2, $lots[0], $o1, 'Main entrance', 'Mon,Tue,Wed,Thu,Fri,Sat,Sun', '14:00', '22:00']] as $a) {
+            db_run('INSERT INTO guard_assignments (guard_id, lot_id, assigned_by, entrance, shift_days, shift_start, shift_end) VALUES (?, ?, ?, ?, ?, ?, ?)', $a);
         }
         $visit = static function (int $lotId, string $plate, int $in, ?int $out, bool $paid, string $type = 'Car') use ($g1): void {
             $r = db_one('SELECT r.*, l.grace_minutes FROM lot_rates r JOIN parking_lots l ON l.id = r.lot_id WHERE r.lot_id = ? AND r.vehicle_type = ?', [$lotId, $type]);
@@ -157,7 +159,8 @@ try {
             'last_name' => 'Cruz', 'phone' => '+63 917 555 1212', 'arrival' => date('Y-m-d\TH:i', (int)ceil((time() + 7200) / 300) * 300)]);
 
         // A guard added the current way: by name and contact number only, with no email or password.
-        assign_guard($lots[3], db_one('SELECT * FROM users WHERE id = ?', [$o2]), split_name('Dana Lim'), '+63 917 888 1234', 'Main entrance', '4 PM - 12 AM');
+        assign_guard($lots[3], db_one('SELECT * FROM users WHERE id = ?', [$o2]), split_name('Dana Lim'), '+63 917 888 1234', 'Main entrance',
+            ['days' => WEEK_DAYS, 'start' => '16:00', 'end' => '00:00']);
         return (string)$proof['receipt_no'];
     });
 } catch (Throwable $ex) {

@@ -15,6 +15,7 @@ $accepted = $isOld ? (array)old('vehicles', []) : ($lot ? $lot['vehicles'] : ['C
   <?= field('name', 'Business Name', $v('name'), ['required' => true, 'class' => 'full', 'attrs' => 'minlength="3" maxlength="150"']) ?>
   <?= field('lot_type', 'Parking Type', $v('lot_type', 'Parking Lot'), ['required' => true, 'options' => array_combine(LOT_TYPES, LOT_TYPES)]) ?>
   <?= field('contact_phone', 'Contact Number', $v('contact_phone'), ['type' => 'tel', 'optional' => true]) ?>
+  <?= field('entrances', 'Entrances', $isOld ? (string)old('entrances') : implode(', ', $lot ? $lot['entrance_list'] : ['Main entrance']), ['required' => true, 'class' => 'full', 'attrs' => 'maxlength="255"', 'hint' => 'The gates of the business, separated by commas, e.g. Main entrance, Back gate. Guards are posted at one of them.']) ?>
   <?= field('description', 'Description', $v('description'), ['type' => 'textarea', 'rows' => 3, 'optional' => true, 'class' => 'full', 'attrs' => 'maxlength="2000"']) ?>
 </div>
   <div class="field"><span class="legend">Amenities <span class="opt">Optional</span></span>
@@ -57,15 +58,16 @@ $accepted = $isOld ? (array)old('vehicles', []) : ($lot ? $lot['vehicles'] : ['C
         <?= field("{$p}[initial_hours]", 'Initial Hours', $r['initial_hours'] ?? 1, ['type' => 'number', 'required' => true, 'attrs' => 'min="1" max="24"']) ?>
         <?= field("{$p}[hourly_rate]", 'Succeeding Hourly Rate (₱)', $plain($r['hourly_rate'] ?? ''), ['type' => 'number', 'required' => true, 'attrs' => 'min="0" max="999999.99" step="0.01"']) ?>
         <?= field("{$p}[daily_max]", 'Daily Maximum (₱)', $plain($r['daily_max'] ?? ''), ['type' => 'number', 'optional' => true, 'attrs' => 'min="0" max="999999.99" step="0.01"', 'hint' => 'Leave empty for no limit.']) ?>
+        <?= field("{$p}[reserve_slots]", 'Reservable Slots', $r['reserve_slots'] ?? 0, ['type' => 'number', 'required' => true, 'attrs' => 'min="0" max="10000"', 'hint' => 'How many of these slots customers can reserve at once. 0 for none.']) ?>
       </fieldset>
     </div>
   <?php endforeach; ?>
   </div>
   <div class="form-grid"><?= field('grace_minutes', 'Grace Period (minutes)', $v('grace_minutes', 0), ['type' => 'number', 'attrs' => 'min="0" max="120"', 'hint' => 'Free when leaving within this time. Applies to all vehicles. Enter 0 for none.']) ?></div>
 </fieldset>
-<fieldset class="form-section"<?= $step(3) ?>><header><h3>Reservations</h3><p>Customers with an account can book a space up to <?= RESERVATION_MAX_AHEAD_HOURS ?> hours ahead. A space is held from <?= RESERVATION_LEAD_MINUTES ?> minutes before the arrival time until the grace period ends, then released as a no-show.</p></header>
+<fieldset class="form-section"<?= $step(3) ?>><header><h3>Reservations</h3><p>Set how many slots of each vehicle type can be reserved under Vehicles, Slots and Rates (0 turns reservations off). Customers with an account can book a space up to <?= RESERVATION_MAX_AHEAD_HOURS ?> hours ahead. A space is held from <?= RESERVATION_LEAD_MINUTES ?> minutes before the arrival time until the grace period ends, then released as a no-show.</p></header>
   <div class="form-grid">
-    <?= field('reserve_cap_pct', 'Reservable Share (%)', $v('reserve_cap_pct', 60), ['type' => 'number', 'attrs' => 'min="0" max="100"', 'hint' => 'Most of each vehicle type\'s capacity that can be reserved at once. The rest stays for walk-ins. Enter 0 to turn reservations off.']) ?>
+    <?= field('reservation_fee', 'Reservation Fee (₱)', $plain($v('reservation_fee', 0)) ?: '0', ['type' => 'number', 'required' => true, 'attrs' => 'min="0" max="999999.99" step="0.01"', 'hint' => 'Added to the parking fee of a reserved visit when it leaves. No prepayment. Enter 0 for none.']) ?>
     <?= field('reservation_grace', 'Reservation Grace Period (minutes)', $v('reservation_grace', 10), ['type' => 'number', 'attrs' => 'min="5" max="15"', 'hint' => 'How long after the arrival time a reserved space is held: 5 to 15 minutes.']) ?>
   </div>
 </fieldset>

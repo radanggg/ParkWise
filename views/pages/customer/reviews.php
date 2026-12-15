@@ -5,7 +5,8 @@
  * @var array $pending, $reviews, $summary, $years; bool $filtered
  */
 ?>
-<?= page_header('Reviews and Rates', 'Rate your paid visits and keep track of feedback shared with Zamboanga City parking businesses.') ?>
+<?= page_header('Reviews and Rates', 'Rate your paid visits and keep track of feedback shared with Zamboanga City parking businesses.',
+  '<a class="btn" href="' . e(url('customer/reviews', ['view' => 'history'])) . '">' . icon('clock') . 'History</a>') ?>
 
 <?php if ($pending): ?>
 <section class="rv-card" aria-labelledby="readyHeading">
@@ -30,17 +31,17 @@
   <div class="rv-head">
     <div>
       <div class="rv-title"><h2 id="yourHeading">Your Reviews</h2><?php if ((int)$summary['n']): ?><span class="rv-pill"><?= (int)$summary['n'] ?> review<?= (int)$summary['n'] === 1 ? '' : 's' ?> • <?= e(number_format((float)$summary['avg'], 1)) ?>★ avg given</span><?php endif; ?></div>
-      <p class="muted small"><?= $filtered ? count($reviews) . ' review' . (count($reviews) === 1 ? '' : 's') . ' in the selected period' : 'Showing all ' . count($reviews) . ' review' . (count($reviews) === 1 ? '' : 's') . ' across Zamboanga City' ?></p>
+      <p class="muted small"><?= $filtered ? count($reviews) . ' review' . (count($reviews) === 1 ? '' : 's') . (query('q') !== '' ? ' matching "' . e(trim(query('q'))) . '"' : ' in the selected period') : 'Showing all ' . count($reviews) . ' review' . (count($reviews) === 1 ? '' : 's') . ' across Zamboanga City' ?></p>
     </div>
   </div>
   <form class="rv-filter" method="get" action="index.php"><input type="hidden" name="r" value="customer/reviews">
-    <?= partial('period_filter', ['years' => $years, 'filtered' => $filtered, 'clear' => 'customer/reviews']) ?>
+    <?= partial('search_filter', ['id' => 'rsearch', 'label' => 'Search your reviews', 'placeholder' => 'Search business name or review words', 'route' => 'customer/reviews', 'years' => $years, 'filtered' => $filtered]) ?>
   </form>
   <?php if (!$reviews): ?>
     <div class="rv-empty">
       <span class="rv-empty-icon"><?= icon('star', 22) ?></span>
-      <h3><?= $filtered ? 'No reviews in this period' : 'No reviews yet' ?></h3>
-      <p><?= $filtered ? 'Try another day, month or year, or switch back to see your full review history.' : 'After a paid parking visit in Zamboanga City, your ratings and comments appear here.' ?></p>
+      <h3><?= $filtered ? (query('q') !== '' ? 'No reviews match your search' : 'No reviews in this period') : 'No reviews yet' ?></h3>
+      <p><?= $filtered ? 'Try another name, word, day, month or year, or switch back to see your full review history.' : 'After a paid parking visit in Zamboanga City, your ratings and comments appear here.' ?></p>
       <?= $filtered ? '<a class="btn btn-primary btn-sm" href="' . e(url('customer/reviews')) . '">View All Time</a>' : '<a class="btn btn-outline btn-sm" href="' . e(url('find')) . '">Find Parking to Visit</a>' ?>
     </div>
   <?php else: ?>

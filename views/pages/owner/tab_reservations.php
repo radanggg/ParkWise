@@ -1,18 +1,24 @@
 <?php
-/** @var array $lot, $stats, $list; string $from, $to, $status */
+/** @var array $lot, $stats, $list, $groupCounts; string $from, $to, $status (a RESERVATION_GROUPS key or "") */
 $off = !reservable_types($lot);
 ?>
-<?php if ($off): ?><div class="alert alert-amber"><span><?= icon('info', 16) ?> <?= $lot['reserve_cap_pct'] ? 'Customers cannot reserve while this business is closed or not approved.' : 'Reservations are off. Set a reservable share under Settings to let customers book.' ?></span><a class="btn btn-sm" href="<?= e(url('owner/business', ['id' => $lot['id'], 'tab' => 'settings'])) ?>">Settings</a></div><?php endif; ?>
+<?php if ($off): ?><div class="alert alert-amber"><span><?= icon('info', 16) ?> <?= $lot['reserve_slots'] ? 'Customers cannot reserve while this business is closed or not approved.' : 'Reservations are off. Set the reservable slots per vehicle type under Settings to let customers book.' ?></span><a class="btn btn-sm" href="<?= e(url('owner/business', ['id' => $lot['id'], 'tab' => 'settings'])) ?>">Settings</a></div><?php endif; ?>
 <?= stats([
   ['Reservations', (string)$stats['total'], when($from, 'M j') . ' – ' . when($to, 'M j'), '', 'calendar'],
   ['Arrived', (string)$stats['arrived'], 'Confirmed at the gate', '', 'check'],
   ['No-shows', (string)$stats['no_shows'], $stats['no_show_rate'] !== null ? $stats['no_show_rate'] . '% of decided bookings' : 'None decided yet', '', 'x'],
   ['Cancelled', (string)$stats['cancelled'], $stats['pending'] ? $stats['pending'] . ' still upcoming' : 'By customers or the system', '', 'out'],
 ]) ?>
-<section class="panel"><div class="panel-head"><h2>Reservations</h2><span class="muted small"><?= (int)$lot['reserve_cap_pct'] ?>% reservable · <?= (int)$lot['reservation_grace'] ?>-minute grace</span></div>
+<section class="panel"><div class="panel-head"><h2>Reservations</h2><span class="muted small"><?= (int)$lot['reserve_slots'] ?> reservable slots · ₱<?= e(number_format((float)$lot['reservation_fee'], 2)) ?> fee · <?= (int)$lot['reservation_grace'] ?>-minute grace</span></div>
+  <?php $base = ['id' => $lot['id'], 'tab' => 'reservations', 'from' => $from, 'to' => $to, 'q' => query('q')]; ?>
+  <nav class="pill-row res-groups" aria-label="Reservation status">
+    <a class="filter-chip-link<?= $status === '' ? ' is-on' : '' ?>" href="<?= e(url('owner/business', $base)) ?>"<?= $status === '' ? ' aria-current="page"' : '' ?>>All <b><?= array_sum($groupCounts) ?></b></a>
+    <?php foreach (RESERVATION_GROUPS as $key => [$label]): ?><a class="filter-chip-link tone-<?= $key ?><?= $status === $key ? ' is-on' : '' ?>" href="<?= e(url('owner/business', $base + ['status' => $key])) ?>"<?= $status === $key ? ' aria-current="page"' : '' ?>><?= e($label) ?> <b><?= (int)$groupCounts[$key] ?></b></a><?php endforeach; ?>
+  </nav>
   <form class="filters" method="get" action="index.php">
     <input type="hidden" name="r" value="owner/business"><input type="hidden" name="id" value="<?= $lot['id'] ?>"><input type="hidden" name="tab" value="reservations">
-    <div class="field"><label for="v-status">Status</label><select id="v-status" name="status"><option value="">All</option><?php foreach (array_keys(RESERVATION_TONES) as $s): ?><option <?= $status === $s ? 'selected' : '' ?>><?= e($s) ?></option><?php endforeach; ?></select></div>
+    <?php if ($status !== ''): ?><input type="hidden" name="status" value="<?= e($status) ?>"><?php endif; ?>
+    <div class="field field-plate"><label for="v-q">Search</label><input id="v-q" type="search" name="q" value="<?= e(query('q')) ?>" maxlength="60" placeholder="Code, plate or name"></div>
     <div class="field"><label for="v-from">Arrival from</label><input id="v-from" type="date" name="from" value="<?= e($from) ?>"></div>
     <div class="field"><label for="v-to">Arrival to</label><input id="v-to" type="date" name="to" value="<?= e($to) ?>"></div>
     <div class="filter-actions"><button class="btn btn-primary">Apply</button><a class="btn" href="<?= e(url('owner/business', ['id' => $lot['id'], 'tab' => 'reservations'])) ?>">Clear</a></div>

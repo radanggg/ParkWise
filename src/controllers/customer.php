@@ -29,7 +29,7 @@ function do_signup(): void {
     if ($errors) {
         back_with_errors($errors, 'signup');
     }
-    [$stored, $fileErrors] = store_documents(array_map(static fn($f) => $f[0], IDENTITY_FILES));
+    [$stored, $fileErrors] = store_documents(array_map(static fn($f) => $f[0], IDENTITY_FILES), IDENTITY_TYPES);
     if ($fileErrors) {
         back_with_errors($fileErrors, 'signup');
     }
@@ -127,6 +127,11 @@ function customer_vehicles_page(): void {
     } else {
         $vehicleId = 0;
     }
+    $q = mb_substr(trim(query('q')), 0, 80);
+    if ($q !== '') { // the search bar looks up the parking business name
+        $where .= ' AND l.name LIKE ?';
+        $params[] = like($q);
+    }
     if (query('unrated') === '1') { // the same visits as customer_unreviewed_visits()
         $where .= " AND s.is_paid = 1 AND s.status = 'Completed' AND NOT EXISTS (SELECT 1 FROM reviews r WHERE r.session_id = s.id)
             AND l.owner_id <> ? AND l.approval_status = 'Approved' AND l.owner_id IN (SELECT id FROM users WHERE status IN ('Active','Warned'))";
@@ -142,7 +147,7 @@ function customer_vehicles_page(): void {
         'spent' => (float)db_value("SELECT COALESCE(SUM(s.total_amount), 0) $from AND s.is_paid = 1", [uid(), ...$params]),
         'unratedLots' => count(array_unique(array_column(customer_unreviewed_visits(uid(), 500), 'lot_id'))),
         'unratedOn' => query('unrated') === '1',
-        'filtered' => $where !== '' && query('unrated') !== '1',
+        'filtered' => ($where !== '' && query('unrated') !== '1') || $q !== '',
         'years' => db_all('SELECT DISTINCT YEAR(s.time_in) AS y ' . customer_sessions_sql() . ' ORDER BY y DESC', [uid()])]);
 }
 
@@ -233,7 +238,16 @@ function customer_history(): void {
  * is the history with a day/month/year filter. Both write and edit in a pop-up on this page.
  */
 function customer_reviews(): void {
+    if (query('view') === 'history') {
+        customer_activity();
+        return;
+    }
     [$where, $params] = period_filter('r.created_at');
+    $q = mb_substr(trim(query('q')), 0, 80);
+    if ($q !== '') { // the search bar looks up the business name or the words of the review
+        $where .= ' AND (l.name LIKE ? OR r.comment LIKE ?)';
+        array_push($params, like($q), like($q));
+    }
     $base = 'FROM reviews r JOIN parking_lots l ON l.id = r.lot_id JOIN areas a ON a.id = l.area_id LEFT JOIN parking_sessions s ON s.id = r.session_id WHERE r.user_id = ?';
     render('customer/reviews', ['title' => 'Reviews and Rates',
         'pending' => customer_unreviewed_visits(uid(), 50),
@@ -319,4 +333,56 @@ function customer_reservation_extend(): void {
         flash($ex->getMessage(), 'error');
     }
     redirect('customer/reservation', ['id' => $id]);
+}
+
+/** Kinds of the activity history, with their label and icon. */
+const ACTIVITY_KINDS = ['review' => ['Reviews', 'star'], 'visit' => ['Visits', 'car'], 'reservation' => ['Reservations', 'calendar']];
+
+/**
+ * The whole history, like a browser history: every review, parking visit and reservation of the customer, newest first
+ * and grouped by day, with the same search and day/month/year filter as the other lists.
+ */
+function customer_activity(): void {
+    $kind = isset(ACTIVITY_KINDS[query('kind')]) ? query('kind') : '';
+    $q = mb_substr(trim(query('q')), 0, 80);
+    $limit = 300;
+    $items = [];
+    $search = static function (array $columns) use ($q): array {
+        if ($q === '') return ['', []];
+        return [' AND (' . implode(' OR ', array_map(static fn($c) => "$c LIKE ?", $columns)) . ')', array_fill(0, count($columns), like($q))];
+    };
+    if ($kind === '' || $kind === 'review') {
+        [$w, $p] = period_filter('r.created_at');
+        [$sw, $sp] = $search(['l.name', 'r.comment']);
+        foreach (db_all("SELECT r.id, r.lot_id, r.rating, r.comment, r.created_at AS at, l.name AS lot_name FROM reviews r JOIN parking_lots l ON l.id = r.lot_id
+                WHERE r.user_id = ?$w$sw ORDER BY r.created_at DESC LIMIT $limit", [uid(), ...$p, ...$sp]) as $r) {
+            $items[] = ['kind' => 'review'] + $r;
+        }
+    }
+    if ($kind === '' || $kind === 'visit') {
+        [$w, $p] = period_filter('s.time_in');
+        [$sw, $sp] = $search(['l.name', 's.plate_number', 's.receipt_no']);
+        foreach (db_all('SELECT s.id, s.lot_id, s.plate_number, s.vehicle_type, s.status, s.is_paid, s.total_amount, s.time_out, s.receipt_no, s.time_in AS at, l.name AS lot_name '
+                . customer_sessions_sql() . "$w$sw ORDER BY s.time_in DESC LIMIT $limit", [uid(), ...$p, ...$sp]) as $s) {
+            $items[] = ['kind' => 'visit'] + $s;
+        }
+    }
+    if ($kind === '' || $kind === 'reservation') {
+        [$w, $p] = period_filter('x.created_at');
+        [$sw, $sp] = $search(['l.name', 'x.plate_number', 'x.code']);
+        foreach (db_all("SELECT x.id, x.lot_id, x.code, x.plate_number, x.vehicle_type, x.status, x.arrival_at, x.created_at AS at, l.name AS lot_name
+                FROM reservations x JOIN parking_lots l ON l.id = x.lot_id WHERE x.user_id = ?$w$sw ORDER BY x.created_at DESC LIMIT $limit", [uid(), ...$p, ...$sp]) as $x) {
+            $items[] = ['kind' => 'reservation'] + $x;
+        }
+    }
+    usort($items, static fn($a, $b) => strcmp($b['at'], $a['at']));
+    $days = [];
+    foreach (array_slice($items, 0, $limit) as $item) {
+        $days[substr($item['at'], 0, 10)][] = $item;
+    }
+    [$periodWhere] = period_filter('x');
+    render('customer/activity', ['title' => 'History', 'days' => $days, 'kind' => $kind, 'count' => min(count($items), $limit), 'more' => count($items) > $limit,
+        'filtered' => $periodWhere !== '' || $q !== '' || $kind !== '',
+        'years' => db_all('SELECT y FROM (SELECT YEAR(created_at) AS y FROM reviews WHERE user_id = ? UNION SELECT YEAR(created_at) FROM reservations WHERE user_id = ?
+            UNION SELECT YEAR(s.time_in) ' . customer_sessions_sql() . ') t ORDER BY y DESC', [uid(), uid(), uid()])]);
 }

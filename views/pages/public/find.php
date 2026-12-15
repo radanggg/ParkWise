@@ -53,4 +53,4 @@ $names = amenities();
   </section>
 </div>
 
-<?php foreach ($lots as $lot): ?><?= partial('lot_info_modal', ['lot' => $lot, 'vehicle' => $vehicle, 'review' => $latestReviews[$lot['id']] ?? null, 'names' => $names, 'guest' => true]) ?><?php endforeach; ?>
+<?php foreach ($lots as $lot): ?><?= partial('lot_info_modal', ['lot' => $lot, 'vehicle' => $vehicle, 'review' => $latestReviews[$lot['id']] ?? null, 'names' => $names, 'photos' => array_slice($lotPhotos[$lot['id']] ?? [], 0, 8), 'guest' => true]) ?><?php endforeach; ?>

@@ -22,12 +22,13 @@ $post = static function (array $r, ?array $engaged) use ($user): string {
     return $out . '</footer></article>';
 };
 ?>
-<section class="welcome welcome-lg welcome-plain">
+<section class="welcome welcome-lg welcome-plain has-scene">
   <div class="welcome-copy">
     <p class="eyebrow eyebrow-light"><?= e(date('l, F j')) ?></p>
     <h1><?= e($greet) ?>, <?= e($user['first_name']) ?>.</h1>
     <p><?= $parkedNow ? 'Your vehicle is parked right now. Its time is running below.' : ($upcoming ? 'You have a reservation coming up. Details are below.' : 'Here is what drivers are saying about the places you park.') ?></p>
   </div>
+  <?= partial('greeting_scene') ?>
 </section>
 <?php if (in_array($user['id_status'], ['none', 'rejected'], true)): ?><div class="alert alert-amber"><span><?= icon('user', 16) ?> <b><?= $user['id_status'] === 'rejected' ? 'Please upload your ID again.' : 'Add your valid ID and driver\'s license.' ?></b> They confirm you are a real driver.</span><a class="btn btn-sm" href="<?= e(url('settings', ['tab' => 'identity'])) ?>">Open Settings</a></div><?php endif; ?>
 <?php foreach ($parkedNow as $s): ?><div class="alert alert-blue"><span><?= icon('car', 16) ?> <b><?= e($s['plate_number']) ?></b> is parked at <b><?= e($s['lot_name']) ?></b> since <?= e(when($s['time_in'], 'g:i A')) ?> (<span data-since="<?= strtotime($s['time_in']) ?>"><?= e(duration_label($s['time_in'])) ?></span>).</span></div><?php endforeach; ?>

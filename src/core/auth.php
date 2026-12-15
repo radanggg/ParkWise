@@ -12,8 +12,11 @@ const ROLE_LABELS = ['customer' => 'Customer', 'applicant' => 'Owner Applicant',
 const TERMS_EFFECTIVE = '2026-12-07';
 const TERMS_REQUIRED = 'Agree to the Terms and Conditions and the Data Privacy Notice to create an account.';
 const ROLE_HOME = ['customer' => 'customer/dashboard', 'applicant' => 'apply', 'owner' => 'owner/businesses', 'guard' => 'guard/dashboard', 'superadmin' => 'admin/dashboard'];
-/** When an account has several roles, the first match opens after login. */
-const ROLE_PRIORITY = ['superadmin', 'owner', 'guard', 'customer', 'applicant'];
+/**
+ * When an account has several roles, the first match opens after login. A customer who was promoted to owner still
+ * starts in the customer view; the account menu switches to the owner view.
+ */
+const ROLE_PRIORITY = ['superadmin', 'customer', 'owner', 'guard', 'applicant'];
 const LOGIN_ALLOWED = ['Active', 'Warned'];
 
 /** The signed-in user, re-read from the database on every request so suspensions and role changes apply at once. */

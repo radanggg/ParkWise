@@ -52,6 +52,7 @@ function guard_dashboard(): void {
             $checkout = db_one("SELECT * FROM parking_sessions WHERE id = ? AND lot_id = ? AND status = 'Active'", [query_int('session'), $lot['id']]);
             if ($checkout) {
                 $checkout['preview'] = parking_fee($checkout, time() - strtotime($checkout['time_in']));
+                $checkout['preview']['amount'] += (float)$checkout['reservation_fee'];
             } else {
                 flash('Vehicle is no longer parked at this business.', 'warning');
             }

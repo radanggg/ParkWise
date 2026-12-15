@@ -40,11 +40,11 @@ function owner_identity_problem(array $user): ?string {
  * @param array<int|string,string> $fields key => form field name
  * @return array{0: array stored files by key, 1: array field => message}
  */
-function store_documents(array $fields): array {
+function store_documents(array $fields, array $types = DOCUMENT_TYPES): array {
     $stored = [];
     foreach ($fields as $key => $field) {
         try {
-            $stored[$key] = store_upload($_FILES[$field], DOCUMENT_DIR, DOCUMENT_TYPES, DOCUMENT_MAX_BYTES);
+            $stored[$key] = store_upload($_FILES[$field], DOCUMENT_DIR, $types, DOCUMENT_MAX_BYTES);
         } catch (UserError $ex) {
             discard_documents($stored);
             return [[], [$field => $ex->getMessage()]];

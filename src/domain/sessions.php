@@ -107,9 +107,10 @@ function record_entry(int $lotId, array $guard, string $plateInput, string $type
                     : "No " . strtolower($type) . " spaces left for walk-ins: " . vehicle_count($held, $type) . ' reserved for arriving customers.');
             }
             $cols = implode(', ', RATE_FIELDS);
-            db_run("INSERT INTO parking_sessions (lot_id, plate_number, vehicle_type, plate_key, time_in, recorded_by, guard_in_id, $cols)
-                    VALUES (?, ?, ?, ?, NOW(), ?, ?, ?, ?, ?, ?, ?)",
-                [$lotId, $plate, $type, $key, $guard['full_name'], $guard['id'], ...array_map(static fn($f) => $rate[$f], RATE_FIELDS)]);
+            // A reserved visit carries the reservation fee agreed at booking; it is added to the bill at exit.
+            db_run("INSERT INTO parking_sessions (lot_id, plate_number, vehicle_type, plate_key, time_in, recorded_by, guard_in_id, reservation_fee, $cols)
+                    VALUES (?, ?, ?, ?, NOW(), ?, ?, ?, ?, ?, ?, ?, ?)",
+                [$lotId, $plate, $type, $key, $guard['full_name'], $guard['id'], $reservation['reservation_fee'] ?? 0, ...array_map(static fn($f) => $rate[$f], RATE_FIELDS)]);
             $id = (int)db()->lastInsertId();
             if ($reservation) {
                 db_run("UPDATE reservations SET status = 'Confirmed', session_id = ?, confirmed_by = ?, confirmed_at = NOW() WHERE id = ?", [$id, $guard['id'], $reservation['id']]);
@@ -146,6 +147,7 @@ function record_exit(int $sessionId, int $lotId, array $guard, bool $paid): arra
         }
         $out = max($s['db_now'], $s['time_in']);
         $fee = parking_fee($s, strtotime($out) - strtotime($s['time_in']));
+        $fee['amount'] = round($fee['amount'] + (float)$s['reservation_fee'], 2);
         db_run("UPDATE parking_sessions SET status = 'Completed', time_out = ?, hours = ?, total_amount = ?, guard_out_id = ?, recorded_out_by = ? WHERE id = ?",
             [$out, $fee['hours'], $fee['amount'], $guard['id'], $guard['full_name'], $sessionId]);
         if ($paid) {

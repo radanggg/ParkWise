@@ -72,13 +72,109 @@ function guard_name_keys(array $user): array {
     return array_unique([person_key((string)$user['full_name']), person_key($user['first_name'] . ' ' . $user['last_name'])]);
 }
 
+/** Shifts: working days and a start and end time; an end at or before the start runs past midnight. */
+const WEEK_MINUTES = 7 * 1440;
+/** Code of a UserError about overlapping shifts, so the form shows it beside the shift times. */
+const SHIFT_CONFLICT = 409;
+
+/** The posted shift (shift_days[], shift_start, shift_end). @return array{0: array{days: string[], start: string, end: string}, 1: array errors} */
+function shift_input(): array {
+    $days = array_values(array_intersect(WEEK_DAYS, array_filter((array)($_POST['shift_days'] ?? []), 'is_string')));
+    $shift = ['days' => $days, 'start' => input('shift_start'), 'end' => input('shift_end')];
+    $err = $days ? [] : ['shift_days' => 'Choose the days of the shift.'];
+    $time = '/^([01]\d|2[0-3]):[0-5]\d(:00)?$/';
+    if (!preg_match($time, $shift['start']) || !preg_match($time, $shift['end'])) {
+        $err['shift_start'] = 'Enter the start and end time of the shift.';
+    } elseif (substr($shift['start'], 0, 5) === substr($shift['end'], 0, 5)) {
+        $err['shift_start'] = 'A shift cannot start and end at the same time.';
+    }
+    $shift['start'] = substr($shift['start'], 0, 5);
+    $shift['end'] = substr($shift['end'], 0, 5);
+    return [$shift, $err];
+}
+
+/** A shift from an assignment row. */
+function assignment_shift(array $a): array {
+    return ['days' => $a['shift_days'] === '' ? [] : explode(',', $a['shift_days']), 'start' => substr($a['shift_start'], 0, 5), 'end' => substr($a['shift_end'], 0, 5)];
+}
+
+/** "Mon–Fri · 8:00 AM – 4:00 PM", "Every day · 10:00 PM – 6:00 AM". */
+function shift_label(array $shift): string {
+    $idx = array_map(static fn($d) => array_search($d, WEEK_DAYS, true), $shift['days']);
+    sort($idx);
+    $runs = [];
+    foreach ($idx as $i) {
+        if ($runs && end($runs)[1] === $i - 1) {
+            $runs[count($runs) - 1][1] = $i;
+        } else {
+            $runs[] = [$i, $i];
+        }
+    }
+    $days = count($idx) === 7 ? 'Every day' : implode(', ', array_map(static fn($r) => WEEK_DAYS[$r[0]] . ($r[1] > $r[0] ? ($r[1] - $r[0] > 1 ? '–' : ', ') . WEEK_DAYS[$r[1]] : ''), $runs));
+    $t = static fn(string $hm): string => date('g:i A', strtotime("2000-01-01 $hm"));
+    return $days . ' · ' . $t($shift['start']) . ' – ' . $t($shift['end']);
+}
+
+/** The minutes of the week a shift covers, as [from, to) ranges in 0..WEEK_MINUTES. */
+function shift_ranges(array $shift): array {
+    [$sh, $sm] = array_map('intval', explode(':', $shift['start']));
+    [$eh, $em] = array_map('intval', explode(':', $shift['end']));
+    $start = $sh * 60 + $sm;
+    $length = ($eh * 60 + $em - $start + 1440) % 1440 ?: 1440;
+    $out = [];
+    foreach ($shift['days'] as $d) {
+        $from = array_search($d, WEEK_DAYS, true) * 1440 + $start;
+        $to = $from + $length;
+        // Sunday night into Monday morning wraps around the week.
+        if ($to > WEEK_MINUTES) {
+            $out[] = [$from, WEEK_MINUTES];
+            $out[] = [0, $to - WEEK_MINUTES];
+        } else {
+            $out[] = [$from, $to];
+        }
+    }
+    return $out;
+}
+
+function shifts_overlap(array $a, array $b): bool {
+    foreach (shift_ranges($a) as [$f1, $t1]) {
+        foreach (shift_ranges($b) as [$f2, $t2]) {
+            if ($f1 < $t2 && $f2 < $t1) {
+                return true;
+            }
+        }
+    }
+    return false;
+}
+
+/**
+ * Why a shift cannot be given, or null. A guard works one place at a time: their shifts at this and every other
+ * business (any owner) never overlap. At one business, one guard covers an entrance at a time.
+ */
+function shift_conflict(int $guardId, int $lotId, string $entrance, array $shift, int $exceptId = 0): ?string {
+    foreach (db_all("SELECT a.*, l.name AS lot_name FROM guard_assignments a JOIN parking_lots l ON l.id = a.lot_id
+            WHERE a.guard_id = ? AND a.id <> ? AND a.status <> 'Removed'", [$guardId, $exceptId]) as $a) {
+        if (shifts_overlap($shift, assignment_shift($a))) {
+            return (int)$a['lot_id'] === $lotId ? 'This guard already has that time at this business.'
+                : "This guard already works at {$a['lot_name']} then (" . shift_label(assignment_shift($a)) . '). Choose another day or time.';
+        }
+    }
+    foreach (db_all("SELECT a.*, u.full_name FROM guard_assignments a JOIN users u ON u.id = a.guard_id
+            WHERE a.lot_id = ? AND a.guard_id <> ? AND a.id <> ? AND a.status <> 'Removed' AND a.entrance = ?", [$lotId, $guardId, $exceptId, $entrance]) as $a) {
+        if (shifts_overlap($shift, assignment_shift($a))) {
+            return "{$a['full_name']} already covers $entrance then (" . shift_label(assignment_shift($a)) . '). Choose another post, day or time.';
+        }
+    }
+    return null;
+}
+
 /**
  * Adds a guard to a business by name and contact number. Guards have no email or password: they sign in at the
  * gate by choosing the business and typing their name. A guard already working elsewhere (same name and contact
  * number, for any owner) is the same person and now also works here; otherwise the guard is created.
  * @return array{guard_id:int, existing:bool, name:string}
  */
-function assign_guard(int $lotId, array $owner, array $name, string $phone, string $entrance, string $shift): array {
+function assign_guard(int $lotId, array $owner, array $name, string $phone, string $entrance, array $shift): array {
     return db_transaction(function () use ($lotId, $owner, $name, $phone, $entrance, $shift): array {
         // Serialise adds at this business, so two guards with the same name cannot slip in together.
         $lot = db_one('SELECT id, name FROM parking_lots WHERE id = ? FOR UPDATE', [$lotId]) ?? throw new UserError('Business not found.');
@@ -103,13 +199,19 @@ function assign_guard(int $lotId, array $owner, array $name, string $phone, stri
                 throw new UserError("Another guard at this business is named {$g['full_name']}. Add a middle name or initial so each guard can sign in by name.");
             }
         }
+        // A new guard (id 0) has no other shifts yet; the post must still be free at that time.
+        if ($why = shift_conflict($guardId, $lotId, $entrance, $shift)) {
+            throw new UserError($why, SHIFT_CONFLICT);
+        }
         if (!$existing) {
             // An unusable random password: guards added here never sign in with a password.
             $guardId = create_user($name, null, $phone, bin2hex(random_bytes(24)), ['guard']);
         }
-        db_run("INSERT INTO guard_assignments (guard_id, lot_id, entrance, shift_hours, assigned_by) VALUES (?, ?, ?, ?, ?)
-                ON DUPLICATE KEY UPDATE entrance = VALUES(entrance), shift_hours = VALUES(shift_hours), assigned_by = VALUES(assigned_by), status = 'Active'",
-            [$guardId, $lotId, $entrance, $shift, $owner['id']]);
+        db_run("INSERT INTO guard_assignments (guard_id, lot_id, entrance, shift_days, shift_start, shift_end, assigned_by) VALUES (?, ?, ?, ?, ?, ?, ?)
+                ON DUPLICATE KEY UPDATE entrance = VALUES(entrance), shift_days = VALUES(shift_days), shift_start = VALUES(shift_start), shift_end = VALUES(shift_end),
+                assigned_by = VALUES(assigned_by), status = 'Active', suspended_until = NULL",
+            [$guardId, $lotId, $entrance, implode(',', $shift['days']), $shift['start'], $shift['end'], $owner['id']]);
+        $shift = shift_label($shift);
         $guardName = $existing['full_name'] ?? implode(' ', array_filter($name));
         log_activity('guard', 'Guard assigned', "$guardName · {$lot['name']}", $existing ? 'Already a guard at other businesses' : 'New guard',
             ['user_id' => $guardId, 'lot_id' => $lotId], $owner);
@@ -137,14 +239,51 @@ function find_gate_guard(int $lotId, string $typedName): ?array {
     return $hits[0] ?? null;
 }
 
-/** Changes one assignment only. The guard's other businesses are never touched. */
-function set_assignment_status(int $assignmentId, int $lotId, string $status, array $owner): void {
+/**
+ * Changes one assignment only; the guard's other businesses are never touched. A suspension may end by itself at
+ * $until (see release_due_suspensions()); without it, it lasts until the owner reinstates. Removed is "revoked".
+ */
+function set_assignment_status(int $assignmentId, int $lotId, string $status, array $owner, ?string $until = null): void {
     $a = db_one('SELECT a.*, u.full_name, l.name AS lot_name FROM guard_assignments a JOIN users u ON u.id = a.guard_id JOIN parking_lots l ON l.id = a.lot_id
         WHERE a.id = ? AND a.lot_id = ?', [$assignmentId, $lotId]) ?? throw new UserError('This guard is not assigned to this business.');
-    db_run('UPDATE guard_assignments SET status = ? WHERE id = ?', [$status, $assignmentId]);
-    $verb = ['Active' => 'reinstated', 'Suspended' => 'suspended', 'Removed' => 'removed'][$status];
-    log_activity('guard', "Guard assignment $verb", "{$a['full_name']} · {$a['lot_name']}", '', ['user_id' => $a['guard_id'], 'lot_id' => $lotId], $owner);
-    notify((int)$a['guard_id'], 'account', "Assignment $verb", "Your assignment at {$a['lot_name']} was $verb.", url('guard/dashboard'));
+    $until = $status === 'Suspended' ? $until : null;
+    db_run('UPDATE guard_assignments SET status = ?, suspended_until = ? WHERE id = ?', [$status, $until, $assignmentId]);
+    $verb = ['Active' => 'reinstated', 'Suspended' => 'suspended', 'Removed' => 'revoked'][$status];
+    $note = $until ? 'Until ' . when($until) : ($status === 'Suspended' ? 'Until reinstated' : '');
+    log_activity('guard', "Guard assignment $verb", "{$a['full_name']} · {$a['lot_name']}", $note, ['user_id' => $a['guard_id'], 'lot_id' => $lotId], $owner);
+    notify((int)$a['guard_id'], 'account', "Assignment $verb", "Your assignment at {$a['lot_name']} was $verb" . ($until ? ' until ' . when($until) : '') . '.', url('guard/dashboard'));
+}
+
+/** Changes a guard's post and shift at one business, refusing a time that overlaps their other shifts or the post's. */
+function update_assignment(int $assignmentId, int $lotId, string $entrance, array $shift, array $owner): void {
+    db_transaction(function () use ($assignmentId, $lotId, $entrance, $shift, $owner): void {
+        db_one('SELECT id FROM parking_lots WHERE id = ? FOR UPDATE', [$lotId]);
+        $a = db_one('SELECT a.*, u.full_name, l.name AS lot_name FROM guard_assignments a JOIN users u ON u.id = a.guard_id JOIN parking_lots l ON l.id = a.lot_id
+            WHERE a.id = ? AND a.lot_id = ? AND a.status <> \'Removed\'', [$assignmentId, $lotId]) ?? throw new UserError('This guard is not assigned to this business.');
+        if ($why = shift_conflict((int)$a['guard_id'], $lotId, $entrance, $shift, $assignmentId)) {
+            throw new UserError($why);
+        }
+        db_run('UPDATE guard_assignments SET entrance = ?, shift_days = ?, shift_start = ?, shift_end = ? WHERE id = ?',
+            [$entrance, implode(',', $shift['days']), $shift['start'], $shift['end'], $assignmentId]);
+        log_activity('guard', 'Guard post and shift changed', "{$a['full_name']} · {$a['lot_name']}", "$entrance · " . shift_label($shift),
+            ['user_id' => $a['guard_id'], 'lot_id' => $lotId], $owner);
+        notify((int)$a['guard_id'], 'account', 'Shift changed', "{$a['lot_name']}: $entrance, " . shift_label($shift) . '.', url('guard/dashboard'));
+    });
+}
+
+/** Suspensions for a set time end by themselves. Runs at the start of every request, like release_due_reservations(). */
+function release_due_suspensions(): int {
+    $n = 0;
+    foreach (db_all("SELECT a.*, u.full_name, l.name AS lot_name FROM guard_assignments a JOIN users u ON u.id = a.guard_id JOIN parking_lots l ON l.id = a.lot_id
+            WHERE a.status = 'Suspended' AND a.suspended_until IS NOT NULL AND a.suspended_until <= NOW() LIMIT 100") as $a) {
+        if (!db_run("UPDATE guard_assignments SET status = 'Active', suspended_until = NULL WHERE id = ? AND status = 'Suspended' AND suspended_until <= NOW()", [$a['id']])->rowCount()) {
+            continue;
+        }
+        $n++;
+        log_activity('guard', 'Guard suspension ended', "{$a['full_name']} · {$a['lot_name']}", '', ['user_id' => $a['guard_id'], 'lot_id' => $a['lot_id']], ['full_name' => 'System', 'id' => null]);
+        notify((int)$a['guard_id'], 'account', 'Suspension ended', "You can work at {$a['lot_name']} again.", url('guard/dashboard'));
+    }
+    return $n;
 }
 
 // ---- Reviews ----

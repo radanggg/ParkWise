@@ -23,9 +23,10 @@ try {
         header("Allow: $method");
         throw new HttpError(405, 'This action is not available that way.');
     }
-    // Expired reservations become no-shows before any page counts spaces. Availability does not depend on this
+    // Expired reservations become no-shows, and guard suspensions for a set time end, before any page counts spaces. Availability does not depend on this
     // (it is computed from the times); it keeps statuses, logs and reminders current without a scheduled task.
     release_due_reservations();
+    release_due_suspensions();
     $user = current_user();
 
     if ($access === 'guest' && $user) {

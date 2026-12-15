@@ -136,7 +136,7 @@ endif;
 // 4. Identity (customers).
 if ($isCustomer):
 echo $section('identity', 'verified', 'Identity Verification', 'Valid ID and driver\'s license • ' . e($idLabel), badge($user['id_status'] === 'verified' ? 'Verified' : ($user['id_status'] === 'none' ? 'Not added' : ucfirst($user['id_status'])), $idTone),
-    'identity verification valid id driver license upload', $open('identity') || $hasErrors(['id_type', 'license_no', 'id_file', 'license_file']),
+    'identity verification valid id driver license camera photo front back', $open('identity') || $hasErrors(['id_type', 'license_no', ...array_column(IDENTITY_FILES, 0)]),
     '<p class="muted small acc-lead">Only you and the ParkWise administrator can see these files.</p>' . partial('identity_panel', ['user' => $user, 'bare' => true]));
 endif;
 

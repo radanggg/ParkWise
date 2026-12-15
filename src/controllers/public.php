@@ -14,7 +14,7 @@ function page_landing(): void {
         GROUP BY a.id, a.name ORDER BY a.name');
     render('public/landing', [
         'title' => 'Find parking in Zamboanga City', 'landing' => true,
-        'lots' => array_slice($all, 0, 6), 'lotCount' => count($all),
+        'lots' => array_slice($all, 0, 3), 'lotCount' => count($all),
         'freeNow' => array_sum(array_map(static fn(array $l) => $l['state'] === 'Open' ? $l['available'] : 0, $all)),
         'barangays' => $barangays, 'map' => coverage_map($all, $barangays),
     ], 'public');
@@ -137,6 +137,11 @@ function page_find(): void {
     $ids = array_map('intval', array_unique([...array_column($lots, 'id'), ...array_column($savedLots, 'id')]));
     $latest = $ids ? db_all('SELECT r.* FROM reviews r WHERE r.id IN (SELECT MAX(id) FROM reviews WHERE lot_id IN (' . implode(',', $ids) . ') GROUP BY lot_id)') : [];
     $data['latestReviews'] = array_column($latest, null, 'lot_id');
+    // ...and shows its photos as a slideshow.
+    $data['lotPhotos'] = [];
+    foreach ($ids ? db_all('SELECT lot_id, path FROM lot_images WHERE lot_id IN (' . implode(',', $ids) . ') ORDER BY is_cover DESC, id') : [] as $p) {
+        $data['lotPhotos'][(int)$p['lot_id']][] = $p['path'];
+    }
     if (!current_user()) {
         render('public/find', maptiler_assets() + $data + ['mapPage' => true,
             'mapData' => array_map(static fn($l) => lot_map_data($l, 'lot', $vehicle ? type_figures($l, $vehicle) : []), $lots)], 'public');
@@ -144,14 +149,38 @@ function page_find(): void {
     }
     // Signed in: the map fills the page inside the account layout, so the sidebar stays. Customers reserve in a pop-up.
     $reservable = static fn(array $l): bool => is_customer() && $l['owner_id'] !== uid() && reservable_types($l) !== [];
+    // Choosing Cars or Motorcycles asks which of the customer's vehicles they are using (?use=<vehicle id>); that plate
+    // fills in the reservation form.
+    $garage = is_customer() ? customer_vehicles(uid()) : [];
+    $using = null;
+    foreach ($garage as $v) {
+        if ($vehicle && $v['vehicle_type'] === $vehicle && (int)$v['id'] === query_int('use')) {
+            $using = $v;
+        }
+    }
+    $reserveForm = is_customer() ? reservation_form(current_user()) : null;
+    if ($reserveForm && $using) {
+        $reserveForm['prefill'] = ['plate' => $using['plate_number'], 'vehicle_type' => $using['vehicle_type']] + $reserveForm['prefill'];
+    }
     render('customer/find', maptiler_assets() + $data + [
         'bare' => true, 'reservable' => array_map($reservable, array_column([...$lots, ...$savedLots], null, 'id')),
-        'savedLots' => $savedLots, 'reserveForm' => is_customer() ? reservation_form(current_user()) : null,
+        'savedLots' => $savedLots, 'reserveForm' => $reserveForm, 'garage' => $garage, 'using' => $using,
         'showSaved' => query('view') === 'saved',
         'upcoming' => is_customer() ? db_all("SELECT v.*, l.name AS lot_name FROM reservations v JOIN parking_lots l ON l.id = v.lot_id
             WHERE v.user_id = ? AND v.status = 'Pending' ORDER BY v.arrival_at", [uid()]) : [],
         'myVehicles' => is_customer() ? array_column(array_reverse(customer_vehicles(uid())), 'plate_number', 'vehicle_type') : [],
         'mapData' => array_map(static fn($l) => lot_map_data($l, 'lot', $vehicle ? type_figures($l, $vehicle) : []), $lots)]);
+}
+
+/** The full details of a business as an HTML fragment for the profile pop-up on Find Parking (lot_profile partial). */
+function lot_profile(): void {
+    $lot = find_public_lot(query_int('id')) ?? throw new HttpError(404, 'This parking business is not available.');
+    $reviews = lot_reviews($lot['id']);
+    header('Content-Type: text/html; charset=utf-8');
+    header('Cache-Control: no-store');
+    echo partial('lot_profile', ['lot' => $lot, 'images' => lot_images($lot['id']), 'reviews' => $reviews, 'summary' => rating_breakdown($reviews),
+        'mapData' => [lot_map_data($lot, 'lot')], 'guest' => !current_user(),
+        'canReserve' => is_customer() && $lot['owner_id'] !== uid() && reservable_types($lot) !== []]);
 }
 
 /** Pages anyone can open use the account layout, with its sidebar, for a signed-in user. */

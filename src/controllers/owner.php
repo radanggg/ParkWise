@@ -21,19 +21,23 @@ function owner_businesses(): void {
     }));
     $ids = array_column($lots, 'id');
     $in = $ids ? implode(',', array_fill(0, count($ids), '?')) : '0';
+    $mine = 'SELECT id FROM parking_lots WHERE owner_id = ?';
+    $period = isset(PERFORMANCE_PERIODS[query('period')]) ? query('period') : 'week';
+    // The dashboard sums up the pages of every business; the details live on each business's own pages.
+    // The Add Parking Business pop-up has a map to pin the location.
     send_security_headers('maptiler');
     render('owner/businesses', maptiler_assets() + ['title' => 'Dashboard', 'lots' => $filtered, 'allCount' => $all, 'totals' => owner_totals(uid()),
         // Per business: active guards and documents still to upload or fix, for the cards.
         'guardCounts' => array_column(db_all("SELECT lot_id, COUNT(*) n FROM guard_assignments WHERE status = 'Active' AND lot_id IN ($in) GROUP BY lot_id", $ids), 'n', 'lot_id'),
         'docState' => array_combine($ids, array_map('lot_document_state', $ids)),
-        // Every guard working at the owner's businesses, with those businesses. A guard may also work for other owners.
-        'guards' => db_all("SELECT u.id, u.full_name, u.phone, u.status AS account_status, COUNT(*) AS jobs, SUM(a.status = 'Active') AS active,
-                GROUP_CONCAT(CONCAT(l.name, IF(a.status = 'Active', '', ' (suspended)')) ORDER BY l.name SEPARATOR '|') AS businesses
-            FROM guard_assignments a JOIN users u ON u.id = a.guard_id JOIN parking_lots l ON l.id = a.lot_id
-            WHERE l.owner_id = ? AND a.status <> 'Removed' GROUP BY u.id, u.full_name, u.phone, u.status ORDER BY u.full_name", [uid()]),
-        'lotStats' => owner_lot_stats(uid()), 'allLots' => $lots,
-        'openAdd' => query('add') === '1',
-        'mapData' => array_map(static fn($l) => lot_map_data($l, 'owner/business'), $filtered)]);
+        'period' => $period, 'performance' => owner_performance(uid(), $period),
+        'summary' => [
+            'upcoming' => (int)db_value("SELECT COUNT(*) FROM reservations WHERE status = 'Pending' AND lot_id IN ($mine)", [uid()]),
+            'arrivingToday' => (int)db_value("SELECT COUNT(*) FROM reservations WHERE status = 'Pending' AND arrival_at < CURDATE() + INTERVAL 1 DAY AND lot_id IN ($mine)", [uid()]),
+            'suspended' => (int)db_value("SELECT COUNT(*) FROM guard_assignments WHERE status = 'Suspended' AND lot_id IN ($mine)", [uid()]),
+            'reviews' => db_one("SELECT COUNT(*) n, ROUND(AVG(rating), 1) avg, SUM(created_at >= CURDATE() - INTERVAL 6 DAY) week FROM reviews WHERE lot_id IN ($mine)", [uid()]),
+        ],
+        'openAdd' => query('add') === '1']);
 }
 
 
@@ -57,9 +61,11 @@ function owner_business(): void {
     $data = ['title' => $lot['name'], 'lot' => $lot, 'tab' => $tab, 'docsToFix' => lot_documents_to_fix($lot['id'])];
     switch ($tab) {
         case 'overview':
-            $data += ['today' => lot_today($lot['id']), 'images' => lot_images($lot['id']), 'mapData' => [lot_map_data($lot, 'owner/business')],
+            $week = daily_activity($lot['id'], date('Y-m-d', strtotime('-6 days')), date('Y-m-d'));
+            $data += ['today' => lot_today($lot['id']), 'week' => $week, 'mapData' => [lot_map_data($lot, 'owner/business')],
                 'guards' => lot_guards($lot['id']), 'docs' => lot_documents($lot['id']),
                 'upcoming' => count(lot_upcoming_reservations($lot['id'])),
+                'month' => db_one("SELECT COUNT(*) visits, COALESCE(SUM(total_amount), 0) fees FROM parking_sessions WHERE lot_id = ? AND status = 'Completed' AND time_out >= DATE_FORMAT(CURDATE(), '%Y-%m-01')", [$lot['id']]),
                 'recent' => db_all('SELECT * FROM parking_sessions WHERE lot_id = ? ORDER BY COALESCE(time_out, time_in) DESC, id DESC LIMIT 6', [$lot['id']])];
             break;
         case 'transactions':
@@ -74,42 +80,64 @@ function owner_business(): void {
                 [$from, $to] = [$to, $from];
             }
             $from = max($from, date('Y-m-d', strtotime("$to -366 days")));
-            $status = isset(RESERVATION_TONES[query('status')]) ? query('status') : '';
+            // The owner filters by what happened to a booking: waiting for the guard's confirmation, accepted at the gate, or not used.
+            $group = isset(RESERVATION_GROUPS[query('status')]) ? query('status') : '';
             $where = 'FROM reservations v LEFT JOIN users g ON g.id = v.confirmed_by WHERE v.lot_id = ? AND v.arrival_at >= ? AND v.arrival_at < ? + INTERVAL 1 DAY';
             $params = [$lot['id'], $from, $to];
-            if ($status !== '') {
-                $where .= ' AND v.status = ?';
-                $params[] = $status;
+            $search = trim(query('q'));
+            if ($search !== '') {
+                $where .= ' AND (v.code LIKE ? OR v.plate_number LIKE ? OR CONCAT(v.first_name, \' \', v.last_name) LIKE ?)';
+                array_push($params, like($search), like($search), like($search));
             }
-            $data += ['from' => $from, 'to' => $to, 'status' => $status, 'stats' => reservation_stats($lot['id'], $from, $to),
+            $counts = array_column(db_all("SELECT v.status, COUNT(*) n $where GROUP BY v.status", $params), 'n', 'status');
+            if ($group !== '') {
+                $statuses = RESERVATION_GROUPS[$group][1];
+                $where .= ' AND v.status IN (' . implode(',', array_fill(0, count($statuses), '?')) . ')';
+                array_push($params, ...$statuses);
+            }
+            $data += ['from' => $from, 'to' => $to, 'status' => $group, 'stats' => reservation_stats($lot['id'], $from, $to),
+                'groupCounts' => array_map(static fn($g) => array_sum(array_map(static fn($s) => (int)($counts[$s] ?? 0), $g[1])), RESERVATION_GROUPS),
                 'list' => paginate('SELECT v.*, g.full_name AS guard_name', $where, $params, 'v.arrival_at DESC, v.id DESC')];
             break;
         case 'statistics':
             [$from, $to] = date_range(14);
-            $data += ['from' => $from, 'to' => $to, 'days' => daily_activity($lot['id'], $from, $to),
+            // The same number of days just before, for the comparison line and the change of each figure.
+            $span = (int)round((strtotime($to) - strtotime($from)) / 86400) + 1;
+            $prevTo = date('Y-m-d', strtotime("$from -1 day"));
+            $prevFrom = date('Y-m-d', strtotime("$prevTo -" . ($span - 1) . ' days'));
+            $logWhere = "FROM activity_logs WHERE lot_id = ? AND category IN ('parking','reservation','guard','business') AND created_at >= ? AND created_at < ? + INTERVAL 1 DAY";
+            $logParams = [$lot['id'], $from, $to];
+            if (($search = trim(query('q'))) !== '') {
+                $logWhere .= ' AND (action LIKE ? OR target LIKE ? OR actor LIKE ? OR note LIKE ?)';
+                array_push($logParams, like($search), like($search), like($search), like($search));
+            }
+            $data += ['from' => $from, 'to' => $to, 'prevFrom' => $prevFrom, 'prevTo' => $prevTo, 'days' => daily_activity($lot['id'], $from, $to),
+                'prevDays' => daily_activity($lot['id'], $prevFrom, $prevTo),
                 'types' => type_breakdown($lot['id'], $from, $to),
                 'avgSecs' => (float)db_value("SELECT AVG(TIMESTAMPDIFF(SECOND, time_in, time_out)) FROM parking_sessions WHERE lot_id = ? AND status = 'Completed' AND time_out >= ? AND time_out < ? + INTERVAL 1 DAY", [$lot['id'], $from, $to]),
                 'peak' => db_one("SELECT HOUR(time_in) h, COUNT(*) n FROM parking_sessions WHERE lot_id = ? AND status <> 'Voided' AND time_in >= ? AND time_in < ? + INTERVAL 1 DAY GROUP BY h ORDER BY n DESC, h LIMIT 1", [$lot['id'], $from, $to]),
                 'months' => db_all("SELECT DATE_FORMAT(time_out, '%Y-%m') m, COUNT(*) n, SUM(total_amount) fees, SUM(IF(is_paid, total_amount, 0)) paid FROM parking_sessions
                     WHERE lot_id = ? AND status = 'Completed' AND time_out >= DATE_FORMAT(CURDATE(), '%Y-%m-01') - INTERVAL 11 MONTH GROUP BY m ORDER BY m DESC", [$lot['id']]),
-                'logs' => paginate('SELECT *', "FROM activity_logs WHERE lot_id = ? AND category IN ('parking','reservation','guard','business') AND created_at >= ? AND created_at < ? + INTERVAL 1 DAY",
-                    [$lot['id'], $from, $to], 'id DESC', 25)];
+                'logs' => paginate('SELECT *', $logWhere, $logParams, 'id DESC', 25)];
             break;
         case 'guards':
             $data['guards'] = lot_guards($lot['id']);
-            break;
-        case 'documents':
-            $data['docs'] = lot_documents($lot['id']);
+            // Guard History: who was added, suspended, revoked or changed, and gate sign-ins, newest first.
+            $data['history'] = db_all("SELECT * FROM activity_logs WHERE lot_id = ? AND category = 'guard' ORDER BY id DESC LIMIT 40", [$lot['id']]);
             break;
         case 'reviews':
             $data['reviews'] = lot_reviews($lot['id']);
             break;
         case 'settings':
+            // Settings has its own sections; Documents (and who can see them) is one of them. The old Documents page opens it.
+            $section = query('tab') === 'documents' ? 'documents' : query('section');
+            $data['section'] = isset(SETTINGS_SECTIONS[$section]) ? $section : 'general';
             $data['images'] = lot_images($lot['id']);
+            $data['docs'] = lot_documents($lot['id']);
             break;
     }
-    // Only the overview (map) and settings (location picker) tabs show a map.
-    if (in_array($tab, ['overview', 'settings'], true)) {
+    // Only the overview (map) and the general settings (location picker) show a map.
+    if ($tab === 'overview' || ($tab === 'settings' && $data['section'] === 'general')) {
         send_security_headers('maptiler');
         $data += maptiler_assets();
     }
@@ -189,7 +217,7 @@ function owner_photos_add(): void {
     } catch (UserError $ex) {
         flash($ex->getMessage(), 'error');
     }
-    redirect('owner/business', ['id' => $lot['id'], 'tab' => 'settings']);
+    redirect('owner/business', ['id' => $lot['id'], 'tab' => 'settings', 'section' => 'photos']);
 }
 
 function owner_photo_action(): void {
@@ -205,7 +233,7 @@ function owner_photo_action(): void {
         }
         flash('Photo removed.');
     }
-    redirect('owner/business', ['id' => $lot['id'], 'tab' => 'settings']);
+    redirect('owner/business', ['id' => $lot['id'], 'tab' => 'settings', 'section' => 'photos']);
 }
 
 function owner_business_toggle(): void {
@@ -244,20 +272,21 @@ function owner_guard_assign(): void {
     if (!preg_match('/^\+?[0-9 ()-]{7,20}$/', $phone)) {
         $errors['phone'] = 'Enter the guard\'s contact number. It tells guards with the same name apart.';
     }
-    $entrance = input('entrance') ?: 'Main entrance';
-    $shift = input('shift_hours') ?: '8 AM - 4 PM';
-    if (mb_strlen($entrance) > 100 || mb_strlen($shift) > 80) {
-        $errors['entrance'] = 'Entrance or shift is too long.';
+    $entrance = input('entrance');
+    if (!in_array($entrance, $lot['entrance_list'], true)) {
+        $errors['entrance'] = 'Choose the entrance where the guard is posted.';
     }
+    [$shift, $shiftErrors] = shift_input();
+    $errors += $shiftErrors;
     if (!$errors) {
         try {
             $added = assign_guard($lot['id'], current_user(), $name, $phone, $entrance, $shift);
         } catch (UserError $ex) {
-            $errors['first_name'] = $ex->getMessage();
+            $errors[$ex->getCode() === SHIFT_CONFLICT ? 'shift_start' : 'first_name'] = $ex->getMessage();
         }
     }
     if ($errors) {
-        back_with_errors($errors, 'owner/business', ['id' => $lot['id'], 'tab' => 'guards']);
+        back_with_errors($errors + ['_dialog' => 'addGuard'], 'owner/business', ['id' => $lot['id'], 'tab' => 'guards']);
     }
     flash($added['existing']
         ? "{$added['name']} already works as a guard at other businesses and is now a guard here too."
@@ -290,12 +319,41 @@ function owner_document_upload(): void {
     redirect('owner/business', $back);
 }
 
+/** Edit a guard's post and shift, suspend them for some days or weeks (or until reinstated), reinstate, or revoke. */
 function owner_guard_update(): void {
     $lot = posted_lot();
-    $status = ['suspend' => 'Suspended', 'reinstate' => 'Active', 'remove' => 'Removed'][input('do')] ?? throw new HttpError(400, 'Unknown action.');
-    set_assignment_status((int)input('assignment_id'), $lot['id'], $status, current_user());
-    flash('Guard assignment updated.');
-    redirect('owner/business', ['id' => $lot['id'], 'tab' => 'guards']);
+    $id = (int)input('assignment_id');
+    $back = ['id' => $lot['id'], 'tab' => 'guards'];
+    $do = input('do');
+    try {
+        if ($do === 'edit') {
+            [$shift, $errors] = shift_input();
+            if (!in_array(input('entrance'), $lot['entrance_list'], true)) {
+                $errors['entrance'] = 'Choose the entrance where the guard is posted.';
+            }
+            if (!$errors) {
+                update_assignment($id, $lot['id'], input('entrance'), $shift, current_user());
+            }
+        } elseif ($do === 'suspend') {
+            $n = filter_var(input('length'), FILTER_VALIDATE_INT, ['options' => ['min_range' => 1, 'max_range' => 52]]);
+            $unit = ['days' => 'day', 'weeks' => 'week'][input('unit')] ?? null;
+            $errors = input('unit') === 'open' || ($n && $unit) ? [] : ['length' => 'Enter how many days or weeks: 1 to 52.'];
+            if (!$errors) {
+                set_assignment_status($id, $lot['id'], 'Suspended', current_user(), input('unit') === 'open' ? null : date('Y-m-d H:i:s', strtotime("+$n $unit")));
+            }
+        } else {
+            $status = ['reinstate' => 'Active', 'remove' => 'Removed'][$do] ?? throw new HttpError(400, 'Unknown action.');
+            set_assignment_status($id, $lot['id'], $status, current_user());
+            $errors = [];
+        }
+    } catch (UserError $ex) {
+        $errors = [$do === 'edit' ? 'shift_start' : 'length' => $ex->getMessage()];
+    }
+    if ($errors) {
+        back_with_errors($errors + ['_dialog' => "$do-$id"], 'owner/business', $back);
+    }
+    flash(['edit' => 'Post and shift saved.', 'suspend' => 'Guard suspended.', 'reinstate' => 'Guard reinstated.', 'remove' => 'Guard access revoked.'][$do]);
+    redirect('owner/business', $back);
 }
 
 function owner_session_void(): void {
