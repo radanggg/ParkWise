@@ -50,7 +50,7 @@ function guard_lots(int $guardId): array {
 }
 
 function lot_guards(int $lotId): array {
-    return db_all("SELECT a.*, u.full_name, u.first_name, u.last_name, u.email, u.phone, u.status AS account_status,
+    return db_all("SELECT a.*, u.full_name, u.first_name, u.last_name, u.email, u.phone, u.photo, u.status AS account_status,
             (SELECT COUNT(*) FROM parking_sessions s WHERE s.lot_id = a.lot_id AND s.guard_in_id = a.guard_id AND s.time_in >= CURDATE()) AS entries_today
         FROM guard_assignments a JOIN users u ON u.id = a.guard_id WHERE a.lot_id = ? AND a.status <> 'Removed' ORDER BY u.full_name", [$lotId]);
 }

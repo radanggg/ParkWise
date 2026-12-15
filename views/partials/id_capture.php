@@ -30,18 +30,4 @@ $titles = ['id' => ['Valid ID', 'Front'], 'id_back' => ['Valid ID', 'Back'], 'li
   </div>
   <p class="hint">Hold each card flat inside the frame, in good light, with every word readable. Photos are taken live with your camera; files cannot be uploaded.</p>
 </div>
-<?php if (empty($GLOBALS['pw_id_camera'])): $GLOBALS['pw_id_camera'] = true; ?>
-<dialog class="modal cam-pop" id="idCamera" aria-labelledby="idCamTitle" data-id-camera>
-  <div class="modal-head"><h2 id="idCamTitle" data-cam-title>Take a Photo</h2><button type="button" class="icon-btn" data-close aria-label="Close"><?= icon('x') ?></button></div>
-  <div class="cam-stage">
-    <video data-cam-video playsinline muted autoplay></video>
-    <div class="cam-guide" aria-hidden="true"></div>
-    <p class="cam-msg" data-cam-msg role="status">Starting the camera…</p>
-  </div>
-  <p class="hint">Fit the whole card inside the frame. Avoid glare and shadows.</p>
-  <div class="form-actions cam-actions">
-    <button type="button" class="btn" data-cam-switch hidden>Switch Camera</button>
-    <button type="button" class="btn btn-primary" data-cam-shoot disabled>Capture</button>
-  </div>
-</dialog>
-<?php endif; ?>
+<?= partial('camera_dialog') ?>

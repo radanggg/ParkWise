@@ -778,7 +778,7 @@
   // ID photos are taken live with the camera, front and back (partials/id_capture.php). There is no file picker:
   // the captured frame, cropped to the card guide, goes into the slot's hidden file input as a JPEG.
   const camDialog = $('[data-id-camera]');
-  if (camDialog && $('[data-id-capture]')) {
+  if (camDialog && $('[data-shot]')) {
     const video = $('[data-cam-video]', camDialog);
     const msg = $('[data-cam-msg]', camDialog);
     const shoot = $('[data-cam-shoot]', camDialog);
@@ -787,7 +787,7 @@
     let slot = null;
     let facing = 'environment';
     const canUseCamera = window.isSecureContext && !!navigator.mediaDevices?.getUserMedia;
-    const unsupported = (text) => $$('[data-id-capture]').forEach((box) => {
+    const unsupported = (text) => $$('[data-id-capture], [data-photo-capture]').forEach((box) => {
       const note = $('[data-cam-unsupported]', box);
       if (text) $('[data-cam-unsupported-text]', note).textContent = text;
       note.hidden = false;
@@ -810,6 +810,10 @@
         stream = await navigator.mediaDevices.getUserMedia({ audio: false, video: { facingMode: { ideal: facing }, width: { ideal: 1920 }, height: { ideal: 1080 } } });
         video.srcObject = stream;
         await video.play().catch(() => {});
+        // The round face guide: 64% of the shorter side of the picture as shown (the crop uses the same share).
+        const guide = $('.cam-guide', camDialog);
+        const shown = video.getBoundingClientRect();
+        guide.style.width = camDialog.classList.contains('is-face') ? `${Math.min(shown.width, shown.height) * 0.64}px` : '';
         msg.hidden = true;
         shoot.disabled = false;
         const cams = (await navigator.mediaDevices.enumerateDevices()).filter((d) => d.kind === 'videoinput');
@@ -828,7 +832,11 @@
       const take = e.target.closest('[data-shot-take]');
       if (!take || take.disabled) return;
       slot = take.closest('[data-shot]');
+      const face = slot.dataset.camShape === 'face';
+      facing = face ? 'user' : 'environment';
+      camDialog.classList.toggle('is-face', face);
       $('[data-cam-title]', camDialog).textContent = slot.dataset.label;
+      $('[data-cam-hint]', camDialog).textContent = face ? 'Look at the camera with your whole face inside the circle, in good light.' : 'Fit the whole card inside the frame. Avoid glare and shadows.';
       camDialog.showModal();
       start();
     });
@@ -839,10 +847,12 @@
       const vh = video.videoHeight;
       if (!vw || !vh || !slot) return;
       // The same box as .cam-guide: 78% of the width, ID-card proportions (85.6 × 54 mm), centred.
-      let cw = vw * 0.78;
-      let ch = cw * 54 / 85.6;
-      if (ch > vh * 0.9) { ch = vh * 0.9; cw = ch * 85.6 / 54; }
-      const scale = Math.min(1, 1600 / cw);
+      // A face: the square around .cam-guide's circle (64% of the shorter side).
+      const face = slot.dataset.camShape === 'face';
+      let cw = face ? Math.min(vw, vh) * 0.64 : vw * 0.78;
+      let ch = face ? cw : cw * 54 / 85.6;
+      if (ch > vh * 0.9) { ch = vh * 0.9; cw = face ? ch : ch * 85.6 / 54; }
+      const scale = Math.min(1, (face ? 800 : 1600) / cw);
       const canvas = document.createElement('canvas');
       canvas.width = Math.round(cw * scale);
       canvas.height = Math.round(ch * scale);

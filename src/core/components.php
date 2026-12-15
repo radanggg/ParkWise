@@ -156,6 +156,13 @@ function rate_summary(array $lot): string {
 }
 
 /** One row of key figures. @param array<int,array{0:string,1:string,2?:string,3?:string}> $items label, value, note, attributes of the value */
+/** A person's profile picture, or their initials when they have none. $u needs id, full_name and photo. */
+function avatar(array $u, string $class = 'avatar'): string {
+    return !empty($u['photo'])
+        ? '<span class="' . e($class) . ' has-photo"><img src="' . e(url('photo', ['id' => $u['id'], 'v' => substr(md5((string)$u['photo']), 0, 8)])) . '" alt=""></span>'
+        : '<span class="' . e($class) . '">' . e(initials((string)$u['full_name'])) . '</span>';
+}
+
 function stats(array $items): string {
     $out = '<dl class="stats' . (count($items) % 4 === 0 ? ' stats-4' : '') . '">';
     foreach ($items as $i) {

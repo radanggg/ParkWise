@@ -53,8 +53,13 @@ try {
     }
     // A guard signed in at the gate by name uses the guard terminal only: no profile, password or other pages.
     if ($user && gate_lot() && !in_array($access, ['public', 'guest'], true) && !str_starts_with($route, 'guard/')
-        && !in_array($route, ['logout', 'notifications/open', 'notifications/read', 'receipt'], true)) {
+        && !in_array($route, ['logout', 'notifications/open', 'notifications/read', 'receipt', 'photo'], true)) {
         redirect('guard/dashboard');
+    }
+    // A guard works only after taking a profile picture with the camera, so owners and drivers can see who is on duty.
+    if ($user && current_role() === 'guard' && !$user['photo'] && !in_array($route, ['guard/photo', 'guard/photo/save', 'logout', 'photo'], true)
+        && !in_array($access, ['public', 'guest'], true)) {
+        redirect('guard/photo');
     }
     $passwordRoutes = ['password/change', 'profile/password', 'logout'];
     if ($user && !gate_lot() && $user['must_change_password'] && !in_array($route, $passwordRoutes, true) && $route !== 'api/occupancy') {

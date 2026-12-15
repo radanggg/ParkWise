@@ -1,7 +1,7 @@
-<?php /** The business's documents: status, file, and upload or replace. @var array $lot, $docs lot_documents() */ ?>
-<section class="panel">
-  <div class="panel-head"><div><h2>Business Documents</h2><p class="muted small">The <?= count(LOT_DOCUMENTS) ?> documents a parking business needs to operate. The ParkWise administrator verifies them before drivers can see this business.</p></div></div>
-  <div class="panel-body doc-review-grid">
+<?php /** The business's documents: status, file, and upload or replace. With $bare, only the grid (for a Settings section). @var array $lot, $docs lot_documents(); bool $bare */ $bare = !empty($bare); ?>
+<?php if (!$bare): ?><section class="panel">
+  <div class="panel-head"><div><h2>Business Documents</h2><p class="muted small">The <?= count(LOT_DOCUMENTS) ?> documents a parking business needs to operate. The ParkWise administrator verifies them before drivers can see this business.</p></div></div><?php endif; ?>
+  <div class="<?= $bare ? '' : 'panel-body ' ?>doc-review-grid">
     <?php foreach (LOT_DOCUMENTS as $type => $help): $d = $docs[$type] ?? null; $field = lot_document_field($type); ?>
     <article class="doc-card doc-status-card status-<?= e($d['status'] ?? 'missing') ?>">
       <span class="doc-icon"><?= icon(LOT_DOCUMENT_ICONS[$type], 20) ?></span>
@@ -24,4 +24,4 @@
     </article>
     <?php endforeach; ?>
   </div>
-</section>
+<?php if (!$bare): ?></section><?php endif; ?>

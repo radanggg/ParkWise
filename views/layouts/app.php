@@ -50,7 +50,7 @@ require __DIR__ . '/head.php';
     <span class="spacer"></span>
     <?= partial('notification_menu', ['items' => recent_notifications(uid(), 15), 'unread' => $unread]) ?>
     <details class="menu">
-      <summary><span class="avatar avatar-sm"><?= e(initials($me['full_name'])) ?></span><span class="menu-name"><b><?= e($me['full_name']) ?></b></span><?= icon('chevron', 16) ?></summary>
+      <summary><?= avatar($me, 'avatar avatar-sm') ?><span class="menu-name"><b><?= e($me['full_name']) ?></b></span><?= icon('chevron', 16) ?></summary>
       <div class="menu-panel">
         <div class="menu-who"><b><?= e($me['full_name']) ?></b><small><?= e($gate ? 'Guard at ' . $gate : ($me['email'] ?? ROLE_LABELS[$role])) ?></small></div><hr>
         <?php if (!$gate): ?><a href="<?= e(url('profile')) ?>"><?= icon('user') ?>View Profile</a><?php endif; ?>

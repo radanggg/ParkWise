@@ -46,9 +46,8 @@ $tone = ['Active' => 'green', 'Suspended' => 'amber'];
     <?php foreach ($guards as $g): $f = ['lot_id' => $lot['id'], 'assignment_id' => $g['id']]; $id = (int)$g['id']; $shift = assignment_shift($g); ?>
     <article class="guard-card status-<?= e(strtolower($g['status'])) ?>">
       <header>
-        <span class="avatar"><?= e(initials($g['full_name'])) ?></span>
-        <div class="grow"><h3><?= e($g['full_name']) ?></h3><small><?= icon('phone', 13) ?><?= e($g['phone'] ?? 'No contact number') ?></small></div>
-        <?= badge($g['status'], $tone[$g['status']] ?? 'grey') ?>
+        <?= avatar(['id' => $g['guard_id'], 'full_name' => $g['full_name'], 'photo' => $g['photo']], 'avatar guard-avatar') ?>
+        <div class="grow"><h3><?= e($g['full_name']) ?></h3><small><?= icon('phone', 13) ?><?= e($g['phone'] ?? 'No contact number') ?></small><?= badge($g['status'], $tone[$g['status']] ?? 'grey') ?></div>
       </header>
       <?php if ($g['status'] === 'Suspended'): ?><p class="guard-note"><?= icon('clock', 14) ?><?= $g['suspended_until'] ? 'Suspended until ' . e(when($g['suspended_until'], 'M j, Y · g:i A')) : 'Suspended until you reinstate them' ?></p><?php endif; ?>
       <?php if (!in_array($g['account_status'], LOGIN_ALLOWED, true)): ?><p class="guard-note is-red"><?= icon('info', 14) ?>Account <?= e(strtolower($g['account_status'])) ?> by the administrator</p><?php endif; ?>
@@ -57,12 +56,13 @@ $tone = ['Active' => 'green', 'Suspended' => 'amber'];
         <div><dt>Shift</dt><dd><?= e(shift_label($shift)) ?></dd></div>
         <div><dt>Entries Today</dt><dd><?= (int)$g['entries_today'] ?></dd></div>
       </dl>
-      <footer class="actions">
+      <?php if (!$g['photo']): ?><p class="guard-note is-muted"><?= icon('camera', 14) ?>No profile picture yet. They take one when they first sign in.</p><?php endif; ?>
+      <footer class="guard-actions">
         <button type="button" class="btn btn-sm" data-open="edit-<?= $id ?>"><?= icon('sliders', 15) ?>Edit Shift</button>
         <?= $g['status'] === 'Active'
           ? '<button type="button" class="btn btn-sm" data-open="suspend-' . $id . '">' . icon('clock', 15) . 'Suspend</button>'
           : action_button('owner/guard/update', $f + ['do' => 'reinstate'], 'Reinstate', 'btn btn-sm') ?>
-        <?= action_button('owner/guard/update', $f + ['do' => 'remove'], 'Revoke', 'link-btn danger', 'Revoke ' . $g['full_name'] . '\'s access to ' . $lot['name'] . '? Their other businesses are not affected.') ?>
+        <?= action_button('owner/guard/update', $f + ['do' => 'remove'], 'Revoke', 'btn btn-sm btn-danger', 'Revoke ' . $g['full_name'] . '\'s access to ' . $lot['name'] . '? Their other businesses are not affected.') ?>
       </footer>
     </article>
 

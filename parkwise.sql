@@ -39,6 +39,8 @@ CREATE TABLE users (
   terms_accepted_at DATETIME DEFAULT NULL,
   -- Set when the person confirmed their email with a code. Sign-up accounts cannot sign in before that.
   email_verified_at DATETIME DEFAULT NULL,
+  -- Profile picture (file in storage/documents). Guards take it with the camera before they can use the gate terminal.
+  photo VARCHAR(255) DEFAULT NULL,
   -- Customers' identity, given at sign-up and checked by the Super Admin. Files are in storage/documents.
   -- Front and back of each card, taken with the camera at sign-up (accounts from before December 16, 2026 have only the front).
   id_type VARCHAR(40) DEFAULT NULL,

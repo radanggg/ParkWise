@@ -527,3 +527,20 @@ function download_document(): void {
     readfile($path);
     exit;
 }
+
+/** A profile picture: shown to the person, the Super Admin, and owners of a business where the person is a guard. */
+function person_photo(): void {
+    $u = db_one('SELECT id, photo FROM users WHERE id = ?', [query_int('id')]);
+    $me = current_user();
+    $allowed = $u && $u['photo'] && ((int)$u['id'] === uid() || in_array('superadmin', $me['roles'], true)
+        || db_value('SELECT 1 FROM guard_assignments a JOIN parking_lots l ON l.id = a.lot_id WHERE a.guard_id = ? AND l.owner_id = ? LIMIT 1', [$u['id'], uid()]));
+    $path = $allowed ? DOCUMENT_DIR . '/' . basename($u['photo']) : '';
+    if (!$allowed || !is_file($path)) {
+        throw new HttpError(404, 'Photo not found.');
+    }
+    header('Content-Type: image/jpeg');
+    header('Content-Length: ' . filesize($path));
+    header('Cache-Control: private, max-age=86400');
+    readfile($path);
+    exit;
+}

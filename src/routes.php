@@ -51,6 +51,7 @@ return [
     'notifications/read' => ['POST', 'auth', 'do_notifications_read'],
     'receipt' => ['GET', 'auth', 'page_receipt'],
     'document' => ['GET', 'auth', 'download_document'],
+    'photo' => ['GET', 'auth', 'person_photo'],
 
     // Saved parking of a customer account; JSON for the heart buttons. Guests keep saved parking in the browser.
     'api/saved' => ['POST', 'auth', 'api_saved'],
@@ -94,6 +95,8 @@ return [
     'owner/export' => ['GET', 'owner', 'owner_export'],
 
     'guard/dashboard' => ['GET', 'guard', 'guard_dashboard'],
+    'guard/photo' => ['GET', 'guard', 'guard_photo'],
+    'guard/photo/save' => ['POST', 'guard', 'guard_photo_save'],
     'guard/entry' => ['POST', 'guard', 'guard_entry'],
     'guard/exit' => ['POST', 'guard', 'guard_exit'],
     'guard/payment' => ['POST', 'guard', 'guard_payment'],

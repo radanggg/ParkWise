@@ -35,6 +35,7 @@ foreach ($lot['rates'] as $t => $r) {
       <p class="lot-pop-loc"><?= icon('pin', 15) ?><span><?= e($lot['address']) ?>, <?= e($lot['area']) ?></span></p>
     </div>
   </div>
+  <div class="lot-pop-scroll">
   <header class="lot-pop-media<?= $photos ? '' : ' is-empty' ?>"<?= count($photos) > 1 ? ' data-slides' : '' ?>>
     <?php if ($photos): ?>
       <div class="lot-pop-slides" data-slides-track tabindex="0" aria-label="Photos of <?= e($lot['name']) ?>">
@@ -83,6 +84,7 @@ foreach ($lot['rates'] as $t => $r) {
     <?php endif; ?>
   </div>
   <?php if ($canReserve): ?><div class="lot-pop-reserve" data-reserve-slot hidden><button type="button" class="link-btn" data-reserve-back><?= icon('back', 15) ?>Back to Details</button></div><?php endif; ?>
+  </div>
   <footer class="lot-pop-foot">
     <a class="btn lot-pop-dir" title="Directions" target="_blank" rel="noopener" href="<?= e(directions_url($lot)) ?>"><?= icon('nav', 16) ?><span>Directions</span></a>
     <?php if ($guest && $res && $free > 0): ?><a class="btn btn-primary" href="<?= e(url('reserve', ['lot' => $id])) ?>">Sign In to Reserve a Slot</a>

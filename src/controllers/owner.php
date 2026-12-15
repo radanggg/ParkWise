@@ -137,7 +137,7 @@ function owner_business(): void {
             break;
     }
     // Only the overview (map) and the general settings (location picker) show a map.
-    if ($tab === 'overview' || ($tab === 'settings' && $data['section'] === 'general')) {
+    if ($tab === 'overview' || $tab === 'settings') {
         send_security_headers('maptiler');
         $data += maptiler_assets();
     }

@@ -1,8 +1,9 @@
 <?php
 /**
- * Compact result card of Find Parking, for guests and signed-in users: free spaces, rating and state on top, the name and
- * address, then the hourly rate and the action. Clicking the card finds the business on the map.
- * The name opens the business in its pop-up (lot_info_modal); Reserve a Slot opens the reservation pop-up (reserve_dialog).
+ * Result card of Find Parking, for guests and signed-in users: a photo panel with the free spaces, then the name,
+ * verified badge, area and distance, the spaces and rate per vehicle type, an occupancy bar, the state and the actions.
+ * Clicking the card finds the business on the map. The name and View Details open the business pop-up (lot_info_modal);
+ * Reserve a Slot opens the reservation pop-up (reserve_dialog).
  * @var array $lot; ?string $vehicle figures for one vehicle type; bool $guest; bool $canReserve
  */
 $vehicle = $vehicle ?? null;
@@ -11,32 +12,40 @@ $canReserve = $canReserve ?? false;
 $fig = $vehicle !== null ? $lot['rates'][$vehicle] : null;
 $suffix = $vehicle !== null ? "@$vehicle" : '';
 $free = $fig ? $fig['available'] : $lot['available'];
-$rate = lot_rate($lot, $vehicle);
+$tone = $lot['state'] === 'Open' ? ($fig ? $fig['vacancy_tone'] : $lot['vacancy_tone']) : $lot['state_tone'];
 $onMap = $lot['has_location'] && config('maptiler_key') !== '';
 ?>
-<article class="fc" data-lot-card="<?= $lot['id'] ?>" data-lat="<?= e($lot['latitude']) ?>" data-lng="<?= e($lot['longitude']) ?>"<?= $onMap ? ' data-show-on-map="' . $lot['id'] . '"' : '' ?>>
-  <div class="fc-top">
-    <div class="fc-main">
-      <div class="fc-tags">
-        <span class="fc-free<?= $free > 0 ? '' : ' is-full' ?>"><i aria-hidden="true"></i><b <?= live($lot, 'available' . $suffix) ?>><?= $free ?></b> free</span>
-        <?php if ($lot['rating'] !== null): ?><span class="fc-rating"><?= icon('star', 12) ?><?= number_format($lot['rating'], 1) ?></span><?php endif; ?>
-        <span class="fc-dot" aria-hidden="true">•</span><span class="fc-state tone-<?= e($lot['state_tone']) ?>"><?= e($lot['is_24h'] && $lot['state'] === 'Open' ? 'Open 24h' : $lot['state']) ?></span>
-      </div>
-      <h3><button type="button" class="fc-name" data-open="lotInfo-<?= $lot['id'] ?>"><?= e($lot['name']) ?></button> <?= verified_badge($lot) ?></h3>
-      <p class="fc-sub"><?= e($lot['address']) ?> · <?= e($lot['area']) ?><span hidden> · <b data-distance></b></span></p>
+<article class="ex-card" data-lot-card="<?= $lot['id'] ?>" data-lat="<?= e($lot['latitude']) ?>" data-lng="<?= e($lot['longitude']) ?>"<?= $onMap ? ' data-show-on-map="' . $lot['id'] . '"' : '' ?>>
+  <button type="button" class="ex-thumb<?= $lot['cover'] ? '' : ' is-empty' ?>" data-open="lotInfo-<?= $lot['id'] ?>" tabindex="-1" aria-hidden="true">
+    <?php if ($lot['cover']): ?><img src="<?= e($lot['image']) ?>" alt="" loading="lazy"><?php else: ?><span class="ex-mark">P</span><?php endif; ?>
+    <span class="ex-free tone-<?= e($tone) ?>"><b <?= live($lot, 'available' . $suffix) ?>><?= $free ?></b><small>free</small></span>
+  </button>
+  <div class="ex-body">
+    <div class="ex-title">
+      <h3><button type="button" class="ex-name" data-open="lotInfo-<?= $lot['id'] ?>"><?= e($lot['name']) ?></button></h3>
+      <button type="button" class="fav-btn fav-inline" data-save="<?= $lot['id'] ?>" aria-pressed="false" title="Save"><?= icon('heart', 16) ?><span class="sr-only">Save</span></button>
     </div>
-    <button type="button" class="fav-btn fav-inline fc-fav" data-save="<?= $lot['id'] ?>" aria-pressed="false" title="Save"><?= icon('heart', 15) ?><span class="sr-only">Save</span></button>
-  </div>
-  <div class="fc-foot">
-    <div class="fc-rate"><?php if ($rate): ?><b>₱<?= e(rtrim(rtrim(number_format((float)$rate['hourly_rate'], 2), '0'), '.')) ?></b><small>/hr</small><?php if (count($lot['rates']) > 1 && !$vehicle): ?><small class="fc-more"> · <?= e(implode(' & ', array_map(static fn($t) => strtolower(VEHICLE_PLURALS[$t]), array_keys($lot['rates'])))) ?></small><?php endif; ?><?php else: ?><small>Rates not set</small><?php endif; ?></div>
-    <div class="fc-actions">
-      <?php if ($guest): ?>
-        <button type="button" class="btn btn-sm btn-primary" data-open="lotInfo-<?= $lot['id'] ?>">View &amp; Reserve</button>
-      <?php elseif ($canReserve): ?>
-        <button type="button" class="btn btn-sm btn-primary" data-reserve="<?= $lot['id'] ?>"><?= icon('calendar', 14) ?>Reserve a Slot</button>
+    <p class="ex-sub"><?= verified_badge($lot) ?><span><?= icon('pin', 13) ?><?= e($lot['area']) ?></span><?php if ($lot['rating'] !== null): ?><span class="ex-rating"><?= icon('star', 12) ?><?= number_format($lot['rating'], 1) ?></span><?php endif; ?></p>
+    <p class="ex-dist" hidden><?= icon('nav', 13) ?><b data-distance></b></p>
+    <div class="ex-figures">
+      <?php if ($fig || count($lot['rates']) < 2): ?>
+        <span class="ex-capacity"><b <?= live($lot, 'available' . $suffix) ?>><?= $free ?></b> of <span <?= live($lot, 'total' . $suffix) ?>><?= $fig ? $fig['capacity'] : $lot['total_spaces'] ?></span> <?= $fig ? e(strtolower($vehicle)) . ' ' : '' ?>free</span>
       <?php else: ?>
-        <button type="button" class="btn btn-sm btn-primary" data-open="lotInfo-<?= $lot['id'] ?>">View Details</button>
+        <span class="ex-capacity free-split"><?php foreach ($lot['rates'] as $t => $r): ?><span><?= icon(VEHICLE_ICONS[$t], 14) ?><b <?= live($lot, "available@$t") ?>><?= $r['available'] ?></b> <?= e(strtolower($t)) ?></span><?php endforeach; ?></span>
       <?php endif; ?>
+      <?= vehicle_prices($lot, $vehicle) ?>
+    </div>
+    <div class="meter" role="img" aria-label="<?= $fig ? $fig['pct'] : $lot['pct'] ?>% occupied"><i class="tone-<?= e($fig ? $fig['vacancy_tone'] : $lot['vacancy_tone']) ?>" <?= live($lot, 'bar' . $suffix) ?> style="width:<?= $fig ? $fig['pct'] : $lot['pct'] ?>%"></i></div>
+    <div class="ex-foot">
+      <?= state_badge($lot) ?>
+      <span class="ex-actions">
+        <?php if ($onMap): ?><button type="button" class="btn btn-sm btn-icon" data-show-on-map="<?= $lot['id'] ?>" title="Show on map"><?= icon('map', 15) ?><span class="sr-only">Show on map</span></button><?php endif; ?>
+        <?php if (!$guest && $canReserve): ?>
+          <button type="button" class="btn btn-sm btn-primary" data-reserve="<?= $lot['id'] ?>"><?= icon('calendar', 14) ?>Reserve a Slot</button>
+        <?php else: ?>
+          <button type="button" class="btn btn-sm btn-primary" data-open="lotInfo-<?= $lot['id'] ?>">View Details</button>
+        <?php endif; ?>
+      </span>
     </div>
   </div>
 </article>
