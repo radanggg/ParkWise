@@ -295,7 +295,7 @@ function do_reserve(): void {
         input('from') === 'find' ? back_with_errors([$ex->field ?: 'reservation' => $ex->getMessage()], 'find')
             : back_with_errors([$ex->field ?: 'reservation' => $ex->getMessage()], 'lot', ['id' => $lotId]);
     }
-    flash("Reservation {$r['code']} confirmed. Show the code to the guard when you arrive.");
+    flash("Reservation {$r['code']} is booked: your space is held until " . when($r['expires_at'], 'g:i A') . '. Show the code to the guard when you arrive.');
     redirect('customer/reservation', ['id' => $r['id']]);
 }
 

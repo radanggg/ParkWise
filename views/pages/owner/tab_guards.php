@@ -7,7 +7,7 @@
 $open = (string)form_error('_dialog');
 $entrances = array_combine($lot['entrance_list'], $lot['entrance_list']);
 // The post and shift fields, shared by the Add pop-up and each Edit pop-up. Only the pop-up that failed shows its old input and errors.
-$shiftFields = static function (string $suffix, array $shift, string $entrance, bool $fresh, string $duty = 'Both') use ($entrances): string {
+$shiftFields = static function (string $suffix, array $shift, string $entrance, bool $fresh, string $duty = 'Both') use ($entrances, $lot): string {
     $days = $fresh ? $shift['days'] : (array)old('shift_days', $shift['days']);
     $err = $fresh ? null : (form_error('shift_days') ?? form_error('shift_start'));
     $html = field('entrance', 'Post', $entrance, ['options' => $entrances, 'required' => true, 'fresh' => $fresh, 'id' => $suffix,
@@ -26,7 +26,7 @@ $shiftFields = static function (string $suffix, array $shift, string $entrance, 
     $html .= '</div></fieldset><div class="form-grid">';
     $html .= field('shift_start', 'Starts', $shift['start'], ['type' => 'time', 'required' => true, 'fresh' => true, 'id' => $suffix, 'attrs' => $fresh ? '' : 'value="' . e(old('shift_start', $shift['start'])) . '"']);
     $html .= field('shift_end', 'Ends', $shift['end'], ['type' => 'time', 'required' => true, 'fresh' => true, 'id' => $suffix]);
-    $html .= '</div><p class="hint shift-hint">An end time earlier than the start runs past midnight.</p>' . ($err ? '<p class="field-error">' . e($err) . '</p>' : '');
+    $html .= '</div><p class="hint shift-hint"><span class="shift-hours">' . icon('clock', 13) . 'Business hours: <b>' . e(hours_label($lot)) . '</b></span> An end time earlier than the start runs past midnight.</p>' . ($err ? '<p class="field-error">' . e($err) . '</p>' : '');
     return $html;
 };
 $tone = ['Active' => 'green', 'Suspended' => 'amber'];
@@ -107,7 +107,7 @@ $onDuty = array_column(guards_on_duty([$lot['id']]), 'id');
     <?= partial('name_fields', ['values' => []]) ?>
     <?= field('phone', 'Contact Number', '', ['type' => 'tel', 'required' => true, 'attrs' => 'autocomplete="off" placeholder="0917 123 4567"', 'hint' => 'Tells guards with the same name apart. A guard who works at another business is recognised by the same name and number.']) ?>
     <?= field('gate_pin', 'Gate PIN', '', ['required' => true, 'fresh' => $fresh, 'id' => '-add', 'attrs' => 'inputmode="numeric" pattern="\d{4,6}" minlength="4" maxlength="6" autocomplete="off" placeholder="4 to 6 digits"', 'hint' => 'The guard types it at the gate with their name. Give it to them in person.']) ?>
-    <?= $shiftFields('-add', ['days' => ['Mon', 'Tue', 'Wed', 'Thu', 'Fri'], 'start' => '08:00', 'end' => '16:00'], $lot['entrance_list'][0] ?? '', $fresh) ?>
+    <?= $shiftFields('-add', ['days' => explode(',', (string)$lot['open_days']), 'start' => $lot['is_24h'] ? '08:00' : substr((string)$lot['opens_at'], 0, 5), 'end' => $lot['is_24h'] ? '16:00' : substr((string)$lot['closes_at'], 0, 5)], $lot['entrance_list'][0] ?? '', $fresh) ?>
     <p class="note"><?= icon('info', 16) ?>A shift cannot overlap the guard's shifts at other businesses, or another guard's shift on the same side of the same post.</p>
     <div class="form-actions"><button type="button" class="btn" data-close>Cancel</button><button class="btn btn-primary"><?= icon('plus', 16) ?>Add Guard</button></div>
   </form>

@@ -59,6 +59,19 @@
     }
 
     // Base map: satellite imagery with street labels (hybrid) or plain streets. The choice is remembered on this device.
+    // MapTiler answers 403 when the key does not allow this address (for example 127.0.0.1 or a LAN IP while the key
+    // allows only localhost). The SDK then leaves a blank grey map without raising an error, so ask once and say so.
+    if ((() => { try { return sessionStorage.getItem('pw_map_key'); } catch { return null; } })() !== location.host) {
+      fetch(`https://api.maptiler.com/maps/streets-v2/style.json?key=${encodeURIComponent(config.key)}`)
+        .then((r) => {
+          if (r.ok) { try { sessionStorage.setItem('pw_map_key', location.host); } catch { /* storage blocked: check again next page */ } return; }
+          if (r.status === 401 || r.status === 403) {
+            console.warn(`MapTiler refused the map key for ${location.origin} (HTTP ${r.status}). Add this address to the key's allowed origins, or open the site at an address it allows.`);
+            fail(`The map is not available at this address. ${instead}`);
+          }
+        })
+        .catch(() => { /* offline: the SDK reports its own failure */ });
+    }
     const STYLES = { satellite: ['Satellite', plugin.MapStyle.HYBRID], streets: ['Streets', plugin.MapStyle.STREETS] };
     const saved = (() => { try { return localStorage.getItem('pw_map_style'); } catch { return null; } })();
     let styleName = STYLES[saved] ? saved : 'satellite';

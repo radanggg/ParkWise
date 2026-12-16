@@ -244,8 +244,8 @@ function person_errors(array $name, string $email, string $phone, bool $phoneReq
     } elseif (db_value('SELECT id FROM users WHERE email = ? AND id <> ?', [$email, $exceptUserId])) {
         $errors['email'] = 'An account with this email already exists.';
     }
-    if (($phoneRequired || $phone !== '') && !preg_match('/^\+?[0-9 ()-]{7,20}$/', $phone)) {
-        $errors['phone'] = 'Enter a valid contact number.';
+    if (($phoneRequired || $phone !== '') && !valid_mobile($phone)) {
+        $errors['phone'] = MOBILE_HINT;
     }
     return $errors;
 }

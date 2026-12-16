@@ -20,8 +20,10 @@ const NO_SHOW_DAYS = 30;
 const NO_SHOW_BLOCK_DAYS = 7;
 const MAX_PENDING_PER_ACCOUNT = 2;
 const RESERVATION_TONES = ['Pending' => 'blue', 'Confirmed' => 'green', 'Completed' => 'grey', 'Cancelled' => 'grey', 'No-show' => 'red'];
+/** What each status means to people. Nobody accepts a booking by hand: it is reserved at once, and the guard confirms the arrival. */
+const RESERVATION_LABELS = ['Pending' => 'Reserved', 'Confirmed' => 'Arrived', 'Completed' => 'Completed', 'Cancelled' => 'Cancelled', 'No-show' => 'No-show'];
 /** The owner's reservation filter: key => [label, statuses]. Bookings are never accepted by hand: the guard confirms the arrival. */
-const RESERVATION_GROUPS = ['pending' => ['Pending Confirmation', ['Pending']], 'accepted' => ['Accepted', ['Confirmed', 'Completed']], 'rejected' => ['Rejected', ['Cancelled', 'No-show']]];
+const RESERVATION_GROUPS = ['pending' => ['Waiting for Arrival', ['Pending']], 'accepted' => ['Arrived', ['Confirmed', 'Completed']], 'rejected' => ['Cancelled or No-show', ['Cancelled', 'No-show']]];
 /** Notice endings for customers whose reservation the business or the system cancelled; they follow the business name. */
 const CLOSED_RESERVATION_NOTE = 'closed temporarily, so this reservation was cancelled. You can book elsewhere.';
 const REMOVED_RESERVATION_NOTE = 'was removed by its owner, so this reservation was cancelled. You can book elsewhere.';
@@ -80,7 +82,7 @@ function reserve_blocked_button(string $reason, string $class = 'btn'): string {
 }
 
 function reservation_badge(string $status): string {
-    return badge($status, RESERVATION_TONES[$status] ?? 'grey');
+    return badge(RESERVATION_LABELS[$status] ?? $status, RESERVATION_TONES[$status] ?? 'grey');
 }
 
 /** PW- and five characters from the receipt alphabet (no 0/O, 1/I), e.g. PW-7K3Q9. */
@@ -147,8 +149,8 @@ function book_reservation(array $user, int $lotId, array $in): array {
         $fail($field, $message);
     }
     $phone = trim((string)($in['phone'] ?? ''));
-    if (!preg_match('/^\+?[0-9 ()-]{7,20}$/', $phone)) {
-        $fail('phone', 'Enter a valid contact number.');
+    if (!valid_mobile($phone)) {
+        $fail('phone', MOBILE_HINT);
     }
     $arrival = DateTime::createFromFormat('!Y-m-d\TH:i', (string)($in['arrival'] ?? '')) ?: DateTime::createFromFormat('!Y-m-d H:i', (string)($in['arrival'] ?? ''));
     if (!$arrival) {
@@ -215,7 +217,7 @@ function book_reservation(array $user, int $lotId, array $in): array {
     }
     $r = find_reservation($id);
     log_activity('reservation', 'Reservation made', "$plate · {$lot['name']}", "{$r['code']} · arrival " . when($r['arrival_at']), ['lot_id' => $lot['id']], $user);
-    notify((int)$user['id'], 'reservation', "Reservation {$r['code']} confirmed",
+    notify((int)$user['id'], 'reservation', "Reservation {$r['code']} is booked",
         "{$lot['name']}, " . when($r['arrival_at']) . '. Show the code to the guard; the space is held until ' . when($r['expires_at'], 'g:i A') . '.',
         url('customer/reservation', ['id' => $id]));
     return $r;

@@ -54,7 +54,7 @@ $lotLink = static fn(array $i): string => '<a class="strong" href="' . e(url('lo
             <p>Parked at <?= $lotLink($i) ?> <?= $i['status'] === 'Active' ? badge('Parked now', 'blue') : ($i['is_paid'] ? badge('Paid', 'green') : badge($i['status'], 'grey')) ?></p>
             <small class="act-sub"><?= e($i['vehicle_type']) ?> <?= e($i['plate_number']) ?><?= $i['time_out'] ? ' · out ' . e(when($i['time_out'], 'g:i A')) : '' ?><?= $i['is_paid'] ? ' · ' . e(money($i['total_amount'])) : '' ?><?= $i['receipt_no'] ? ' · Receipt #' . e($i['receipt_no']) : '' ?></small>
           <?php else: ?>
-            <p>Reserved at <?= $lotLink($i) ?> <?= badge($i['status'], $resTone[$i['status']] ?? 'grey') ?></p>
+            <p>Reserved at <?= $lotLink($i) ?> <?= badge(RESERVATION_LABELS[$i['status']] ?? $i['status'], $resTone[$i['status']] ?? 'grey') ?></p>
             <small class="act-sub">Code <?= e($i['code']) ?> · <?= e($i['vehicle_type']) ?> <?= e($i['plate_number']) ?> · arrival <?= e(when($i['arrival_at'], 'M j, g:i A')) ?></small>
           <?php endif; ?>
           </div>

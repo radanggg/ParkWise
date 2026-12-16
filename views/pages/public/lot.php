@@ -157,9 +157,10 @@ $blocked = !$canReserve && $reservable ? reserve_blocked_reason($lot) : null;
   </div>
 
   <aside class="lot-aside">
-    <section class="panel"><div class="panel-head"><h2>Availability</h2><?= state_badge($lot) ?></div><div class="panel-body"><?= occupancy($lot, true) ?><?= freshness($lot) ?></div></section>
     <section class="panel aside-card">
+      <div class="panel-head"><h2>Availability</h2><?= state_badge($lot) ?></div>
       <div class="panel-body">
+        <?= occupancy($lot, true) ?><?= freshness($lot) ?>
         <div class="aside-price"><small>Rates</small><?= vehicle_prices($lot) ?></div>
         <?php if ($canReserve): ?><<?= $reserveTag ?> class="btn btn-primary btn-block" <?= $reserveAttrs ?>><?= icon('calendar') ?>Reserve a Space</<?= $reserveTag ?>>
         <p class="muted small">Held from <?= RESERVATION_LEAD_MINUTES ?> minutes before you arrive until <?= $lot['reservation_grace'] ?> minutes after. No prepayment<?= (float)$lot['reservation_fee'] > 0 ? '; a ' . e(money($lot['reservation_fee'])) . ' reservation fee is added when you leave' : '' ?>.<?= current_user() ? '' : ' Needs a free account.' ?></p><?php endif; ?>

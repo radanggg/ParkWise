@@ -162,45 +162,15 @@ try {
         assign_guard($lots[3], db_one('SELECT * FROM users WHERE id = ?', [$o2]), split_name('Dana Lim'), '+63 917 888 1234', 'Main entrance',
             ['days' => WEEK_DAYS, 'start' => '16:00', 'end' => '00:00'], '1234');
 
-        // Photos: drawn sample pictures (SVG) of each approved business, the first one as the cover.
-        $scene = static function (int $seed, array $sky, string $wall): string {
-            mt_srand($seed);
-            $cars = '';
-            foreach ([90, 250, 410, 570, 730] as $i => $x) {
-                if (mt_rand(0, 4) === 0) {
-                    continue;
-                }
-                $c = ['#c62828', '#1565c0', '#f5f5f5', '#424242', '#9e9e9e', '#2e7d32', '#f9a825'][mt_rand(0, 6)];
-                $cars .= "<g transform=\"translate($x 430)\"><rect x=\"8\" y=\"0\" width=\"104\" height=\"150\" rx=\"22\" fill=\"$c\"/><rect x=\"20\" y=\"26\" width=\"80\" height=\"30\" rx=\"8\" fill=\"#1d2b3a\" opacity=\".75\"/><rect x=\"20\" y=\"104\" width=\"80\" height=\"22\" rx=\"7\" fill=\"#1d2b3a\" opacity=\".6\"/></g>";
-            }
-            $lines = '';
-            foreach ([80, 240, 400, 560, 720, 880] as $x) {
-                $lines .= "<rect x=\"$x\" y=\"410\" width=\"6\" height=\"190\" fill=\"#e8edf2\" opacity=\".85\"/>";
-            }
-            $windows = '';
-            for ($r = 0; $r < 4; $r++) {
-                for ($k = 0; $k < 7; $k++) {
-                    $windows .= '<rect x="' . (170 + $k * 80) . '" y="' . (120 + $r * 58) . '" width="46" height="34" rx="4" fill="#dfeaf5" opacity="' . (mt_rand(45, 90) / 100) . '"/>';
-                }
-            }
-            return '<svg xmlns="http://www.w3.org/2000/svg" width="1200" height="800" viewBox="0 0 960 600"><defs>'
-                . "<linearGradient id=\"s\" x1=\"0\" y1=\"0\" x2=\"0\" y2=\"1\"><stop offset=\"0\" stop-color=\"{$sky[0]}\"/><stop offset=\"1\" stop-color=\"{$sky[1]}\"/></linearGradient>"
-                . '<linearGradient id="g" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#5b6672"/><stop offset="1" stop-color="#2f3740"/></linearGradient></defs>'
-                . '<rect width="960" height="600" fill="url(#s)"/><circle cx="820" cy="90" r="46" fill="#fff6d5" opacity=".7"/>'
-                . "<rect x=\"140\" y=\"90\" width=\"580\" height=\"300\" rx=\"6\" fill=\"$wall\"/>$windows"
-                . '<rect x="0" y="380" width="960" height="220" fill="url(#g)"/>' . $lines . $cars
-                . '<g transform="translate(790 250)"><rect x="-4" y="60" width="8" height="120" fill="#cfd8e3"/><rect x="-38" y="0" width="76" height="76" rx="14" fill="#0a4988" stroke="#fff" stroke-width="5"/><text x="0" y="55" font-family="Arial, sans-serif" font-size="52" font-weight="700" fill="#fff" text-anchor="middle">P</text></g></svg>';
-        };
-        $looks = [[['#8ec5f0', '#dceefa'], '#c9b79c'], [['#f6c48f', '#fde7cf'], '#b7c4cf'], [['#9fd3e6', '#e8f4f8'], '#d6c7b0'], [['#7fb3e0', '#cfe3f5'], '#a9b6c2']];
+        // Photos: drawn sample pictures (JPG, in bin/demo-photos) of each approved business, the first one as the cover.
         foreach ([$lots[0], $lots[1], $lots[3]] as $n => $lotId) {
-            for ($p = 0; $p < 2; $p++) {
-                $file = "demo-lot-$lotId-" . ($p + 1) . '.svg';
-                [$sky, $wall] = $looks[($n + $p) % 4];
-                if (file_put_contents(PUBLIC_DIR . '/uploads/lots/' . $file, $scene($lotId * 10 + $p, $sky, $wall)) === false) {
-                    throw new RuntimeException("Could not write the photo $file");
+            for ($p = 1; $p <= 2; $p++) {
+                $file = "demo-lot-$lotId-$p.jpg";
+                if (!copy(__DIR__ . '/demo-photos/demo-lot-' . ($n + 1) . "-$p.jpg", PUBLIC_DIR . '/uploads/lots/' . $file)) {
+                    throw new RuntimeException("Could not copy the photo $file");
                 }
                 $written[] = '../../public/uploads/lots/' . $file;
-                db_run('INSERT INTO lot_images (lot_id, path, is_cover) VALUES (?, ?, ?)', [$lotId, $file, (int)($p === 0)]);
+                db_run('INSERT INTO lot_images (lot_id, path, is_cover) VALUES (?, ?, ?)', [$lotId, $file, (int)($p === 1)]);
             }
         }
         mt_srand(11);

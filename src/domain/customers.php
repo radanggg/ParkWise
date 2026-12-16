@@ -166,7 +166,7 @@ const IDENTITY_ID_TYPE = "Driver's License";
  *  Older accounts may still hold a separate valid ID in id_file / id_file_back; it is kept but no longer asked for. */
 const IDENTITY_FILES = ['license' => ['license_file', "front of your driver's license"], 'license_back' => ['license_file_back', "back of your driver's license"]];
 
-/** The camera saves JPEG photos; identity photos are taken live, so a PDF or a saved PNG is not accepted. */
+/** Identity photos arrive as JPEG: the camera saves JPEG, and app.js re-encodes an uploaded picture as JPEG. */
 const IDENTITY_TYPES = ['image/jpeg' => 'jpg'];
 
 /** Checks the identity fields of a form; $requireFiles false when only replacing some. @return array field => message */
@@ -177,7 +177,7 @@ function identity_errors(bool $requireFiles = true): array {
     }
     foreach (IDENTITY_FILES as [$field, $label]) {
         if ($requireFiles && ($_FILES[$field]['error'] ?? UPLOAD_ERR_NO_FILE) === UPLOAD_ERR_NO_FILE) {
-            $errors[$field] = "Take a photo of the $label with the camera.";
+            $errors[$field] = "Take or upload a photo of the $label.";
         }
     }
     return $errors;

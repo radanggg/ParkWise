@@ -885,8 +885,47 @@
       if (text) $('[data-cam-unsupported-text]', note).textContent = text;
       note.hidden = false;
     });
+    // Upload Photo: a picked picture is resized (at most 1600 px wide, 800 for a face) and saved as a JPEG in the slot,
+    // exactly like a camera shot, so the server only ever receives JPEG.
+    const putPhoto = (target, blob, status) => {
+      const input = $('[data-shot-input]', target);
+      const dt = new DataTransfer();
+      dt.items.add(new File([blob], `${input.name}.jpg`, { type: 'image/jpeg' }));
+      input.files = dt.files;
+      const img = $('[data-shot-preview]', target);
+      if (img.src.startsWith('blob:')) URL.revokeObjectURL(img.src);
+      img.src = URL.createObjectURL(blob);
+      img.hidden = false;
+      $('[data-shot-empty]', target).hidden = true;
+      $('[data-shot-status]', target).textContent = status;
+      $('[data-shot-take-label]', target).textContent = 'Retake';
+      target.classList.add('is-taken');
+      target.classList.remove('has-error');
+      $('.field-error', target)?.remove();
+    };
+    document.addEventListener('click', (e) => {
+      const up = e.target.closest('[data-shot-upload]');
+      if (!up) return;
+      const target = up.closest('[data-shot]');
+      const picker = Object.assign(document.createElement('input'), { type: 'file', accept: 'image/jpeg,image/png,image/webp' });
+      picker.addEventListener('change', async () => {
+        const file = picker.files[0];
+        if (!file) return;
+        try {
+          const bmp = await createImageBitmap(file);
+          const max = target.dataset.camShape === 'face' ? 800 : 1600;
+          const scale = Math.min(1, max / Math.max(bmp.width, bmp.height));
+          const canvas = Object.assign(document.createElement('canvas'), { width: Math.round(bmp.width * scale), height: Math.round(bmp.height * scale) });
+          canvas.getContext('2d').drawImage(bmp, 0, 0, canvas.width, canvas.height);
+          canvas.toBlob((blob) => { if (blob) putPhoto(target, blob, 'Photo uploaded'); }, 'image/jpeg', 0.9);
+        } catch {
+          $('[data-shot-status]', target).textContent = 'That file is not a picture we can read. Choose a JPG or PNG photo.';
+        }
+      });
+      picker.click();
+    });
     if (!canUseCamera) {
-      unsupported(window.isSecureContext ? '' : 'The camera only works over a secure (https) link. Open ParkWise on your phone through its https address to take the ID photos.');
+      unsupported(window.isSecureContext ? '' : 'The camera only works over a secure (https) link. Use Upload Photo instead.');
       $$('[data-shot-take]').forEach((b) => { b.disabled = true; });
     }
     const stop = () => {
@@ -914,9 +953,9 @@
       } catch (err) {
         const name = err?.name || '';
         msg.textContent = name === 'NotAllowedError' || name === 'SecurityError'
-          ? 'Camera access was blocked. Allow the camera for this site in your browser settings, then try again.'
+          ? 'Camera access was blocked. Allow the camera for this site in your browser settings, or close this and use Upload Photo.'
           : name === 'NotFoundError' || name === 'OverconstrainedError' || name === 'NotReadableError'
-            ? 'No camera is available on this device. Open ParkWise on your phone to take the ID photos.'
+            ? 'No camera is available on this device. Close this and use Upload Photo instead.'
             : 'The camera could not start. Close other apps using it and try again.';
         if (name === 'NotFoundError') unsupported('');
       }
@@ -953,20 +992,7 @@
       const target = slot;
       canvas.toBlob((blob) => {
         if (!blob) return;
-        const input = $('[data-shot-input]', target);
-        const dt = new DataTransfer();
-        dt.items.add(new File([blob], `${input.name}.jpg`, { type: 'image/jpeg' }));
-        input.files = dt.files;
-        const img = $('[data-shot-preview]', target);
-        if (img.src.startsWith('blob:')) URL.revokeObjectURL(img.src);
-        img.src = URL.createObjectURL(blob);
-        img.hidden = false;
-        $('[data-shot-empty]', target).hidden = true;
-        $('[data-shot-status]', target).textContent = 'Photo taken';
-        $('[data-shot-take-label]', target).textContent = 'Retake';
-        target.classList.add('is-taken');
-        target.classList.remove('has-error');
-        $('.field-error', target)?.remove();
+        putPhoto(target, blob, 'Photo taken');
         camDialog.close();
       }, 'image/jpeg', 0.9);
     });
@@ -978,7 +1004,7 @@
       e.stopImmediatePropagation();
       missing.forEach((s) => {
         s.classList.add('has-error');
-        if (!$('.field-error', s)) $('.id-shot-info', s).append(Object.assign(document.createElement('p'), { className: 'field-error', textContent: `Take a photo of the ${s.dataset.label.charAt(0).toLowerCase()}${s.dataset.label.slice(1)}.` }));
+        if (!$('.field-error', s)) $('.id-shot-info', s).append(Object.assign(document.createElement('p'), { className: 'field-error', textContent: s.dataset.missing || `Take or upload a photo of the ${s.dataset.label.charAt(0).toLowerCase()}${s.dataset.label.slice(1)}.` }));
       });
       missing[0].scrollIntoView({ behavior: 'smooth', block: 'center' });
       $('[data-shot-take]', missing[0]).focus({ preventScroll: true });
@@ -1264,4 +1290,19 @@
     }));
     addEventListener('resize', () => place(nav.querySelector('.seg-tab.is-active'), false));
   });
+})();
+
+// A business photo that cannot load (moved, blocked or deleted) shows the ParkWise placeholder instead of a broken image.
+(() => {
+  const fallback = (img) => {
+    if (img.dataset.fallback) return;
+    img.dataset.fallback = '1';
+    img.src = 'assets/img/lot-placeholder.svg';
+  };
+  document.addEventListener('error', (e) => {
+    const img = e.target;
+    if (img instanceof HTMLImageElement && /uploads\/lots\//.test(img.getAttribute('src') || '')) fallback(img);
+  }, true);
+  // Images that failed before this script ran
+  document.querySelectorAll('img[src*="uploads/lots/"]').forEach((img) => { if (img.complete && img.naturalWidth === 0) fallback(img); });
 })();
