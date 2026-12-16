@@ -13,12 +13,7 @@ $statusLabel = static function (array $r): string {
     return time() >= $holdStart ? 'Held · Arriving Soon' : 'Reserved';
 };
 ?>
-<header class="page-header">
-  <div><h1>My Reservations</h1>
-    <p>Reserve from a business page. Your space is held from <?= RESERVATION_LEAD_MINUTES ?> minutes before you arrive until the grace period ends.
-      <button type="button" class="link-btn" data-open="holdsDialog"><?= icon('info', 15) ?>How holds work</button></p></div>
-  <div class="actions"><a class="btn btn-primary" href="<?= e(url('find')) ?>"><?= icon('search') ?>Find Parking</a></div>
-</header>
+<?= page_header('My Reservations', '', '<button type="button" class="btn" data-open="holdsDialog">' . icon('info') . 'How holds work</button><a class="btn btn-primary" href="' . e(url('find')) . '">' . icon('search') . 'Find Parking</a>') ?>
 <?php if ($blockedUntil): ?><div class="alert alert-red"><span><?= icon('info', 16) ?> After <?= NO_SHOW_LIMIT ?> no-shows in <?= NO_SHOW_DAYS ?> days, reservations are paused until <b><?= e(when($blockedUntil)) ?></b>. You can still walk in.</span></div><?php endif; ?>
 
 <section class="panel" aria-labelledby="upcomingHeading">
@@ -91,7 +86,7 @@ $statusLabel = static function (array $r): string {
     <div class="pass-box"><small>Show this code or your plate to the guard</small><p class="reservation-code"><?= e($r['code']) ?></p><span class="plate"><?= e($r['plate_number']) ?></span></div>
     <dl class="pass-grid">
       <div><dt>Vehicle</dt><dd><?= e($r['vehicle_type']) ?></dd></div>
-      <div><dt>Grace Period</dt><dd><?= (int)$r['grace_minutes'] ?> minutes<?= (int)$r['extended_min'] ? ' + ' . (int)$r['extended_min'] : '' ?></dd></div>
+      <div><dt>Held After Arrival</dt><dd><?= (int)$r['grace_minutes'] ?> minutes<?= (int)$r['extended_min'] ? ' + ' . (int)$r['extended_min'] : '' ?></dd></div>
       <div class="span-2"><dt>Reservation Window</dt><dd><?= e($window($r)) ?></dd></div>
       <div class="span-2"><dt>Address</dt><dd><?= e($r['lot_address']) ?></dd></div>
     </dl>

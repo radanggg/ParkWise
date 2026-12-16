@@ -1,5 +1,7 @@
 <?php
 /** @var array $lot existing business, or empty when adding one; bool $wizard: sections are steps of the Add Parking Business pop-up */
+// $skipContact: a change request of a published business leaves out the contact number, amenities and Close Temporarily (changed directly)
+$skipContact = !empty($skipContact);
 $v = static fn(string $k, mixed $d = '') => $lot[$k] ?? $d;
 $step = static fn(int $n): string => !empty($wizard) ? ' data-step="' . $n . '"' : '';
 $isOld = (bool)form_state()['old'];
@@ -14,13 +16,25 @@ $accepted = $isOld ? (array)old('vehicles', []) : ($lot ? $lot['vehicles'] : ['C
 <fieldset class="form-section"<?= $step(1) ?>><header><h3>Business Information</h3></header><div class="form-grid">
   <?= field('name', 'Business Name', $v('name'), ['required' => true, 'class' => 'full', 'attrs' => 'minlength="3" maxlength="150"']) ?>
   <?= field('lot_type', 'Parking Type', $v('lot_type', 'Parking Lot'), ['required' => true, 'options' => array_combine(LOT_TYPES, LOT_TYPES)]) ?>
-  <?= field('contact_phone', 'Contact Number', $v('contact_phone'), ['type' => 'tel', 'optional' => true]) ?>
-  <?= field('entrances', 'Entrances', $isOld ? (string)old('entrances') : implode(', ', $lot ? $lot['entrance_list'] : ['Main entrance']), ['required' => true, 'class' => 'full', 'attrs' => 'maxlength="255"', 'hint' => 'The gates of the business, separated by commas, e.g. Main entrance, Back gate. Guards are posted at one of them.']) ?>
+<?php if (!$skipContact): ?>  <?= field('contact_phone', 'Contact Number', $v('contact_phone'), ['type' => 'tel', 'required' => true, 'hint' => 'Shown to drivers. Needed before the business is approved.']) ?><?php endif; ?>
+  <?php
+  // Tap the gates and wings; names that are not in the list go under Other.
+  $list = $lot ? $lot['entrance_list'] : ['Main Gate'];
+  $picked = $isOld ? (array)old('entrance_pick', []) : array_values(array_intersect($list, ENTRANCE_PRESETS));
+  $other = $isOld ? (string)old('entrance_other') : implode(', ', array_diff($list, ENTRANCE_PRESETS));
+  $entErr = form_error('entrances');
+  ?>
+  <fieldset class="field full entrance-pick<?= $entErr ? ' has-error' : '' ?>"><legend>Entrances<span class="req" aria-hidden="true">*</span></legend>
+    <div class="pill-row"><?php foreach (ENTRANCE_PRESETS as $p): ?><label class="filter-chip"><input type="checkbox" name="entrance_pick[]" value="<?= e($p) ?>" <?= in_array($p, $picked, true) ? 'checked' : '' ?>><span><?= e($p) ?></span></label><?php endforeach; ?></div>
+    <label class="entrance-other" for="entranceOther"><span>Other</span><input id="entranceOther" name="entrance_other" value="<?= e($other) ?>" maxlength="255" placeholder="e.g. Gate 3, Mall Side" autocomplete="off"></label>
+    <p class="hint">Tap every gate, or type other names separated by commas.</p>
+    <?php if ($entErr): ?><p class="field-error" role="alert"><?= e($entErr) ?></p><?php endif; ?>
+  </fieldset>
   <?= field('description', 'Description', $v('description'), ['type' => 'textarea', 'rows' => 3, 'optional' => true, 'class' => 'full', 'attrs' => 'maxlength="2000"']) ?>
 </div>
-  <div class="field"><span class="legend">Amenities <span class="opt">Optional</span></span>
-    <div class="amenity-checks"><?php foreach (amenities() as $code => $name): ?><label class="amenity-check"><input type="checkbox" name="amenities[]" value="<?= e($code) ?>" <?= in_array($code, $chosen, true) ? 'checked' : '' ?>><span><?= icon(amenity_icon($code), 18) ?><?= e($name) ?></span></label><?php endforeach; ?></div>
-  </div>
+<?php if (!$skipContact): ?>  <div class="field"><span class="legend">Amenities <span class="opt">Optional</span></span>
+    <div class="amenity-checks"><?php foreach (amenities() as $code => $name): ?><label class="amenity-check"><input type="checkbox" name="amenities[]" value="<?= e($code) ?>" <?= in_array($code, $chosen, true) ? 'checked' : '' ?>><span><?= icon(amenity_icon($code), 18) ?><?= e($name) ?></span></label><?php endforeach; ?></div><?php if ($why = form_error('amenities')): ?><p class="field-error"><?= e($why) ?></p><?php endif; ?>
+  </div><?php endif; ?>
 </fieldset>
 <fieldset class="form-section loc"<?= $step(2) ?> data-loc><header><h3>Location</h3><p>Choose the barangay, find the street, then move the map until the pin sits on the entrance.</p></header>
   <?php $points = area_points(); $areaVal = (string)($isOld ? old('area_id') : $v('area_id')); $addrErr = form_error('address') ?? form_error('latitude'); ?>
@@ -63,17 +77,26 @@ $accepted = $isOld ? (array)old('vehicles', []) : ($lot ? $lot['vehicles'] : ['C
     </div>
   <?php endforeach; ?>
   </div>
-  <div class="form-grid"><?= field('grace_minutes', 'Grace Period (minutes)', $v('grace_minutes', 0), ['type' => 'number', 'attrs' => 'min="0" max="120"', 'hint' => 'Free when leaving within this time. Applies to all vehicles. Enter 0 for none.']) ?></div>
+  <div class="form-grid"><?= field('grace_minutes', 'No Pay Until (minutes)', $v('grace_minutes', 0), ['type' => 'number', 'attrs' => 'min="0" max="120"', 'hint' => 'A vehicle that leaves within this many minutes pays nothing. Applies to all vehicles. 0 means every visit pays.']) ?></div>
 </fieldset>
-<fieldset class="form-section"<?= $step(3) ?>><header><h3>Reservations</h3><p>Set how many slots of each vehicle type can be reserved under Vehicles, Slots and Rates (0 turns reservations off). Customers with an account can book a space up to <?= RESERVATION_MAX_AHEAD_HOURS ?> hours ahead. A space is held from <?= RESERVATION_LEAD_MINUTES ?> minutes before the arrival time until the grace period ends, then released as a no-show.</p></header>
+<fieldset class="form-section"<?= $step(3) ?>><header><h3>Reservations</h3><p>Turn them on by setting reservable slots above. 0 means no reservations.</p></header>
+  <details class="how-it-works">
+    <summary><?= icon('info', 16) ?>How reservations work</summary>
+    <ol>
+      <li><b>Book</b><span>A driver with an account books up to <?= RESERVATION_MAX_AHEAD_HOURS ?> hours ahead. Nothing is paid yet.</span></li>
+      <li><b>Hold</b><span>One space is kept for them from <?= RESERVATION_LEAD_MINUTES ?> minutes before their arrival time.</span></li>
+      <li><b>Arrive</b><span>The guard confirms the plate. The fee below is added when the vehicle leaves.</span></li>
+      <li><b>No-show</b><span>Not there by the end of Hold After Arrival? The space is released to walk-ins.</span></li>
+    </ol>
+  </details>
   <div class="form-grid">
-    <?= field('reservation_fee', 'Reservation Fee (₱)', $plain($v('reservation_fee', 0)) ?: '0', ['type' => 'number', 'required' => true, 'attrs' => 'min="0" max="999999.99" step="0.01"', 'hint' => 'Added to the parking fee of a reserved visit when it leaves. No prepayment. Enter 0 for none.']) ?>
-    <?= field('reservation_grace', 'Reservation Grace Period (minutes)', $v('reservation_grace', 10), ['type' => 'number', 'attrs' => 'min="5" max="15"', 'hint' => 'How long after the arrival time a reserved space is held: 5 to 15 minutes.']) ?>
+    <?= field('reservation_fee', 'Reservation Fee (₱)', $plain($v('reservation_fee', 0)) ?: '0', ['type' => 'number', 'required' => true, 'attrs' => 'min="0" max="999999.99" step="0.01"', 'hint' => 'Paid with the parking fee when the vehicle leaves. 0 for none.']) ?>
+    <?= field('reservation_grace', 'Hold After Arrival (minutes)', $v('reservation_grace', 10), ['type' => 'number', 'attrs' => 'min="5" max="15"', 'hint' => 'How long a late driver still has their space: 5 to 15 minutes.']) ?>
   </div>
 </fieldset>
 <fieldset class="form-section"<?= $step(4) ?>><header><h3>Operating Hours</h3></header>
   <div class="field <?= form_error('open_days') ? 'has-error' : '' ?>"><span class="legend">Operating Days</span><div class="checks"><?php foreach (WEEK_DAYS as $d): ?><label class="check"><input type="checkbox" name="open_days[]" value="<?= $d ?>" <?= in_array($d, $days, true) ? 'checked' : '' ?>><?= $d ?></label><?php endforeach; ?></div><?php if ($er = form_error('open_days')): ?><p class="field-error"><?= e($er) ?></p><?php endif; ?></div>
   <label class="check"><input type="checkbox" name="is_24h" value="1" data-toggle-target="hoursFields" <?= $is24 ? 'checked' : '' ?>>Open 24 Hours</label>
   <div class="form-grid" id="hoursFields"><?= field('opens_at', 'Opening Time', $time($v('opens_at', null)), ['type' => 'time']) ?><?= field('closes_at', 'Closing Time', $time($v('closes_at', null)), ['type' => 'time', 'hint' => 'Overnight hours are supported.']) ?></div>
-  <?php if ($lot): ?><label class="check"><input type="checkbox" name="is_closed" value="1" <?= ($isOld ? old('is_closed') === '1' : $v('is_closed')) ? 'checked' : '' ?>>Temporarily Closed</label><?php endif; ?>
+  <?php if ($lot && !$skipContact): ?><label class="check"><input type="checkbox" name="is_closed" value="1" <?= ($isOld ? old('is_closed') === '1' : $v('is_closed')) ? 'checked' : '' ?>>Temporarily Closed</label><?php endif; ?>
 </fieldset>

@@ -40,7 +40,7 @@ $idState = ['verified' => ['Verified', 'green'], 'pending' => ['Waiting for chec
       <div><dt><?= icon('users', 16) ?>Account Type</dt><dd><?= e(implode(', ', array_map(static fn($r) => ROLE_LABELS[$r], $user['roles']))) ?></dd></div>
       <div><dt><?= icon('shield', 16) ?>Status</dt><dd><?= status_badge($user['status']) ?></dd></div>
       <?php if ($isCustomer): ?>
-      <div><dt><?= icon('verified', 16) ?>Valid ID</dt><dd><?= badge($idState[0], $idState[1]) ?><?= $user['id_type'] ? ' <span class="muted small">' . e($user['id_type']) . '</span>' : '' ?></dd></div>
+      <div><dt><?= icon('verified', 16) ?>Driver's License</dt><dd><?= badge($idState[0], $idState[1]) ?></dd></div>
       <?php endif; ?>
       <div><dt><?= icon('clock', 16) ?>Last Login</dt><dd><?= e(when($user['last_login_at'], 'M j, Y g:i A')) ?></dd></div>
     </dl>

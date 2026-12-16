@@ -17,7 +17,7 @@ $showCounts = ['' => $total, 'approved' => $counts['verified'], 'review' => $cou
 // The two filters keep each other's choice.
 $historyParams = array_intersect_key(array_filter($_GET, 'is_string'), array_flip(['period', 'day', 'month', 'year', 'vehicle', 'unrated', 'q']));
 ?>
-<?= page_header('My Vehicles', 'Your vehicles and every visit they made, in one place.', $addButton) ?>
+<?= page_header('My Vehicles', '', $addButton) ?>
 
 <div class="vehicle-layout">
   <section class="vehicle-side" aria-labelledby="vehiclesHeading">
@@ -149,7 +149,7 @@ $historyParams = array_intersect_key(array_filter($_GET, 'is_string'), array_fli
     <form class="form add-form add-form-register" method="post" action="<?= e(url('customer/vehicle/register')) ?>" enctype="multipart/form-data"><?= csrf_field() ?>
       <p class="note"><?= icon('info', 16) ?>Upload the vehicle's OR/CR. If it is registered to someone else, add their authorization letter. The administrator checks them before the vehicle's visits show in your history.</p>
       <div class="form-grid">
-        <?= field('plate_number', 'Plate Number', '', ['id' => '-r', 'required' => true, 'attrs' => 'maxlength="15" placeholder="ABC 1234" autocomplete="off" autocapitalize="characters"']) ?>
+        <?= field('plate_number', 'Plate Number', '', ['id' => '-r', 'required' => true, 'attrs' => 'maxlength="15" pattern="[A-Za-z0-9](?:[ \-]?[A-Za-z0-9]){1,11}" title="2 to 12 letters and numbers, for example ABC 1234" placeholder="ABC 1234" autocomplete="off" autocapitalize="characters"']) ?>
         <?= field('vehicle_type', 'Vehicle Type', 'Car', ['id' => '-r', 'required' => true, 'options' => array_combine(array_keys(VEHICLE_ICONS), array_keys(VEHICLE_ICONS))]) ?>
         <?= field('make_model', 'Make and Model', '', ['id' => '-r', 'optional' => true, 'attrs' => 'maxlength="100" placeholder="Toyota Vios"']) ?>
         <?= field('color', 'Color', '', ['id' => '-r', 'required' => true, 'attrs' => 'maxlength="40" placeholder="Silver"']) ?>
@@ -162,7 +162,7 @@ $historyParams = array_intersect_key(array_filter($_GET, 'is_string'), array_fli
     <form class="form add-form add-form-receipt" method="post" action="<?= e(url('customer/vehicle/add')) ?>"><?= csrf_field() ?>
       <p class="note"><?= icon('info', 16) ?>Already parked with this vehicle? Use the receipt of any paid visit. It is checked at once, and your history starts at that visit.</p>
       <div class="form-grid">
-        <?= field('plate_number', 'Plate Number', '', ['required' => true, 'attrs' => 'maxlength="15" placeholder="ABC 1234" autocomplete="off" autocapitalize="characters"']) ?>
+        <?= field('plate_number', 'Plate Number', '', ['required' => true, 'attrs' => 'maxlength="15" pattern="[A-Za-z0-9](?:[ \-]?[A-Za-z0-9]){1,11}" title="2 to 12 letters and numbers, for example ABC 1234" placeholder="ABC 1234" autocomplete="off" autocapitalize="characters"']) ?>
         <?= field('receipt_no', 'Receipt Number', '', ['required' => true, 'attrs' => 'maxlength="40" placeholder="PW-20261202-000123-K7QX" autocomplete="off" autocapitalize="characters"']) ?>
         <?= field('make_model', 'Make and Model', '', ['optional' => true, 'attrs' => 'maxlength="100" placeholder="Toyota Vios"']) ?>
         <?= field('color', 'Color', '', ['required' => true, 'attrs' => 'maxlength="40" placeholder="Silver"']) ?>

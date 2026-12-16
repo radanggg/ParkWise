@@ -1,6 +1,9 @@
-<?php $counts = array_count_values(array_column($lots, 'approval_status')); ?>
-<?= page_header('Business Management', count($lots) . ' ' . (count($lots) === 1 ? 'business' : 'businesses')) ?>
-<nav class="tabs" aria-label="Approval status"><?php foreach (['' => 'All', 'Pending' => 'Pending', 'Approved' => 'Approved', 'Rejected' => 'Rejected', 'Suspended' => 'Suspended'] as $k => $l): ?><a href="<?= e(url('admin/businesses', ['status' => $k, 'q' => query('q')])) ?>" <?= query('status') === $k ? 'class="active" aria-current="page"' : '' ?>><?= $l ?><?php if ($k !== '' && query('status') === '' && !empty($counts[$k])): ?> <span class="tab-count"><?= $counts[$k] ?></span><?php endif; ?></a><?php endforeach; ?></nav>
+<?= page_header('Business Management') ?>
+<?php $n = array_column(db_all('SELECT approval_status, COUNT(*) n FROM parking_lots GROUP BY approval_status'), 'n', 'approval_status'); ?>
+<?= tab_nav(array_map(static fn($k, $t) => ['label' => $t[0], 'url' => url('admin/businesses', ['status' => $k, 'q' => query('q')]), 'active' => query('status') === $k, 'icon' => $t[1],
+    'count' => (int)($k === '' ? array_sum($n) : ($n[$k] ?? 0)), 'tone' => $t[2]],
+  ['', 'Pending', 'Approved', 'Rejected', 'Suspended'],
+  [['All', 'building', null], ['Pending', 'clock', 'amber'], ['Approved', 'check', 'green'], ['Rejected', 'x', 'red'], ['Suspended', 'lock', 'grey']]), 'Approval status') ?>
 <section class="panel"><form class="filters" method="get" action="index.php"><input type="hidden" name="r" value="admin/businesses"><input type="hidden" name="status" value="<?= e(query('status')) ?>"><div class="field grow"><label for="q">Business, Address or Owner</label><input id="q" name="q" value="<?= e(query('q')) ?>"></div><div class="filter-actions"><button class="btn btn-primary">Search</button><a class="btn" href="<?= e(url('admin/businesses')) ?>">Clear</a></div></form></section>
 <?php if (!$lots): ?><section class="panel"><?= empty_state('No results', 'Adjust the filters and try again.') ?></section><?php else: ?>
 <?= partial('parking_map', ['mapData' => $mapData, 'class' => 'map-short']) ?>

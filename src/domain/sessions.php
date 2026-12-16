@@ -80,7 +80,7 @@ function record_entry(int $lotId, array $guard, string $plateInput, string $type
     try {
         $id = db_transaction(function () use ($lotId, $guard, $plate, $key, $type): int {
             $lot = lock_lot($lotId);
-            require_active_assignment((int)$guard['id'], $lotId);
+            require_active_assignment((int)$guard['id'], $lotId, 'Entrance');
             if ($lot['approval_status'] !== 'Approved' || !in_array($lot['owner_status'], LOGIN_ALLOWED, true)) {
                 throw new UserError('This parking business is not approved to accept vehicles.');
             }
@@ -134,10 +134,35 @@ function record_entry(int $lotId, array $guard, string $plateInput, string $type
 }
 
 /** Completes an active session. A second attempt finds no active row and is refused. */
-function record_exit(int $sessionId, int $lotId, array $guard, bool $paid): array {
-    db_transaction(function () use ($sessionId, $lotId, $guard, $paid): void {
+/** Payment methods at the gate. Cash records the amount handed over, so the receipt shows the change. */
+const PAYMENT_METHODS = ['Cash', 'GCash'];
+
+/**
+ * The payment checked against the final fee: [method, amount received]. Cash needs at least the fee; GCash is the fee.
+ * @param array{method?: ?string, received?: mixed} $payment
+ */
+function checked_payment(array $payment, float $fee): array {
+    $method = $payment['method'] ?? null;
+    if ($method === null) {
+        return [null, null];
+    }
+    if (!in_array($method, PAYMENT_METHODS, true)) {
+        throw new UserError('Choose how the fee was paid: Cash or GCash.');
+    }
+    if ($method === 'GCash') {
+        return ['GCash', $fee];
+    }
+    $received = filter_var($payment['received'] ?? null, FILTER_VALIDATE_FLOAT);
+    if ($received === false || $received < $fee || $received > 100000) {
+        throw new UserError('Enter the cash received. The fee is ' . money($fee) . ($received !== false && $received < $fee ? ', more than the ' . money($received) . ' entered.' : '.'));
+    }
+    return ['Cash', round($received, 2)];
+}
+
+function record_exit(int $sessionId, int $lotId, array $guard, bool $paid, array $payment = []): array {
+    db_transaction(function () use ($sessionId, $lotId, $guard, $paid, $payment): void {
         $lot = lock_lot($lotId);
-        require_active_assignment((int)$guard['id'], $lotId);
+        require_active_assignment((int)$guard['id'], $lotId, 'Exit');
         $s = db_one('SELECT *, NOW() AS db_now FROM parking_sessions WHERE id = ? AND lot_id = ? FOR UPDATE', [$sessionId, $lotId]);
         if (!$s) {
             throw new UserError('No parking record was found at this business.');
@@ -148,10 +173,12 @@ function record_exit(int $sessionId, int $lotId, array $guard, bool $paid): arra
         $out = max($s['db_now'], $s['time_in']);
         $fee = parking_fee($s, strtotime($out) - strtotime($s['time_in']));
         $fee['amount'] = round($fee['amount'] + (float)$s['reservation_fee'], 2);
+        // Checked before anything is written: too little cash leaves the vehicle parked
+        $pay = $paid ? checked_payment($payment, $fee['amount']) : [null, null];
         db_run("UPDATE parking_sessions SET status = 'Completed', time_out = ?, hours = ?, total_amount = ?, guard_out_id = ?, recorded_out_by = ? WHERE id = ?",
             [$out, $fee['hours'], $fee['amount'], $guard['id'], $guard['full_name'], $sessionId]);
         if ($paid) {
-            mark_paid($sessionId);
+            mark_paid($sessionId, ...$pay);
         }
         db_run("UPDATE reservations SET status = 'Completed' WHERE session_id = ? AND status = 'Confirmed'", [$sessionId]);
         log_activity('parking', 'Vehicle exit', "{$s['plate_number']} · {$lot['name']}", money($fee['amount']), ['lot_id' => $lotId], $guard);
@@ -174,15 +201,16 @@ function receipt_suffix(): string {
     return $out;
 }
 
-function mark_paid(int $sessionId): void {
-    db_run("UPDATE parking_sessions SET is_paid = 1, paid_at = NOW(), receipt_no = CONCAT('PW-', DATE_FORMAT(NOW(), '%Y%m%d'), '-', LPAD(id, 6, '0'), '-', ?)
-            WHERE id = ? AND status = 'Completed' AND is_paid = 0", [receipt_suffix(), $sessionId]);
+function mark_paid(int $sessionId, ?string $method = null, ?float $received = null): void {
+    db_run("UPDATE parking_sessions SET is_paid = 1, paid_at = NOW(), payment_method = ?, amount_received = ?,
+            receipt_no = CONCAT('PW-', DATE_FORMAT(NOW(), '%Y%m%d'), '-', LPAD(id, 6, '0'), '-', ?)
+            WHERE id = ? AND status = 'Completed' AND is_paid = 0", [$method, $received, receipt_suffix(), $sessionId]);
 }
 
-function confirm_payment(int $sessionId, int $lotId, array $guard): array {
-    db_transaction(function () use ($sessionId, $lotId, $guard): void {
+function confirm_payment(int $sessionId, int $lotId, array $guard, array $payment = []): array {
+    db_transaction(function () use ($sessionId, $lotId, $guard, $payment): void {
         $lot = lock_lot($lotId);
-        require_active_assignment((int)$guard['id'], $lotId);
+        require_active_assignment((int)$guard['id'], $lotId, 'Exit');
         $s = db_one('SELECT * FROM parking_sessions WHERE id = ? AND lot_id = ? FOR UPDATE', [$sessionId, $lotId]);
         if (!$s || $s['status'] !== 'Completed') {
             throw new UserError('Payment can only be confirmed after the exit is recorded.');
@@ -190,7 +218,7 @@ function confirm_payment(int $sessionId, int $lotId, array $guard): array {
         if ($s['is_paid']) {
             throw new UserError('Payment was already confirmed.');
         }
-        mark_paid($sessionId);
+        mark_paid($sessionId, ...checked_payment($payment, (float)$s['total_amount']));
         log_activity('parking', 'Payment confirmed', "{$s['plate_number']} · {$lot['name']}", money($s['total_amount']), ['lot_id' => $lotId], $guard);
     });
     return find_session($sessionId);

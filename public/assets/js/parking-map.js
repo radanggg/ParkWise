@@ -40,6 +40,23 @@
       const left = cover ? Math.max(0, cover.getBoundingClientRect().right - panel.getBoundingClientRect().left) : 0;
       return { paddingTopLeft: [48 + left, 48], paddingBottomRight: [48, 48], maxZoom: 16 };
     };
+    // A map created while hidden (a closed panel, the mobile map toggle) measures 0 px and stays grey and zoomed out.
+    // Whenever its box changes size, it measures again and repeats the last fit, until the person moves the map.
+    let lastFit = null;
+    let touched = false;
+    const fit = (points, zoom = 16) => {
+      lastFit = [points, zoom];
+      if (points.length > 1) map.fitBounds(L.latLngBounds(points), fitOptions()); else if (points.length) map.setView(points[0], zoom);
+    };
+    map.getContainer().addEventListener('pointerdown', () => { touched = true; });
+    map.getContainer().addEventListener('wheel', () => { touched = true; }, { passive: true });
+    if (window.ResizeObserver) {
+      new ResizeObserver(() => {
+        if (!map.getContainer().offsetWidth) return;
+        map.invalidateSize({ pan: false });
+        if (lastFit && !touched) fit(...lastFit);
+      }).observe(map.getContainer());
+    }
 
     // Base map: satellite imagery with street labels (hybrid) or plain streets. The choice is remembered on this device.
     const STYLES = { satellite: ['Satellite', plugin.MapStyle.HYBRID], streets: ['Streets', plugin.MapStyle.STREETS] };
@@ -149,8 +166,7 @@
       markers.set(lot.id, { marker, lot });
     });
     const points = () => [...markers.values()].map((m) => m.marker.getLatLng());
-    if (markers.size > 1) map.fitBounds(L.latLngBounds(points()), fitOptions());
-    else if (markers.size === 1) map.setView(points()[0], 16);
+    fit(points());
 
     document.addEventListener('click', (e) => {
       const button = e.target.closest('[data-show-on-map]');
@@ -209,9 +225,10 @@
       }
       me.setLatLng(point);
       circle.setLatLng(point).setRadius(detail.accuracy);
-      // Show the driver together with the three nearest businesses.
+      // Show the driver together with the three nearest businesses, so the results are never off-screen.
       const nearest = points().sort((a, b) => point.distanceTo(a) - point.distanceTo(b)).slice(0, 3);
-      map.fitBounds(L.latLngBounds([point, ...nearest]), fitOptions());
+      touched = false;
+      fit([point, ...nearest]);
     });
     askLocation();
   };

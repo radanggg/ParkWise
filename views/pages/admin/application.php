@@ -4,7 +4,7 @@ $pending = $app['status'] === 'Pending';
 $problem = $applicant ? owner_identity_problem($applicant) : 'The applicant no longer has an account.';
 ?>
 <a class="crumb" href="<?= e(url('admin/applications')) ?>"><?= icon('back', 16) ?>Owner Applications</a>
-<?= page_header($app['applicant_name'], 'Owner application · identity check', status_badge($app['status'])) ?>
+<?= page_header($app['applicant_name'], '', status_badge($app['status']), 'applications') ?>
 <div class="columns"><div>
 <?php if ($applicant): ?><?= partial('admin_identity', ['u' => $applicant, 'applicationId' => (int)$app['id']]) ?>
 <?php else: ?><section class="panel"><?= empty_state('No account', 'The applicant deleted their account.') ?></section><?php endif; ?>

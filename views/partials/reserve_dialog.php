@@ -27,12 +27,15 @@ $first = $book[$open ?: array_key_first($book)];
 $p = $form['prefill'];
 $canBook = !$form['blockedUntil'] && $form['pending'] < MAX_PENDING_PER_ACCOUNT;
 $chosen = old('vehicle_type', $p['vehicle_type']);
+$me = current_user();
+// Asked only when the account has no contact number on file
+$askPhone = trim((string)$me['phone']) === '';
 ?>
 <dialog class="modal review-pop res-pop" id="reserveDialog" aria-labelledby="reserveTitle" data-reserve-lots="<?= e(json_encode($book)) ?>"
-  data-reserve-pref="<?= e($chosen) ?>" data-reserve-lead="<?= RESERVATION_LEAD_MINUTES ?>"<?= $open ? ' data-reserve-open="' . $open . '" data-autoopen' : '' ?>>
+  data-reserve-pref="<?= e($chosen) ?>" data-reserve-fixed="<?= e($form['fixedType'] ?? '') ?>" data-reserve-lead="<?= RESERVATION_LEAD_MINUTES ?>"<?= $open ? ' data-reserve-open="' . $open . '" data-autoopen' : '' ?>>
   <form class="form" method="post" action="<?= e(url('reserve/submit')) ?>"<?= $canBook ? confirm_attrs(['title' => 'Confirm your reservation', 'tone' => 'primary', 'icon' => 'calendar', 'ok' => 'Confirm Reservation',
     'text' => 'Your space is held from ' . RESERVATION_LEAD_MINUTES . ' minutes before you arrive until ' . $first['grace'] . ' minutes after. When you leave, ' . $first['fee'] . '. If you do not arrive, it counts as a no-show.',
-    'summary' => ['Business' => 'lot_name', 'Vehicle' => 'vehicle_type', 'Plate Number' => 'plate', 'Arrival' => 'arrival', 'Driver' => 'first_name middle_name last_name', 'Contact Number' => 'phone']]) : '' ?>>
+    'summary' => ['Business' => 'lot_name', 'Vehicle' => 'vehicle_type', 'Plate Number' => 'plate', 'Arrival' => 'arrival', 'Driver' => '=' . $me['full_name']] + ($askPhone ? ['Contact Number' => 'phone'] : ['Contact Number' => '=' . $me['phone']])]) : '' ?>>
     <?= csrf_field() ?>
     <input type="hidden" name="reserve_form" value="1">
     <input type="hidden" name="from" value="<?= e($from) ?>">
@@ -56,19 +59,18 @@ $chosen = old('vehicle_type', $p['vehicle_type']);
           <?php endforeach; ?></div>
           <?php if ($e = form_error('vehicle_type')): ?><p class="field-error"><?= e($e) ?></p><?php endif; ?>
         </fieldset>
+        <!-- The vehicle type chosen on Find Parking (or the only one this business takes), shown instead of the picker -->
+        <div class="res-vehicle" data-reserve-summary hidden></div>
         <div class="form-grid">
-          <?= field('plate', 'Plate Number', $p['plate'], ['required' => true, 'id' => '-r', 'attrs' => 'maxlength="15" placeholder="ABC 1234" autocomplete="off" autocapitalize="characters"', 'hint' => 'The guard confirms your reservation by this plate.']) ?>
+          <?= field('plate', 'Plate Number', $p['plate'], ['required' => true, 'id' => '-r', 'attrs' => 'maxlength="15" pattern="[A-Za-z0-9](?:[ \-]?[A-Za-z0-9]){1,11}" title="2 to 12 letters and numbers, for example ABC 1234" placeholder="ABC 1234" autocomplete="off" autocapitalize="characters"', 'hint' => 'The guard confirms your reservation by this plate.']) ?>
           <?= field('arrival', 'Arrival Time', $p['arrival'], ['type' => 'datetime-local', 'required' => true, 'id' => '-r', 'attrs' => 'min="' . e($form['minArrival']) . '" max="' . e($form['maxArrival']) . '" step="300"', 'hint' => 'From ' . RESERVATION_MIN_AHEAD . ' minutes to ' . RESERVATION_MAX_AHEAD_HOURS . ' hours from now.']) ?>
         </div>
-        <p class="review-pop-label">Driver</p>
-        <div class="form-grid form-grid-3">
-          <?= field('first_name', 'First Name', $p['first_name'], ['required' => true, 'id' => '-r', 'attrs' => 'autocomplete="given-name" maxlength="60"']) ?>
-          <?= field('middle_name', 'Middle Name', $p['middle_name'], ['optional' => true, 'id' => '-r', 'attrs' => 'autocomplete="additional-name" maxlength="60"']) ?>
-          <?= field('last_name', 'Last Name', $p['last_name'], ['required' => true, 'id' => '-r', 'attrs' => 'autocomplete="family-name" maxlength="60"']) ?>
-        </div>
-        <div class="form-grid">
-          <?= field('phone', 'Contact Number', $p['phone'], ['type' => 'tel', 'required' => true, 'id' => '-r', 'attrs' => 'maxlength="20" autocomplete="tel" placeholder="0917 123 4567"']) ?>
-        </div>
+        <?php if ($askPhone): ?>
+          <?= field('phone', 'Contact Number', $p['phone'], ['type' => 'tel', 'required' => true, 'id' => '-r', 'attrs' => 'maxlength="20" autocomplete="tel" placeholder="0917 123 4567"', 'hint' => 'Your account has no contact number yet. The guard may call it.']) ?>
+        <?php else: ?>
+          <p class="res-driver"><?= icon('user', 15) ?><span>Reserved for <b><?= e($me['full_name']) ?></b> · <?= e($me['phone']) ?></span><a href="<?= e(url('settings')) ?>">Change</a></p>
+        <?php endif; ?>
+        <?php foreach (['first_name', 'last_name', 'phone'] as $k): if ($e = form_error($k)): ?><p class="field-error"><?= e($e) ?></p><?php endif; endforeach; ?>
         <p class="res-pop-note"><?= icon('clock', 16) ?><span>Held from <?= RESERVATION_LEAD_MINUTES ?> minutes before you arrive until <b data-reserve-grace><?= $first['grace'] ?></b> minutes after. No prepayment: you pay the usual rate when you leave, and <b data-reserve-fee><?= e($first['fee']) ?></b>. Cancel any time before your arrival.</span></p>
       <?php endif; ?>
     </div>

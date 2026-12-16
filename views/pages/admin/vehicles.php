@@ -1,6 +1,9 @@
 <?php /** @var array $list; bool $all */ ?>
-<?= page_header('Vehicle Verification', 'Customers who registered a vehicle with its OR/CR. Check that the plate matches and that the customer is the registered owner or has an authorization letter.') ?>
-<nav class="tabs"><a href="<?= e(url('admin/vehicles')) ?>" <?= $all ? '' : 'class="active"' ?>>To Check</a><a href="<?= e(url('admin/vehicles', ['tab' => 'all'])) ?>" <?= $all ? 'class="active"' : '' ?>>All OR/CR Registrations</a></nav>
+<?= page_header('Vehicle Verification') ?>
+<?= tab_nav([
+  ['label' => 'To Check', 'url' => url('admin/vehicles'), 'active' => !$all, 'icon' => 'clock', 'count' => (int)db_value("SELECT COUNT(*) FROM vehicles WHERE proof = 'orcr' AND status = 'pending'"), 'tone' => 'amber'],
+  ['label' => 'All OR/CR Registrations', 'url' => url('admin/vehicles', ['tab' => 'all']), 'active' => $all, 'icon' => 'car', 'count' => (int)db_value("SELECT COUNT(*) FROM vehicles WHERE proof = 'orcr'")],
+], 'OR/CR registrations') ?>
 <section class="panel">
   <form class="filters filters-compact" method="get" action="index.php"><input type="hidden" name="r" value="admin/vehicles"><?php if ($all): ?><input type="hidden" name="tab" value="all"><?php endif; ?>
     <div class="field grow"><label for="q">Plate or Customer</label><input id="q" name="q" value="<?= e(query('q')) ?>"></div>

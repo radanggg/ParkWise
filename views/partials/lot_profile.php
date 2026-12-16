@@ -68,7 +68,7 @@ $tabs = ['overview' => 'Overview', 'rates' => 'Rates', 'reviews' => 'Reviews (' 
 
     <section class="prof-panel" data-tab-panel="rates" hidden>
       <?= $lot['rates'] ? rate_summary($lot) : '<p class="muted">Rates not set.</p>' ?>
-      <p class="note"><?= icon('info', 16) ?>The rate at entry applies to the whole visit. Grace period: <?= (int)$lot['grace_minutes'] ?> minutes. Rates may change; confirm with the guard at the entrance.</p>
+      <p class="note"><?= icon('info', 16) ?>The rate at entry applies to the whole visit. No pay until <?= (int)$lot['grace_minutes'] ?> minutes. Rates may change; confirm with the guard at the entrance.</p>
     </section>
 
     <section class="prof-panel" data-tab-panel="reviews" hidden>

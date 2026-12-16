@@ -74,7 +74,7 @@ function query_int(string $key): int {
 
 /** Keeps submitted values and errors for the next page view, then returns to the form. Passwords are never kept. */
 function back_with_errors(array $errors, string $route, array $params = []): never {
-    $old = array_filter($_POST, static fn($v, $k) => (is_string($v) || is_array($v)) && !str_contains((string)$k, 'password') && $k !== 'csrf_token', ARRAY_FILTER_USE_BOTH);
+    $old = array_filter($_POST, static fn($v, $k) => (is_string($v) || is_array($v)) && !str_contains((string)$k, 'password') && !in_array($k, ['csrf_token', 'gate_pin'], true), ARRAY_FILTER_USE_BOTH);
     $_SESSION['form'] = ['errors' => $errors, 'old' => $old, 'route' => $route];
     // The first problem also pops up, so a failed action is never silent.
     flash((string)reset($errors), 'error');

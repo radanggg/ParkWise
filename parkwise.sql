@@ -1,17 +1,3 @@
--- ParkWise database: the complete schema in one file (walk-in parking and reservations, Zamboanga City).
--- Creates the `parkwise` database with every table, the 98 barangays and the amenity list. No accounts or demo data.
--- Accounts: customers (drivers), parking business owners (and owner applicants), guards and the Super Admin.
--- A customer account is optional. Without one, drivers browse, save parking in their browser and review a visit
--- with its receipt number. With one, they also reserve a space and keep saved parking, vehicles and parking history.
--- Import:  C:\xampp\mysql\bin\mysql -u root < parkwise.sql
--- To reinstall, back up and drop the old `parkwise` database first; importing does not keep existing data.
---
--- Occupancy is never stored. It is derived per vehicle type:
---   occupied  = COUNT(parking_sessions WHERE status = 'Active' AND vehicle_type = <type>)
---   reserved  = COUNT(reservations WHERE status = 'Pending' AND arrival_at <= NOW() + 60 minutes AND expires_at > NOW())
---   available = lot_rates.capacity - occupied - reserved
-
--- The file is UTF-8 (barangay names such as Santo Niño). Without this line the Windows mysql client reads it as cp850.
 SET NAMES utf8mb4;
 CREATE DATABASE IF NOT EXISTS parkwise CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci;
 USE parkwise;
@@ -222,6 +208,7 @@ CREATE TABLE guard_assignments (
   guard_id INT NOT NULL,
   lot_id INT NOT NULL,
   entrance VARCHAR(100) NOT NULL DEFAULT 'Main entrance',
+  duty ENUM('Entrance','Exit','Both') NOT NULL DEFAULT 'Both' COMMENT 'What the guard handles at the post: vehicles coming in, going out, or both',
   -- Working days and hours; an end at or before the start runs past midnight. A guard's shifts never overlap.
   shift_days SET('Mon','Tue','Wed','Thu','Fri','Sat','Sun') NOT NULL DEFAULT 'Mon,Tue,Wed,Thu,Fri',
   shift_start TIME NOT NULL DEFAULT '08:00:00',
@@ -229,6 +216,10 @@ CREATE TABLE guard_assignments (
   status ENUM('Active','Suspended','Removed') NOT NULL DEFAULT 'Active',
   -- A suspension for a set time ends by itself; NULL while suspended means until the owner reinstates
   suspended_until DATETIME DEFAULT NULL,
+  gate_pin VARCHAR(255) DEFAULT NULL COMMENT 'Hash of the PIN the owner set for signing in at this business''s gate',
+  pin_failures TINYINT UNSIGNED NOT NULL DEFAULT 0,
+  pin_locked_until DATETIME DEFAULT NULL COMMENT 'Five wrong PINs in a row lock the gate sign-in for 15 minutes',
+  last_active_at DATETIME DEFAULT NULL COMMENT 'Last page the guard opened at this gate; NULL once they sign out',
   assigned_by INT DEFAULT NULL,
   created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
   UNIQUE KEY uq_guard_lot (guard_id, lot_id),
@@ -262,6 +253,8 @@ CREATE TABLE parking_sessions (
   -- The fee of the reservation this visit came from, added to total_amount at exit
   reservation_fee DECIMAL(10,2) NOT NULL DEFAULT 0.00,
   paid_at DATETIME DEFAULT NULL,
+  payment_method ENUM('Cash','GCash') DEFAULT NULL,
+  amount_received DECIMAL(10,2) DEFAULT NULL COMMENT 'Cash handed over, to work out the change',
   guard_in_id INT DEFAULT NULL,
   guard_out_id INT DEFAULT NULL,
   recorded_out_by VARCHAR(185) DEFAULT NULL,
@@ -308,6 +301,8 @@ CREATE TABLE reservations (
   confirmed_at DATETIME DEFAULT NULL,
   cancelled_at DATETIME DEFAULT NULL,
   reminded_at DATETIME DEFAULT NULL,
+  -- When the guards of the business were told that the driver's arrival time has started
+  guards_notified_at DATETIME DEFAULT NULL,
   created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
   active_plate VARCHAR(20) GENERATED ALWAYS AS (IF(status = 'Pending', plate_key, NULL)) STORED,
   UNIQUE KEY uq_reservation_code (code),
@@ -376,6 +371,28 @@ CREATE TABLE name_change_requests (
   KEY idx_name_requests_status (status, created_at),
   CONSTRAINT fk_name_requests_user FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE,
   CONSTRAINT fk_name_requests_reviewer FOREIGN KEY (reviewed_by) REFERENCES users(id) ON DELETE SET NULL
+) ENGINE=InnoDB;
+
+-- Changes an owner asks for on a published business (name, location, entrances, slots, rates, reservations, hours).
+-- They apply only when the administrator approves. Contact number and amenities change directly.
+CREATE TABLE lot_change_requests (
+  id INT AUTO_INCREMENT PRIMARY KEY,
+  lot_id INT NOT NULL,
+  requested_by INT DEFAULT NULL,
+  -- The full submitted details (validate_lot_input), applied as they are on approval
+  details LONGTEXT NOT NULL,
+  -- What differs from the business when it was asked: [label, before, after] rows shown to both sides
+  summary LONGTEXT NOT NULL,
+  status ENUM('Pending','Approved','Rejected','Cancelled') NOT NULL DEFAULT 'Pending',
+  review_note VARCHAR(300) DEFAULT NULL,
+  reviewed_by INT DEFAULT NULL,
+  reviewed_at DATETIME DEFAULT NULL,
+  created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  KEY idx_lot_changes_lot (lot_id, status),
+  KEY idx_lot_changes_status (status, created_at),
+  CONSTRAINT fk_lot_changes_lot FOREIGN KEY (lot_id) REFERENCES parking_lots(id) ON DELETE CASCADE,
+  CONSTRAINT fk_lot_changes_owner FOREIGN KEY (requested_by) REFERENCES users(id) ON DELETE SET NULL,
+  CONSTRAINT fk_lot_changes_reviewer FOREIGN KEY (reviewed_by) REFERENCES users(id) ON DELETE SET NULL
 ) ENGINE=InnoDB;
 
 -- Saved parking of customer accounts. Guests keep theirs in the browser instead.

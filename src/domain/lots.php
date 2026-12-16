@@ -21,6 +21,7 @@ const OWNER_TABS = ['overview' => ['Overview', 'grid'], 'statistics' => ['Statis
 const OWNER_TAB_ALIASES = ['history' => 'statistics', 'revenue' => 'statistics', 'reports' => 'statistics', 'documents' => 'settings'];
 /** Sections of a business's Settings: key => [label, icon, what it holds]. */
 const SETTINGS_SECTIONS = ['general' => ['Business Information', 'building', 'Name, location, entrances, slots, rates, reservations and hours'],
+    'contact' => ['Contact and Amenities', 'phone', 'The number drivers call and what the business offers'],
     'photos' => ['Photos', 'eye', 'What drivers see on the map and the business page'],
     'documents' => ['Documents and Privacy', 'lock', 'Business permits, and who can open them']];
 
@@ -35,13 +36,17 @@ function find_lots(string $where = '1=1', array $params = [], string $order = 'l
             (SELECT ROUND(AVG(r.rating), 1) FROM reviews r WHERE r.lot_id = l.id) AS rating,
             (SELECT COUNT(*) FROM reviews r WHERE r.lot_id = l.id) AS review_count,
             (SELECT i.path FROM lot_images i WHERE i.lot_id = l.id ORDER BY i.is_cover DESC, i.id LIMIT 1) AS cover,
-            (SELECT GROUP_CONCAT(am.code ORDER BY am.sort_order) FROM lot_amenities la JOIN amenities am ON am.id = la.amenity_id WHERE la.lot_id = l.id) AS amenity_codes
+            (SELECT GROUP_CONCAT(am.code ORDER BY am.sort_order) FROM lot_amenities la JOIN amenities am ON am.id = la.amenity_id WHERE la.lot_id = l.id) AS amenity_codes,
+            (SELECT MAX(GREATEST(s.time_in, COALESCE(s.time_out, s.time_in))) FROM parking_sessions s WHERE s.lot_id = l.id) AS last_activity_at
          FROM parking_lots l JOIN users u ON u.id = l.owner_id JOIN areas a ON a.id = l.area_id
          WHERE $where ORDER BY $order",
         $params
     );
-    $rates = lot_rate_rows(array_map('intval', array_column($rows, 'id')));
-    return array_map(static fn(array $l) => hydrate_lot($l, $rates[(int)$l['id']] ?? []), $rows);
+    $ids = array_map('intval', array_column($rows, 'id'));
+    $rates = lot_rate_rows($ids);
+    // Attended: a guard is on duty there now, so the live counts are being kept up to date
+    $attended = array_flip(array_map('intval', array_column(guards_on_duty($ids), 'lot_id')));
+    return array_map(static fn(array $l) => hydrate_lot($l, $rates[(int)$l['id']] ?? []) + ['attended' => isset($attended[(int)$l['id']])], $rows);
 }
 
 /** Rate rows with their live occupancy and reserved spaces, keyed by lot id, then vehicle type (cars first). */
@@ -101,6 +106,10 @@ function hydrate_lot(array $l, array $rateRows = []): array {
     $l['has_location'] = $l['latitude'] !== null && $l['longitude'] !== null;
     $l['image'] = lot_image_url($l['cover'] ?? null);
     $l['amenities'] = $l['amenity_codes'] ? explode(',', $l['amenity_codes']) : [];
+    // Street parking is open to the sky: an older "Covered Parking" tick is not shown
+    if ($l['lot_type'] === 'Street Parking') {
+        $l['amenities'] = array_values(array_diff($l['amenities'], ['covered']));
+    }
     $l['verified'] = $l['approval_status'] === 'Approved';
     [$l['state'], $l['state_tone']] = lot_state($l);
     [$l['vacancy'], $l['vacancy_tone']] = lot_vacancy($l);
@@ -273,6 +282,9 @@ function set_lot_amenities(int $lotId, array $codes): void {
 }
 
 /** The gates of a business, as listed by the owner; a guard's post is one of them. */
+/** Gate and wing names an owner can tap when listing a business's entrances; any other name can be typed. */
+const ENTRANCE_PRESETS = ['Main Gate', 'East Wing', 'West Wing', 'North Wing', 'South Wing', 'Front Gate', 'Back Gate', 'Basement', 'Ground Floor', 'Upper Floor'];
+
 function lot_entrances(array $l): array {
     return array_values(array_filter(array_map('trim', explode("\n", (string)($l['entrances'] ?? ''))), 'strlen')) ?: ['Main entrance'];
 }
@@ -348,7 +360,10 @@ function validate_lot_input(): array {
         'latitude' => input('latitude'), 'longitude' => input('longitude'),
         'grace_minutes' => input('grace_minutes', '0'),
         'reservation_grace' => input('reservation_grace', '10'), 'reservation_fee' => input('reservation_fee', '0'),
-        'entrances' => implode("\n", array_values(array_unique(array_filter(array_map('trim', explode(',', input('entrances', 'Main entrance'))), 'strlen')))),
+        // Tapped names (East Wing, West Wing...) plus any typed under Other, separated by commas
+        'entrances' => implode("\n", array_values(array_unique(array_filter(array_map('trim', isset($_POST['entrance_pick']) || isset($_POST['entrance_other'])
+            ? [...array_filter((array)($_POST['entrance_pick'] ?? []), 'is_string'), ...explode(',', input('entrance_other'))]
+            : explode(',', input('entrances', 'Main entrance'))), 'strlen')))),
         'is_24h' => input('is_24h') === '1' ? 1 : 0, 'opens_at' => input('opens_at'), 'closes_at' => input('closes_at'),
         'is_closed' => input('is_closed') === '1' ? 1 : 0,
         'open_days' => implode(',', array_values(array_intersect(WEEK_DAYS, array_filter((array)($_POST['open_days'] ?? []), 'is_string')))),
@@ -369,8 +384,12 @@ function validate_lot_input(): array {
     }
     $len('address', 3, 255, 'Street');
     $len('description', 0, 2000, 'Description');
-    if ($d['contact_phone'] !== '' && !preg_match('/^\+?[0-9 ()-]{7,20}$/', $d['contact_phone'])) {
-        $err['contact_phone'] = 'Enter a valid contact number.';
+    // Drivers call this number; a verified business always has one
+    if (!preg_match('/^\+?[0-9 ()-]{7,20}$/', $d['contact_phone'])) {
+        $err['contact_phone'] = $d['contact_phone'] === '' ? 'Enter a contact number drivers can call.' : 'Enter a valid contact number.';
+    }
+    if ($d['lot_type'] === 'Street Parking' && in_array('covered', $d['amenities'], true)) {
+        $err['amenities'] = 'Street parking is not covered. Untick Covered Parking or choose another parking type.';
     }
     $int = static function (string $k, int $min, int $max, string $label) use (&$err, &$d): void {
         $v = filter_var($d[$k], FILTER_VALIDATE_INT, ['options' => ['min_range' => $min, 'max_range' => $max]]);
@@ -380,14 +399,14 @@ function validate_lot_input(): array {
             $d[$k] = $v;
         }
     };
-    $int('grace_minutes', 0, 120, 'Grace period');
-    $int('reservation_grace', 5, 15, 'Reservation grace period');
+    $int('grace_minutes', 0, 120, 'No pay until');
+    $int('reservation_grace', 5, 15, 'Hold after arrival');
     if (!preg_match('/^\d{1,6}(\.\d{1,2})?$/', $d['reservation_fee'])) {
         $err['reservation_fee'] = 'Reservation fee must be an amount from 0 to 999,999.99.';
     }
     $gates = $d['entrances'] === '' ? [] : explode("\n", $d['entrances']);
     if (!$gates || count($gates) > 10 || mb_strlen($d['entrances']) > 255 || max(array_map('mb_strlen', $gates)) > 60) {
-        $err['entrances'] = 'List 1 to 10 entrances, separated by commas, each up to 60 characters.';
+        $err['entrances'] = 'Choose or type 1 to 10 entrances, each up to 60 characters.';
     }
     [$d['rates'], $rateErrors] = validate_rate_input();
     $err += $rateErrors;
@@ -535,8 +554,8 @@ function owner_totals(int $ownerId): array {
         'approved' => (int)$one("SELECT COUNT(*) FROM parking_lots WHERE owner_id = ? AND approval_status = 'Approved'"),
         'pending' => (int)$one("SELECT COUNT(*) FROM parking_lots WHERE owner_id = ? AND approval_status = 'Pending'"),
         'capacity_by_type' => array_map('intval', $byType),
-        // Distinct people: a guard working at two of the owner's businesses counts once.
-        'guards' => (int)$one("SELECT COUNT(DISTINCT guard_id) FROM guard_assignments WHERE status = 'Active' AND lot_id IN ($mine)"),
+        // On duty now: signed in at the gate and inside the shift (guards_on_duty()). A guard counts once.
+        'guards' => count(array_unique(array_column(guards_on_duty(array_column(db_all($mine, [$ownerId]), 'id')), 'guard_id'))),
         'guard_jobs' => (int)$one("SELECT COUNT(*) FROM guard_assignments WHERE status = 'Active' AND lot_id IN ($mine)"),
         'docs_to_fix' => $businesses * count(LOT_DOCUMENTS) - (int)$docs['uploaded'] + (int)$docs['rejected'],
         'docs_pending' => (int)$docs['pending'],
@@ -579,4 +598,111 @@ function owner_performance(int $ownerId, string $period): array {
     }
     usort($rows, static fn($a, $b) => [$b['fees'], $b['entries']] <=> [$a['fees'], $a['entries']]);
     return ['label' => $label, 'from' => $from, 'prevFrom' => $prevFrom, 'prevTo' => $prevTo, 'rows' => $rows];
+}
+
+// ---- Change requests: once a business is published, its details change only after the administrator approves ----
+
+/** Approved or suspended businesses have been checked by the administrator; their locked details need a change request. */
+function lot_is_published(array $lot): bool {
+    return in_array($lot['approval_status'], ['Approved', 'Suspended'], true);
+}
+
+/** One vehicle type's slots and rates in a line, for comparing before and after. */
+function lot_rate_line(array $r): string {
+    $max = isset($r['daily_max']) && $r['daily_max'] !== null && $r['daily_max'] !== '' ? ', max ' . money($r['daily_max']) . '/day' : '';
+    return (int)$r['capacity'] . ' slots · ' . rate_short($r) . $max . ' · ' . (int)$r['reserve_slots'] . ' reservable';
+}
+
+/**
+ * What a submitted Business Information form changes in the locked details: [label, before, after] rows.
+ * Contact number, amenities and Close Temporarily are not compared: the owner changes those directly.
+ */
+function lot_change_rows(array $lot, array $d): array {
+    $rows = [];
+    $add = static function (string $label, string $old, string $new) use (&$rows): void {
+        if (trim($old) !== trim($new)) {
+            $rows[] = [$label, $old, $new];
+        }
+    };
+    $add('Business name', $lot['name'], $d['name']);
+    $add('Parking type', $lot['lot_type'], $d['lot_type']);
+    $add('Barangay', areas()[(int)$lot['area_id']] ?? '', areas()[(int)$d['area_id']] ?? '');
+    $add('Street', $lot['address'], $d['address']);
+    $add('Description', (string)$lot['description'], (string)$d['description']);
+    if (abs((float)$lot['latitude'] - (float)$d['latitude']) > 0.000001 || abs((float)$lot['longitude'] - (float)$d['longitude']) > 0.000001) {
+        $pin = static fn($a, $b): string => number_format((float)$a, 6) . ', ' . number_format((float)$b, 6);
+        $rows[] = ['Map pin', $lot['latitude'] !== null ? $pin($lot['latitude'], $lot['longitude']) : 'Not set', $pin($d['latitude'], $d['longitude'])];
+    }
+    $add('Entrances', implode(', ', lot_entrances($lot)), implode(', ', explode("\n", $d['entrances'])));
+    foreach (VEHICLE_CLASSES as $t) {
+        $add(VEHICLE_PLURALS[$t], isset($lot['rates'][$t]) ? lot_rate_line($lot['rates'][$t]) : 'Not accepted', isset($d['rates'][$t]) ? lot_rate_line($d['rates'][$t]) : 'Not accepted');
+    }
+    $add('No pay until', (int)$lot['grace_minutes'] . ' min', (int)$d['grace_minutes'] . ' min');
+    $add('Reservation fee', money($lot['reservation_fee']), money($d['reservation_fee']));
+    $add('Hold after arrival', (int)$lot['reservation_grace'] . ' min', (int)$d['reservation_grace'] . ' min');
+    $add('Operating hours', hours_label($lot), hours_label($d));
+    return $rows;
+}
+
+/** The newest change request of a business (any status), with its rows decoded. */
+function lot_change_request(int $lotId, ?string $status = null): ?array {
+    $r = db_one('SELECT c.*, u.full_name AS reviewer FROM lot_change_requests c LEFT JOIN users u ON u.id = c.reviewed_by
+        WHERE c.lot_id = ?' . ($status ? ' AND c.status = ?' : " AND c.status <> 'Cancelled'") . ' ORDER BY c.id DESC LIMIT 1', $status ? [$lotId, $status] : [$lotId]);
+    return $r ? $r + ['rows' => json_decode($r['summary'], true) ?: []] : null;
+}
+
+/** The owner asks for a change to the locked details. One request waits at a time. @return int request id */
+function request_lot_change(array $lot, array $d, array $owner): int {
+    return db_transaction(function () use ($lot, $d, $owner): int {
+        if (db_value("SELECT 1 FROM lot_change_requests WHERE lot_id = ? AND status = 'Pending' FOR UPDATE", [$lot['id']])) {
+            throw new UserError('A change request is already waiting for the administrator. Cancel it first to send a new one.');
+        }
+        $rows = lot_change_rows($lot, $d);
+        if (!$rows) {
+            throw new UserError('Nothing to request: these details are the same as the published ones.');
+        }
+        db_run('INSERT INTO lot_change_requests (lot_id, requested_by, details, summary) VALUES (?, ?, ?, ?)',
+            [$lot['id'], $owner['id'], json_encode($d, JSON_UNESCAPED_UNICODE), json_encode($rows, JSON_UNESCAPED_UNICODE)]);
+        $id = (int)db()->lastInsertId();
+        log_activity('business', 'Change requested', $lot['name'], implode(', ', array_column($rows, 0)), ['lot_id' => $lot['id']], $owner);
+        notify_admins('Business change request', "{$lot['name']}: " . implode(', ', array_column($rows, 0)) . '.', url('admin/business', ['id' => $lot['id']]));
+        return $id;
+    });
+}
+
+function cancel_lot_change(int $lotId, array $owner): void {
+    $n = db_run("UPDATE lot_change_requests SET status = 'Cancelled' WHERE lot_id = ? AND status = 'Pending'", [$lotId])->rowCount();
+    if (!$n) {
+        throw new UserError('There is no waiting change request.');
+    }
+    log_activity('business', 'Change request cancelled', (string)db_value('SELECT name FROM parking_lots WHERE id = ?', [$lotId]), '', ['lot_id' => $lotId], $owner);
+}
+
+/**
+ * The administrator approves (applies the details) or rejects (with a reason) a waiting change request.
+ * The contact number, amenities and Close Temporarily keep their current values: the owner may have changed them since.
+ */
+function decide_lot_change(int $requestId, bool $approve, string $reason, array $admin): array {
+    return db_transaction(function () use ($requestId, $approve, $reason, $admin): array {
+        $req = db_one("SELECT * FROM lot_change_requests WHERE id = ? AND status = 'Pending' FOR UPDATE", [$requestId])
+            ?? throw new UserError('This change request was already decided or cancelled.');
+        $lot = find_lot((int)$req['lot_id']) ?? throw new UserError('The business no longer exists.');
+        if (!$approve && mb_strlen(trim($reason)) < 5) {
+            throw new UserError('Give a reason of at least 5 characters, so the owner knows what to fix.');
+        }
+        if ($approve) {
+            $d = json_decode($req['details'], true);
+            $d['contact_phone'] = $lot['contact_phone'];
+            $d['amenities'] = $lot['amenities'];
+            $d['is_closed'] = (int)$lot['is_closed'];
+            update_lot($lot['id'], $d);
+        }
+        db_run('UPDATE lot_change_requests SET status = ?, review_note = ?, reviewed_by = ?, reviewed_at = NOW() WHERE id = ?',
+            [$approve ? 'Approved' : 'Rejected', $approve ? null : trim($reason), $admin['id'], $requestId]);
+        $what = implode(', ', array_column(json_decode($req['summary'], true) ?: [], 0));
+        log_activity('business', $approve ? 'Change request approved' : 'Change request rejected', $lot['name'], $approve ? $what : trim($reason), ['lot_id' => $lot['id']], $admin);
+        notify((int)$lot['owner_id'], 'account', $approve ? 'Change approved' : 'Change not approved',
+            $approve ? "{$lot['name']}: $what now show to drivers." : "{$lot['name']}: " . trim($reason), url('owner/business', ['id' => $lot['id'], 'tab' => 'settings']));
+        return $req;
+    });
 }

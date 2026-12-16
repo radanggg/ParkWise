@@ -6,6 +6,7 @@
   <?php if ($isMap): ?><nav class="public-links" aria-label="Guest"><a class="is-on" href="<?= e(url('find')) ?>" aria-current="page">Find Parking</a><a href="<?= e(url('receipt/find')) ?>">Find My Receipt</a></nav><?php endif; ?>
   <nav aria-label="Account">
     <?php if ($me): ?>
+      <span class="nav-who"><?= avatar($me, 'avatar avatar-sm') ?><span><b><?= e($me['first_name']) ?></b><small><?= e(ROLE_LABELS[current_role()]) ?></small></span></span>
       <a class="btn btn-primary btn-sm" href="<?= e(url(ROLE_HOME[current_role()])) ?>">Open Dashboard</a>
     <?php else: ?>
       <a class="nav-signin" href="<?= e(url('login')) ?>">Sign In</a>

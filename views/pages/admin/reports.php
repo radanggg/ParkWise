@@ -1,5 +1,10 @@
 <?= page_header('Information Reports') ?>
-<nav class="tabs"><?php foreach (['Open' => 'Open', 'Resolved' => 'Resolved', 'all' => 'All'] as $k => $l): ?><a href="<?= e(url('admin/reports', ['status' => $k])) ?>" <?= $status === $k ? 'class="active"' : '' ?>><?= $l ?></a><?php endforeach; ?></nav>
+<?php $n = array_column(db_all('SELECT status, COUNT(*) n FROM lot_reports GROUP BY status'), 'n', 'status'); ?>
+<?= tab_nav([
+  ['label' => 'Open', 'url' => url('admin/reports', ['status' => 'Open']), 'active' => $status === 'Open', 'icon' => 'flag', 'count' => (int)($n['Open'] ?? 0), 'tone' => 'amber'],
+  ['label' => 'Resolved', 'url' => url('admin/reports', ['status' => 'Resolved']), 'active' => $status === 'Resolved', 'icon' => 'check', 'count' => (int)($n['Resolved'] ?? 0), 'tone' => 'green'],
+  ['label' => 'All', 'url' => url('admin/reports', ['status' => 'all']), 'active' => $status === 'all', 'icon' => 'list', 'count' => (int)array_sum($n)],
+], 'Report status') ?>
 <section class="panel">
   <?php if (!$list['rows']): ?><?= empty_state('No reports') ?><?php else: ?>
   <ul class="report-list">

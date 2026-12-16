@@ -286,8 +286,10 @@ function page_reserve(): void {
 function do_reserve(): void {
     $lotId = (int)input('lot_id');
     try {
-        $r = book_reservation(current_user(), $lotId, ['vehicle_type' => input('vehicle_type'), 'plate' => input('plate'), 'first_name' => input('first_name'),
-            'middle_name' => input('middle_name'), 'last_name' => input('last_name'), 'phone' => input('phone'), 'arrival' => input('arrival')]);
+        // The driver is the account holder: their name and contact number come from the account, not the form.
+        $me = current_user();
+        $r = book_reservation($me, $lotId, ['vehicle_type' => input('vehicle_type'), 'plate' => input('plate'), 'first_name' => $me['first_name'],
+            'middle_name' => (string)$me['middle_name'], 'last_name' => $me['last_name'], 'phone' => input('phone') ?: (string)$me['phone'], 'arrival' => input('arrival')]);
     } catch (ReservationError $ex) {
         // Back to the page the pop-up was on, which opens it again with the answers.
         input('from') === 'find' ? back_with_errors([$ex->field ?: 'reservation' => $ex->getMessage()], 'find')

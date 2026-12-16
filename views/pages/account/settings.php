@@ -44,7 +44,7 @@ $eye = '<button type="button" class="pass-eye" data-pass-eye aria-label="Show pa
 </section>
 
 <div class="set-bar">
-  <div><h2>Account &amp; Portal Settings</h2><p class="muted small">Click any section below to open it and update your details.</p></div>
+  <div><h2>Account &amp; Portal Settings</h2></div>
   <div class="set-tools">
     <label class="set-search"><?= icon('search', 16) ?><span class="sr-only">Search settings</span>
       <input type="search" placeholder="Search settings..." data-settings-search autocomplete="off"></label>
@@ -135,8 +135,8 @@ endif;
 
 // 4. Identity (customers).
 if ($isCustomer):
-echo $section('identity', 'verified', 'Identity Verification', 'Valid ID and driver\'s license • ' . e($idLabel), badge($user['id_status'] === 'verified' ? 'Verified' : ($user['id_status'] === 'none' ? 'Not added' : ucfirst($user['id_status'])), $idTone),
-    'identity verification valid id driver license camera photo front back', $open('identity') || $hasErrors(['id_type', 'license_no', ...array_column(IDENTITY_FILES, 0)]),
+echo $section('identity', 'verified', 'Identity Verification', 'Driver\'s license • ' . e($idLabel), badge($user['id_status'] === 'verified' ? 'Verified' : ($user['id_status'] === 'none' ? 'Not added' : ucfirst($user['id_status'])), $idTone),
+    'identity verification valid id driver license camera photo front back', $open('identity') || $hasErrors(['license_no', ...array_column(IDENTITY_FILES, 0)]),
     '<p class="muted small acc-lead">Only you and the ParkWise administrator can see these files.</p>' . partial('identity_panel', ['user' => $user, 'bare' => true]));
 endif;
 

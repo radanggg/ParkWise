@@ -55,6 +55,29 @@ function reservable_types(array $lot): array {
     return $out;
 }
 
+/**
+ * Why the signed-in person cannot reserve at a business that takes reservations, as a short button label; null when
+ * they can (or for a guest, who is asked to sign in). A full business still opens the form, which explains the times.
+ */
+function reserve_blocked_reason(array $lot): ?string {
+    if (!reservable_types($lot)) {
+        return 'No Reservations Here';
+    }
+    $u = current_user();
+    if (!$u) {
+        return null;
+    }
+    if ((int)$lot['owner_id'] === (int)$u['id']) {
+        return 'Your Business: Drivers Reserve Here';
+    }
+    return is_customer() ? null : 'Driver Accounts Reserve';
+}
+
+/** A reserve button that cannot be used: visible reason as its text, announced as unavailable. */
+function reserve_blocked_button(string $reason, string $class = 'btn'): string {
+    return '<button type="button" class="' . e($class) . ' is-disabled" disabled aria-disabled="true" title="' . e($reason) . '">' . icon('calendar', 15) . e($reason) . '</button>';
+}
+
 function reservation_badge(string $status): string {
     return badge($status, RESERVATION_TONES[$status] ?? 'grey');
 }
@@ -287,7 +310,27 @@ function release_due_reservations(): int {
             ? "Every space is taken right now. Your reservation gets the next one that frees up, before walk-ins. Code {$r['code']}."
             : "Your space is held until " . when($r['expires_at'], 'g:i A') . ". Show code {$r['code']} at the gate.", url('customer/reservation', ['id' => $r['id']]));
     }
+    notify_guards_of_arrivals();
     return $released;
+}
+
+/**
+ * Tells the active guards of a business, once per booking, that a reserved driver's arrival time has started and how long
+ * the space is held. The guard terminal shows it as a pop-up; it also stays in the bell menu.
+ */
+function notify_guards_of_arrivals(): void {
+    foreach (db_all("SELECT v.*, l.name AS lot_name FROM reservations v JOIN parking_lots l ON l.id = v.lot_id
+            WHERE v.status = 'Pending' AND v.guards_notified_at IS NULL AND v.arrival_at <= NOW() AND v.expires_at > NOW() LIMIT 100") as $r) {
+        if (!db_run('UPDATE reservations SET guards_notified_at = NOW() WHERE id = ? AND guards_notified_at IS NULL', [$r['id']])->rowCount()) {
+            continue;
+        }
+        $guards = db_all("SELECT guard_id FROM guard_assignments WHERE lot_id = ? AND status = 'Active' AND duty IN ('Entrance','Both')", [$r['lot_id']]);
+        foreach ($guards as $g) {
+            notify((int)$g['guard_id'], 'reservation', "Reserved arrival: {$r['plate_number']}",
+                "{$r['first_name']} {$r['last_name']}'s reservation {$r['code']} ({$r['vehicle_type']}) has started. The space is held until " . when($r['expires_at'], 'g:i A') . '.',
+                url('guard/dashboard', ['lot' => $r['lot_id'], 'mode' => 'reservations', 'q' => $r['code']]));
+        }
+    }
 }
 
 /** Upcoming reservations of a business for the guard: Pending, arriving within RESERVATION_MAX_AHEAD_HOURS. */

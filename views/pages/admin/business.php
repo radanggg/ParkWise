@@ -1,6 +1,18 @@
 <?php $labels = ['approve' => 'Approve', 'reject' => 'Reject', 'suspend' => 'Suspend business', 'reinstate' => 'Reinstate']; ?>
 <a class="crumb" href="<?= e(url('admin/businesses')) ?>"><?= icon('back', 16) ?>Businesses</a>
-<?= page_header($lot['name'], $lot['address'] . ', ' . $lot['area'], status_badge($lot['approval_status']) . state_badge($lot)) ?>
+<?= page_header($lot['name'], $lot['address'] . ', ' . $lot['area'], status_badge($lot['approval_status']) . state_badge($lot), 'businesses') ?>
+<?php if ($change): ?>
+<section class="panel chg-panel" aria-labelledby="chgTitle">
+  <div class="panel-head"><div><h2 id="chgTitle"><?= icon('sliders', 18) ?>Change Request</h2><p class="muted small">Sent <?= e(when($change['created_at'], 'M j, Y · g:i A')) ?>. Drivers see the current details until you approve. Contact number and amenities are not part of it: the owner changes those directly.</p></div><?= badge('Waiting', 'amber') ?></div>
+  <div class="panel-body">
+    <?= partial('lot_change_rows', ['rows' => $change['rows']]) ?>
+    <form class="form chg-decide" method="post" action="<?= e(url('admin/business/change')) ?>"><?= csrf_field() ?><input type="hidden" name="request_id" value="<?= (int)$change['id'] ?>">
+      <?= field('reason', 'Reason (required to reject)', '', ['id' => '-chg', 'attrs' => 'maxlength="300"']) ?>
+      <div class="actions"><button class="btn btn-primary" name="decision" value="approve"><?= icon('check', 16) ?>Approve Changes</button><button class="btn btn-danger" name="decision" value="reject">Reject</button></div>
+    </form>
+  </div>
+</section>
+<?php endif; ?>
 <div class="columns"><div>
 <section class="panel">
   <div class="panel-head"><div><h2>Business Documents</h2><p class="muted small">Verify all <?= count(LOT_DOCUMENTS) ?> before approving. Each should name this business or its owner, <?= e($lot['owner_name']) ?>, and be current.</p></div><?= $docsReady ? badge('Ready to approve', 'green') : badge('Not verified', 'amber') ?></div>

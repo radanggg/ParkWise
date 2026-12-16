@@ -2,7 +2,7 @@
 declare(strict_types=1);
 
 /**
- * Owner applications: a customer chooses Become an Owner. No new ID is asked: the valid ID and driver's license from
+ * Owner applications: a customer chooses Become an Owner. No new ID is asked: the driver's license from
  * sign-up identify them. After the Super Admin approves, they add parking businesses, each with its own documents,
  * and keep customer access.
  * Applicants (accounts from the retired Register Your Business page) can still follow their application here.
@@ -46,7 +46,7 @@ function do_apply_submit(): void {
     $errors = application_errors($phone);
     // The sign-up ID is the owner's ID, so it must at least be on file.
     if (in_array($user['id_status'], ['none', 'rejected'], true)) {
-        $errors['identity'] = $user['id_status'] === 'rejected' ? 'Your valid ID was rejected. Upload it again under Settings first.' : 'Add your valid ID and driver\'s license under Settings first.';
+        $errors['identity'] = $user['id_status'] === 'rejected' ? 'Your driver\'s license was rejected. Upload it again under Settings first.' : 'Add your driver\'s license under Settings first.';
     }
     if (!password_verify((string)($_POST['password'] ?? ''), $user['password_hash'])) {
         $errors['password'] = 'The password is incorrect.';

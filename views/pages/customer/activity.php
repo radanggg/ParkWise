@@ -13,16 +13,10 @@ $dayTitle = static fn(string $d): string => match ($d) {
 $resTone = ['Pending' => 'amber', 'Confirmed' => 'blue', 'Completed' => 'green', 'Cancelled' => 'grey', 'No-show' => 'red'];
 $lotLink = static fn(array $i): string => '<a class="strong" href="' . e(url('lot', ['id' => $i['lot_id']])) . '" data-profile="' . (int)$i['lot_id'] . '">' . e($i['lot_name']) . '</a>';
 ?>
-<?= page_header('History', 'Everything you did on ParkWise, day by day: your reviews, parking visits and reservations.',
+<?= page_header('History', '',
   '<a class="btn" href="' . e(url('customer/reviews')) . '">' . icon('back') . 'Reviews and Rates</a>') ?>
 
-<section class="rv-card" aria-labelledby="historyHeading">
-  <div class="rv-head">
-    <div>
-      <div class="rv-title"><h2 id="historyHeading">Your Activity</h2></div>
-      <p class="muted small"><?= $count ?> item<?= $count === 1 ? '' : 's' ?><?= $filtered ? ' matching your filters' : '' ?><?= $more ? ' (the newest ' . $count . ' are shown; narrow the date to see older ones)' : '' ?></p>
-    </div>
-  </div>
+<section class="rv-card" aria-label="Your activity">
   <form class="rv-filter act-filter" method="get" action="index.php">
     <input type="hidden" name="r" value="customer/reviews"><input type="hidden" name="view" value="history">
     <div class="segmented segmented-4 act-kinds" role="radiogroup" aria-label="Show">
@@ -33,6 +27,7 @@ $lotLink = static fn(array $i): string => '<a class="strong" href="' . e(url('lo
     <?= partial('search_filter', ['id' => 'asearch', 'label' => 'Search your history', 'placeholder' => 'Search business, plate, receipt or code', 'route' => 'customer/reviews',
       'clearParams' => ['view' => 'history'], 'years' => $years, 'filtered' => $filtered]) ?>
   </form>
+  <?php if ($more): ?><p class="act-more muted small">The newest <?= $count ?> are shown. Pick a date to see older ones.</p><?php endif; ?>
 
   <?php if (!$days): ?>
     <div class="rv-empty">

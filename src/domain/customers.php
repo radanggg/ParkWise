@@ -157,12 +157,14 @@ function import_favorites(int $userId, array $lotIds): array {
     return favorite_ids($userId);
 }
 
-// ---- Identity: valid ID and driver's license, given at sign-up and checked by the Super Admin ----
+// ---- Identity: the driver's license, given at sign-up and checked by the Super Admin. It is the customer's valid ID. ----
 
 const ID_TYPES = ['Passport', "Driver's License", 'UMID', 'PhilSys National ID', 'SSS ID', 'Postal ID', "Voter's ID", 'PRC ID'];
-/** The four camera photos: key => [column and form field, label]. Keys are also the `which` of the document link. */
-const IDENTITY_FILES = ['id' => ['id_file', 'front of your valid ID'], 'id_back' => ['id_file_back', 'back of your valid ID'],
-    'license' => ['license_file', "front of your driver's license"], 'license_back' => ['license_file_back', "back of your driver's license"]];
+/** The ID every customer gives. Drivers need a license anyway, so no second ID is asked for. */
+const IDENTITY_ID_TYPE = "Driver's License";
+/** The two camera photos: key => [column and form field, label]. Keys are also the `which` of the document link.
+ *  Older accounts may still hold a separate valid ID in id_file / id_file_back; it is kept but no longer asked for. */
+const IDENTITY_FILES = ['license' => ['license_file', "front of your driver's license"], 'license_back' => ['license_file_back', "back of your driver's license"]];
 
 /** The camera saves JPEG photos; identity photos are taken live, so a PDF or a saved PNG is not accepted. */
 const IDENTITY_TYPES = ['image/jpeg' => 'jpg'];
@@ -170,9 +172,6 @@ const IDENTITY_TYPES = ['image/jpeg' => 'jpg'];
 /** Checks the identity fields of a form; $requireFiles false when only replacing some. @return array field => message */
 function identity_errors(bool $requireFiles = true): array {
     $errors = [];
-    if (!in_array(input('id_type'), ID_TYPES, true)) {
-        $errors['id_type'] = 'Choose the type of your valid ID.';
-    }
     if (!preg_match('/^[A-Z0-9-]{8,20}$/', license_input())) {
         $errors['license_no'] = "Enter your driver's license number, for example N01-23-456789.";
     }
@@ -193,7 +192,7 @@ function save_identity(int $userId, array $stored): void {
     $cols = array_column(IDENTITY_FILES, 0);
     $old = db_one('SELECT ' . implode(', ', $cols) . ' FROM users WHERE id = ?', [$userId]);
     db_run('UPDATE users SET id_type = ?, license_no = ?, ' . implode(', ', array_map(static fn($c) => "$c = COALESCE(?, $c)", $cols)) . ', id_status = ?, id_note = NULL WHERE id = ?',
-        [input('id_type'), license_input(), ...array_map(static fn($k) => $stored[$k]['path'] ?? null, array_keys(IDENTITY_FILES)), 'pending', $userId]);
+        [IDENTITY_ID_TYPE, license_input(), ...array_map(static fn($k) => $stored[$k]['path'] ?? null, array_keys(IDENTITY_FILES)), 'pending', $userId]);
     foreach (IDENTITY_FILES as $k => [$col]) {
         if (isset($stored[$k]) && $old[$col]) {
             @unlink(DOCUMENT_DIR . '/' . basename($old[$col]));

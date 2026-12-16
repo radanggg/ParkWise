@@ -98,6 +98,19 @@ function state_badge(array $lot): string {
     return badge($lot['state'], $lot['state_tone'], live($lot, 'state'));
 }
 
+/**
+ * How fresh a business's live counts are: when a vehicle last entered or left, and "Unattended" while no guard is on
+ * duty (the counts can then be out of date). Empty for a business that is closed.
+ */
+function freshness(array $lot): string {
+    if ($lot['state'] === 'Closed' || !array_key_exists('attended', $lot)) {
+        return '';
+    }
+    $when = $lot['last_activity_at'] ? 'Updated ' . ago($lot['last_activity_at']) : 'No visits recorded yet';
+    return '<span class="freshness">' . icon('clock', 13) . e($when)
+        . ($lot['attended'] ? '' : ' ' . badge('Unattended', 'amber', 'title="No guard is on duty, so the free spaces may be out of date"') . '<span class="sr-only">: no guard is on duty, so the free spaces may be out of date</span>') . '</span>';
+}
+
 function vacancy_badge(array $lot): string {
     return badge($lot['vacancy'], $lot['vacancy_tone'], live($lot, 'vacancy'));
 }
@@ -172,9 +185,94 @@ function stats(array $items): string {
     return $out . '</dl>';
 }
 
-function page_header(string $title, string $subtitle = '', string $actions = ''): string {
-    return '<header class="page-header"><div><h1>' . e($title) . '</h1>' . ($subtitle !== '' ? '<p>' . e($subtitle) . '</p>' : '') . '</div>'
+/**
+ * The blue title card of a page. On the right a small animated scene shows what the page is about (bars for an
+ * overview, a moving car for vehicles...). $scene names it; by default it is picked from words in the title.
+ */
+function page_header(string $title, string $subtitle = '', string $actions = '', ?string $scene = null): string {
+    $scene ??= header_scene_for($title);
+    return '<header class="page-header ph-hero ph-' . $scene . '"><div class="ph-text"><h1>' . e($title) . '</h1>' . ($subtitle !== '' ? '<p>' . e($subtitle) . '</p>' : '') . '</div>'
+        . '<div class="ph-scene" aria-hidden="true">' . header_scene($scene) . '</div>'
         . ($actions !== '' ? '<div class="actions">' . $actions . '</div>' : '') . '</header>';
+}
+
+/** The scene that fits a page title, by its first matching word. */
+function header_scene_for(string $title): string {
+    foreach (['Overview' => 'overview', 'Dashboard' => 'overview', 'Account' => 'accounts', 'Application' => 'applications', 'Business' => 'businesses',
+        'Monitoring' => 'monitoring', 'Name' => 'names', 'Report' => 'reports', 'Vehicle' => 'vehicles', 'History' => 'history',
+        'Reservation' => 'reservation', 'Review' => 'reviews', 'Guard' => 'guard', 'Receipt' => 'receipt', 'Terms' => 'terms'] as $word => $scene) {
+        if (stripos($title, $word) !== false) {
+            return $scene;
+        }
+    }
+    return 'parking';
+}
+
+/** Inline SVG of a header scene, drawn in white on the blue card. The motion is in styles.css (.ph-*), and stops for reduced motion. */
+function header_scene(string $scene): string {
+    $svg = match ($scene) {
+        // Bars rising and a trend line drawing over them
+        'overview' => '<g class="sc-bars"><rect x="40" y="60" width="22" height="50" rx="4"/><rect x="76" y="40" width="22" height="70" rx="4"/><rect x="112" y="70" width="22" height="40" rx="4"/><rect x="148" y="30" width="22" height="80" rx="4"/><rect x="184" y="50" width="22" height="60" rx="4"/></g>'
+            . '<path class="sc-draw" d="M30 80 L70 52 L108 66 L146 28 L196 40 L230 18"/><circle class="sc-ping" cx="230" cy="18" r="5"/>',
+        // People taking turns to step forward, one of them verified
+        'accounts' => '<g class="sc-people"><g><circle cx="70" cy="52" r="14"/><path d="M44 104c0-16 12-28 26-28s26 12 26 28"/></g><g><circle cx="130" cy="44" r="17"/><path d="M98 108c0-20 14-34 32-34s32 14 32 34"/></g><g><circle cx="190" cy="52" r="14"/><path d="M164 104c0-16 12-28 26-28s26 12 26 28"/></g></g>'
+            . '<g class="sc-badge"><circle cx="152" cy="30" r="11"/><path d="m147 30 4 4 7-8"/></g>',
+        // A form, and a stamp coming down on it
+        'applications' => '<rect class="sc-paper" x="60" y="14" width="120" height="104" rx="8"/><g class="sc-lines"><path d="M78 38h70"/><path d="M78 54h84"/><path d="M78 70h56"/></g>'
+            . '<g class="sc-stamp"><rect x="150" y="62" width="58" height="24" rx="5"/><path d="M168 74l7 7 14-14"/><path d="M164 62v-16h30v16"/><rect x="158" y="30" width="42" height="16" rx="6"/></g>',
+        // A parking building with its windows lighting up
+        'businesses' => '<path class="sc-paper" d="M50 116V40l60-22 60 22v76"/><g class="sc-windows"><rect x="66" y="52" width="16" height="12" rx="2"/><rect x="92" y="52" width="16" height="12" rx="2"/><rect x="118" y="52" width="16" height="12" rx="2"/><rect x="144" y="52" width="16" height="12" rx="2"/><rect x="66" y="76" width="16" height="12" rx="2"/><rect x="92" y="76" width="16" height="12" rx="2"/><rect x="118" y="76" width="16" height="12" rx="2"/><rect x="144" y="76" width="16" height="12" rx="2"/></g>'
+            . '<path d="M98 116V98h24v18"/><g class="sc-sign"><rect x="190" y="30" width="36" height="36" rx="8"/><path d="M202 58V38h8a7 7 0 0 1 0 14h-8"/><path d="M208 66v50"/></g>',
+        // A pulse line running across, and a radar ring
+        'monitoring' => '<path class="sc-pulse" d="M10 70h50l12-30 16 60 14-44 10 14h40l10-20 12 34 10-14h56"/><circle class="sc-ring" cx="214" cy="34" r="10"/><circle cx="214" cy="34" r="4" class="sc-dot"/>',
+        // An ID card whose name types itself out
+        'names' => '<rect class="sc-paper" x="40" y="22" width="180" height="96" rx="12"/><circle cx="82" cy="62" r="16"/><path d="M60 100c2-12 11-18 22-18s20 6 22 18"/>'
+            . '<g class="sc-type"><path d="M124 52h70"/><path d="M124 70h50"/><path d="M124 88h60"/></g><path class="sc-caret" d="M200 44v16"/>',
+        // A magnifier looking over a report
+        'reports' => '<rect class="sc-paper" x="50" y="16" width="110" height="104" rx="8"/><g class="sc-lines"><path d="M68 40h70"/><path d="M68 56h74"/><path d="M68 72h50"/><path d="M68 88h66"/></g>'
+            . '<g class="sc-glass"><circle cx="160" cy="70" r="24"/><path d="m178 88 22 22"/></g><path class="sc-flag" d="M198 20v40M198 22h28l-8 10 8 10h-28"/>',
+        // A car driving along the road, the lane marks sliding past
+        'vehicles' => '<path d="M0 112h260"/><path class="sc-lane" d="M-40 122h30M20 122h30M80 122h30M140 122h30M200 122h30M260 122h30"/>'
+            . '<g class="sc-car"><path d="M70 92V76l14-22h62l20 22h18a8 8 0 0 1 8 8v8"/><path d="M92 58h48l14 18H82z"/><circle cx="98" cy="96" r="11"/><circle cx="168" cy="96" r="11"/></g>'
+            . '<g class="sc-wind"><path d="M20 70h30"/><path d="M30 84h22"/></g>',
+        // A clock with its hands turning, and a trail of past visits
+        'history' => '<circle class="sc-paper" cx="130" cy="64" r="48"/><path d="M130 22v8M130 98v8M88 64h8M164 64h8"/><path class="sc-hour" d="M130 64V40"/><path class="sc-min" d="M130 64h28"/><circle cx="130" cy="64" r="4"/>'
+            . '<g class="sc-trail"><circle cx="206" cy="30" r="5"/><circle cx="222" cy="56" r="5"/><circle cx="218" cy="86" r="5"/></g>',
+        // A calendar with a day being ticked
+        'reservation' => '<rect class="sc-paper" x="60" y="22" width="140" height="96" rx="10"/><path d="M60 46h140M90 14v18M170 14v18"/>'
+            . '<g class="sc-days"><rect x="76" y="58" width="18" height="14" rx="3"/><rect x="104" y="58" width="18" height="14" rx="3"/><rect x="132" y="58" width="18" height="14" rx="3"/><rect x="160" y="58" width="18" height="14" rx="3"/><rect x="76" y="86" width="18" height="14" rx="3"/><rect x="104" y="86" width="18" height="14" rx="3"/></g>'
+            . '<g class="sc-pick"><rect x="130" y="80" width="26" height="26" rx="6"/><path class="sc-draw" d="m136 93 5 5 10-11"/></g>',
+        // Five stars lighting one after another
+        'reviews' => '<g class="sc-stars">' . implode('', array_map(static fn($x) => '<g transform="translate(' . $x . ' 46)"><path d="M18 0l5.3 11 12 1.7-8.7 8.5 2 12L18 27.6 7.3 33.3l2-12L.7 12.7l12-1.7z"/></g>', [26, 70, 114, 158, 202])) . '</g>'
+            . '<g class="sc-lines"><path d="M80 104h100"/></g>',
+        // The gate barrier going up and down
+        'guard' => '<rect class="sc-paper" x="40" y="58" width="30" height="58" rx="5"/><circle cx="55" cy="66" r="6" class="sc-dot"/><g class="sc-arm"><rect x="56" y="62" width="170" height="10" rx="5"/><path d="M90 62v10M124 62v10M158 62v10M192 62v10"/></g><path d="M20 116h220"/>',
+        // A receipt printing out
+        'receipt' => '<rect class="sc-paper" x="70" y="20" width="120" height="26" rx="8"/><g class="sc-slip"><path d="M86 40v70l8-6 8 6 8-6 8 6 8-6 8 6 8-6 8 6 8-6 8 6V40"/><path d="M100 58h60M100 72h44M100 86h52"/></g>',
+        // A page with a pen writing on it
+        'terms' => '<rect class="sc-paper" x="60" y="14" width="120" height="106" rx="8"/><g class="sc-type"><path d="M78 38h84"/><path d="M78 54h76"/><path d="M78 70h84"/><path d="M78 86h50"/></g><g class="sc-pen"><path d="m168 74 34-34 10 10-34 34-14 4z"/></g>',
+        // A parking sign with a soft glow
+        default => '<g class="sc-sign"><rect x="96" y="20" width="68" height="68" rx="14"/><path d="M118 74V34h16a13 13 0 0 1 0 26h-16"/><path d="M130 88v30"/></g><circle class="sc-ring" cx="130" cy="54" r="30"/>',
+    };
+    return '<svg viewBox="0 0 260 130" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round">' . $svg . '</svg>';
+}
+
+/**
+ * Filter tabs over a list (All / Pending / Approved...): a bar of pills with an icon, an optional count and a status dot,
+ * and a highlight that slides to the chosen tab. $tabs: list of ['label', 'url', 'active' => bool, 'icon' => ?, 'count' => ?int, 'tone' => ?green|amber|red|grey].
+ */
+function tab_nav(array $tabs, string $label): string {
+    $html = '<nav class="seg-tabs" aria-label="' . e($label) . '" data-seg-tabs><span class="seg-glider" aria-hidden="true"></span>';
+    foreach ($tabs as $t) {
+        $on = !empty($t['active']);
+        $html .= '<a class="seg-tab' . ($on ? ' is-active' : '') . '" href="' . e($t['url']) . '"' . ($on ? ' aria-current="page"' : '') . '>'
+            . (!empty($t['tone']) && ($t['count'] ?? 0) > 0 ? '<i class="seg-dot tone-' . e($t['tone']) . '" aria-hidden="true"></i>' : '')
+            . (!empty($t['icon']) ? '<span class="seg-ico">' . icon($t['icon'], 16) . '</span>' : '')
+            . '<span class="seg-label">' . e($t['label']) . '</span>'
+            . (isset($t['count']) ? '<b class="seg-count' . (!empty($t['tone']) && $t['count'] > 0 ? ' tone-' . e($t['tone']) : '') . '">' . (int)$t['count'] . '</b>' : '')
+            . '</a>';
+    }
+    return $html . '</nav>';
 }
 
 function empty_state(string $title, string $text = '', string $action = ''): string {
@@ -257,17 +355,36 @@ function action_button(string $route, array $fields, string $label, string $clas
 
 /** Keeps the current filters while changing the page number. */
 function pager(array $list): string {
+    $count = number_format($list['total']) . ' record' . ($list['total'] === 1 ? '' : 's');
     if ($list['pages'] <= 1) {
-        return '<p class="pager muted">' . number_format($list['total']) . ' record' . ($list['total'] === 1 ? '' : 's') . '</p>';
+        return '<p class="pager muted">' . $count . '</p>';
     }
     $params = array_filter($_GET, 'is_string');
     unset($params['r'], $params['p']);
-    $link = static fn(int $p, string $text, bool $on): string => $on
-        ? '<a class="btn btn-sm" href="' . e(url(CURRENT_ROUTE, $params + ['p' => $p])) . '">' . $text . '</a>'
-        : '<span class="btn btn-sm is-disabled">' . $text . '</span>';
-    return '<nav class="pager" aria-label="Pages">' . $link($list['page'] - 1, 'Previous', $list['page'] > 1)
-        . '<span>Page ' . $list['page'] . ' of ' . $list['pages'] . ' · ' . number_format($list['total']) . ' records</span>'
-        . $link($list['page'] + 1, 'Next', $list['page'] < $list['pages']) . '</nav>';
+    $page = $list['page'];
+    $pages = $list['pages'];
+    $href = static fn(int $p): string => e(url(CURRENT_ROUTE, $params + ['p' => $p]));
+    $step = static fn(int $p, string $text, string $label, bool $on): string => $on
+        ? '<a class="pg-btn pg-step" href="' . $href($p) . '" aria-label="' . $label . '">' . $text . '</a>'
+        : '<span class="pg-btn pg-step is-disabled" aria-hidden="true">' . $text . '</span>';
+    // Page numbers: the first, the last and two either side of the current one; gaps become "…"
+    $nums = '';
+    $last = 0;
+    for ($p = 1; $p <= $pages; $p++) {
+        if ($p !== 1 && $p !== $pages && abs($p - $page) > 2) {
+            continue;
+        }
+        if ($last && $p - $last > 1) {
+            $nums .= '<span class="pg-gap" aria-hidden="true">…</span>';
+        }
+        $nums .= $p === $page
+            ? '<span class="pg-btn is-on" aria-current="page">' . $p . '</span>'
+            : '<a class="pg-btn" href="' . $href($p) . '" aria-label="Page ' . $p . '">' . $p . '</a>';
+        $last = $p;
+    }
+    return '<nav class="pager" aria-label="Pages"><span class="pg-info">Page ' . $page . ' of ' . $pages . ' · ' . $count . '</span>'
+        . '<span class="pg-nums">' . $step($page - 1, icon('back', 14), 'Previous page', $page > 1) . $nums
+        . $step($page + 1, icon('back', 14), 'Next page', $page < $pages) . '</span></nav>';
 }
 
 /**
@@ -344,8 +461,8 @@ function navigation(string $role): array {
                 (int)db_value("SELECT COUNT(*) FROM reservations WHERE user_id = ? AND status = 'Pending'", [$uid]))]],
             // Parking History is the right side of My Vehicles.
             ['My activity', [$item('customer/vehicles', 'My Vehicles', 'car'), $item('customer/reviews', 'Reviews and Rates', 'star')]],
-            // After approval the account switches to owner from the account menu.
-            ['For owners', in_array('owner', current_user()['roles'], true) ? [] : [$item('apply', 'Become an Owner', 'building')]],
+            // An owner opens My Businesses, which switches the account to owner mode; others can apply.
+            ['For owners', [in_array('owner', current_user()['roles'], true) ? $item('owner/enter', 'My Businesses', 'building') : $item('apply', 'Become an Owner', 'building')]],
             ['Account', [$item('settings', 'Settings', 'sliders')]],
         ],
         'applicant' => [
@@ -353,7 +470,7 @@ function navigation(string $role): array {
             ['Account', [$item('settings', 'Settings', 'sliders')]],
         ],
         'owner' => [
-            ['Overview', [$item('owner/businesses', 'Dashboard', 'grid'), $item('owner/businesses', 'Add Parking Business', 'plus', ['add' => 1])]],
+            ['Overview', [$item('owner/businesses', 'Dashboard', 'grid')]],
             // Each business opens into its own pages (Overview, Statistics, Transactions...), so its page needs no tab strip.
             ['My businesses', array_map(static fn(array $l) => $item('owner/business', $l['name'], 'building', ['id' => (int)$l['id']]) + ['children' => array_map(
                 static fn(string $tab, array $page) => $item('owner/business', $page[0], $page[1], ['id' => (int)$l['id'], 'tab' => $tab]), array_keys(OWNER_TABS), OWNER_TABS)],
@@ -369,8 +486,10 @@ function navigation(string $role): array {
             ['Approvals', [
                 $item('admin/applications', 'Owner Applications', 'file', [], (int)db_value("SELECT COUNT(*) FROM owner_applications WHERE status = 'Pending'")),
                 $item('admin/businesses', 'Businesses', 'building', [], (int)db_value("SELECT COUNT(*) FROM parking_lots WHERE approval_status = 'Pending'")),
+                $item('admin/names', 'Change Requests', 'sliders', [], (int)db_value("SELECT COUNT(*) FROM name_change_requests WHERE status = 'Pending'")
+                    + (int)db_value("SELECT COUNT(*) FROM lot_change_requests WHERE status = 'Pending'")),
                 $item('admin/reports', 'Information Reports', 'flag', [], (int)db_value("SELECT COUNT(*) FROM lot_reports WHERE status = 'Open'"))]],
-            ['Platform', [$item('admin/accounts', 'Accounts', 'users', [], (int)db_value("SELECT COUNT(*) FROM users WHERE id_status = 'pending'")), $item('admin/vehicles', 'Vehicles', 'car', [], (int)db_value("SELECT COUNT(*) FROM vehicles WHERE status = 'pending'")), $item('admin/names', 'Name Changes', 'idcard', [], (int)db_value("SELECT COUNT(*) FROM name_change_requests WHERE status = 'Pending'")), $item('admin/monitoring', 'Monitoring', 'chart')]],
+            ['Platform', [$item('admin/accounts', 'Accounts', 'users', [], (int)db_value("SELECT COUNT(*) FROM users WHERE id_status = 'pending'")), $item('admin/vehicles', 'Vehicles', 'car', [], (int)db_value("SELECT COUNT(*) FROM vehicles WHERE status = 'pending'")), $item('admin/monitoring', 'Monitoring', 'chart')]],
             ['Account', [$item('settings', 'Settings', 'sliders')]],
         ],
     };

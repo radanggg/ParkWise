@@ -128,16 +128,12 @@ Walk-in parking discovery and management for Zamboanga City. PHP 8.1+, MySQL/Mar
 
 ## Tests
 
-The tests run against a separate database whose name ends in `_test`, never the live `parkwise` database.
-In Command Prompt, from the project folder:
+The project uses one database, `parkwise`. The tests never touch it: they run on a throwaway copy that exists only
+while they run. In Command Prompt, from the project folder:
 
-    C:\xampp\mysql\bin\mysql -u root -e "DROP DATABASE IF EXISTS parkwise_test; CREATE DATABASE parkwise_test CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci"
-    findstr /v /b /c:"CREATE DATABASE" /c:"USE " parkwise.sql | C:\xampp\mysql\bin\mysql -u root parkwise_test
-    set PARKWISE_DB_NAME=parkwise_test
-    C:\xampp\php\php bin/seed-demo.php
-    C:\xampp\php\php tests/run.php
+    C:\xampp\php\php bin/run-tests.php
 
-The second line imports `parkwise.sql` without its `CREATE DATABASE` and `USE` lines, which would otherwise switch to
-the live database. The tests change data, so run all five lines again for a fresh start.
-The demo data includes sample business documents, written to `storage/documents` as `demo-*.pdf`. Delete those
-files afterwards if the live site does not use the demo data.
+It creates `parkwise_test`, imports `parkwise.sql`, loads the demo data, runs `tests/run.php`, and drops the test
+database again. Add `--keep` to leave it in place for a look afterwards.
+The demo data includes sample business documents and photos, written to `storage/documents` (`demo-*.pdf`) and
+`public/uploads/lots` (`demo-lot-*.svg`).

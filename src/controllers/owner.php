@@ -118,12 +118,12 @@ function owner_business(): void {
                 'peak' => db_one("SELECT HOUR(time_in) h, COUNT(*) n FROM parking_sessions WHERE lot_id = ? AND status <> 'Voided' AND time_in >= ? AND time_in < ? + INTERVAL 1 DAY GROUP BY h ORDER BY n DESC, h LIMIT 1", [$lot['id'], $from, $to]),
                 'months' => db_all("SELECT DATE_FORMAT(time_out, '%Y-%m') m, COUNT(*) n, SUM(total_amount) fees, SUM(IF(is_paid, total_amount, 0)) paid FROM parking_sessions
                     WHERE lot_id = ? AND status = 'Completed' AND time_out >= DATE_FORMAT(CURDATE(), '%Y-%m-01') - INTERVAL 11 MONTH GROUP BY m ORDER BY m DESC", [$lot['id']]),
-                'logs' => paginate('SELECT *', $logWhere, $logParams, 'id DESC', 25)];
+                'logs' => paginate('SELECT *', $logWhere, $logParams, 'created_at DESC, id DESC', 25)];
             break;
         case 'guards':
             $data['guards'] = lot_guards($lot['id']);
             // Guard History: who was added, suspended, revoked or changed, and gate sign-ins, newest first.
-            $data['history'] = db_all("SELECT * FROM activity_logs WHERE lot_id = ? AND category = 'guard' ORDER BY id DESC LIMIT 40", [$lot['id']]);
+            $data['history'] = paginate('SELECT *', "FROM activity_logs WHERE lot_id = ? AND category = 'guard'", [$lot['id']], 'created_at DESC, id DESC', 10);
             break;
         case 'reviews':
             $data['reviews'] = lot_reviews($lot['id']);
@@ -190,9 +190,18 @@ function posted_lot(): array {
     return owned_lot((int)input('lot_id'), uid());
 }
 
+/**
+ * Saves Business Information. Before approval it changes right away. Once published, the details drivers rely on
+ * (name, location, entrances, slots, rates, reservations, hours) are sent to the administrator as a change request;
+ * the contact number and amenities (part=contact) still change right away.
+ */
 function owner_business_update(): void {
     $lot = posted_lot();
     $back = ['id' => $lot['id'], 'tab' => 'settings'];
+    if (lot_is_published($lot)) {
+        input('part') === 'contact' ? owner_contact_update($lot) : owner_change_request($lot);
+        return;
+    }
     [$d, $errors] = validate_lot_input();
     if (!$errors) {
         try {
@@ -207,6 +216,89 @@ function owner_business_update(): void {
     log_activity('business', 'Business information updated', $d['name'], '', ['lot_id' => $lot['id']]);
     flash('Business information updated.');
     redirect('owner/business', $back);
+}
+
+/** Contact number and amenities of a published business: no approval needed. */
+function owner_contact_update(array $lot): void {
+    $back = ['id' => $lot['id'], 'tab' => 'settings', 'section' => 'contact'];
+    $phone = input('contact_phone');
+    $amenities = array_values(array_intersect(array_keys(amenities()), array_filter((array)($_POST['amenities'] ?? []), 'is_string')));
+    $errors = [];
+    if (!preg_match('/^\+?[0-9 ()-]{7,20}$/', $phone)) {
+        $errors['contact_phone'] = $phone === '' ? 'Enter a contact number drivers can call.' : 'Enter a valid contact number.';
+    }
+    if ($lot['lot_type'] === 'Street Parking' && in_array('covered', $amenities, true)) {
+        $errors['amenities'] = 'Street parking is not covered. Untick Covered Parking.';
+    }
+    if ($errors) {
+        back_with_errors($errors, 'owner/business', $back);
+    }
+    db_transaction(function () use ($lot, $phone, $amenities): void {
+        db_run('UPDATE parking_lots SET contact_phone = ? WHERE id = ?', [$phone, $lot['id']]);
+        set_lot_amenities($lot['id'], $amenities);
+        log_activity('business', 'Contact and amenities updated', $lot['name'], '', ['lot_id' => $lot['id']]);
+    });
+    flash('Contact number and amenities saved. Drivers see them now.');
+    redirect('owner/business', $back);
+}
+
+/** The locked details of a published business: sent to the administrator, applied when approved. */
+function owner_change_request(array $lot): void {
+    $back = ['id' => $lot['id'], 'tab' => 'settings', 'section' => 'general'];
+    // The request form has no contact or amenities fields: those keep their current values.
+    $_POST['contact_phone'] = (string)$lot['contact_phone'];
+    $_POST['amenities'] = $lot['amenities'];
+    [$d, $errors] = validate_lot_input();
+    unset($errors['contact_phone'], $errors['amenities']);
+    $d['is_closed'] = (int)$lot['is_closed'];
+    if (!$errors) {
+        try {
+            request_lot_change($lot, $d, current_user());
+        } catch (UserError $ex) {
+            $errors['change'] = $ex->getMessage();
+        }
+    }
+    if ($errors) {
+        back_with_errors($errors, 'owner/business', $back);
+    }
+    flash('Change request sent. The administrator checks it; drivers keep seeing the current details until it is approved.');
+    redirect('owner/business', $back);
+}
+
+function owner_change_cancel(): void {
+    $lot = posted_lot();
+    try {
+        cancel_lot_change($lot['id'], current_user());
+        flash('Change request cancelled.');
+    } catch (UserError $ex) {
+        flash($ex->getMessage(), 'error');
+    }
+    redirect('owner/business', ['id' => $lot['id'], 'tab' => 'settings', 'section' => 'general']);
+}
+
+/** Categories of a business's history: activity_logs category => [label, icon]. */
+const BUSINESS_HISTORY_KINDS = ['parking' => ['Parking', 'car'], 'reservation' => ['Reservations', 'calendar'], 'guard' => ['Guards', 'shield'],
+    'business' => ['Business', 'building'], 'approval' => ['Approvals', 'verified'], 'review' => ['Reviews', 'star']];
+/** Rows per page of Business History. */
+const BUSINESS_HISTORY_PAGE = 25;
+
+/** Everything that happened at one business, newest first, as a paged table with kind filters and a search box. */
+function owner_business_history(): void {
+    $lot = owned_lot(query_int('id'), uid());
+    $where = 'FROM activity_logs WHERE lot_id = ?';
+    $params = [$lot['id']];
+    $kind = isset(BUSINESS_HISTORY_KINDS[query('kind')]) ? query('kind') : '';
+    if ($kind) {
+        $where .= ' AND category = ?';
+        $params[] = $kind;
+    }
+    if (($q = query('q')) !== '') {
+        $where .= ' AND (action LIKE ? OR target LIKE ? OR note LIKE ? OR actor LIKE ?)';
+        array_push($params, like($q), like($q), like($q), like($q));
+    }
+    render('owner/history', ['title' => 'Business History', 'lot' => $lot, 'kind' => $kind, 'q' => query('q'),
+        'list' => paginate('SELECT *', $where, $params, 'created_at DESC, id DESC', BUSINESS_HISTORY_PAGE),
+        'counts' => array_column(db_all('SELECT category, COUNT(*) n FROM activity_logs WHERE lot_id = ? GROUP BY category', [$lot['id']]), 'n', 'category')]);
 }
 
 function owner_photos_add(): void {
@@ -276,11 +368,19 @@ function owner_guard_assign(): void {
     if (!in_array($entrance, $lot['entrance_list'], true)) {
         $errors['entrance'] = 'Choose the entrance where the guard is posted.';
     }
+    $duty = input('duty', 'Both');
+    if (!isset(GUARD_DUTIES[$duty])) {
+        $errors['duty'] = 'Choose what the guard handles: Entrance, Exit, or both.';
+    }
     [$shift, $shiftErrors] = shift_input();
     $errors += $shiftErrors;
+    $pin = (string)($_POST['gate_pin'] ?? '');
+    if ($why = pin_error($pin)) {
+        $errors['gate_pin'] = $why;
+    }
     if (!$errors) {
         try {
-            $added = assign_guard($lot['id'], current_user(), $name, $phone, $entrance, $shift);
+            $added = assign_guard($lot['id'], current_user(), $name, $phone, $entrance, $shift, $pin, $duty);
         } catch (UserError $ex) {
             $errors[$ex->getCode() === SHIFT_CONFLICT ? 'shift_start' : 'first_name'] = $ex->getMessage();
         }
@@ -290,7 +390,7 @@ function owner_guard_assign(): void {
     }
     flash($added['existing']
         ? "{$added['name']} already works as a guard at other businesses and is now a guard here too."
-        : "{$added['name']} was added. They sign in at the gate by choosing {$lot['name']} and typing their name.");
+        : "{$added['name']} was added. They sign in at the gate with {$lot['name']}, their name and the PIN you set. Give them the PIN in person.");
     redirect('owner/business', ['id' => $lot['id'], 'tab' => 'guards']);
 }
 
@@ -331,8 +431,22 @@ function owner_guard_update(): void {
             if (!in_array(input('entrance'), $lot['entrance_list'], true)) {
                 $errors['entrance'] = 'Choose the entrance where the guard is posted.';
             }
+            $duty = input('duty', 'Both');
+            if (!isset(GUARD_DUTIES[$duty])) {
+                $errors['duty'] = 'Choose what the guard handles: Entrance, Exit, or both.';
+            }
+            // A new gate PIN is optional here: blank keeps the current one
+            $pin = (string)($_POST['gate_pin'] ?? '');
+            if ($pin !== '' && ($why = pin_error($pin))) {
+                $errors['gate_pin'] = $why;
+            }
             if (!$errors) {
-                update_assignment($id, $lot['id'], input('entrance'), $shift, current_user());
+                db_transaction(function () use ($id, $lot, $shift, $pin, $duty): void {
+                    update_assignment($id, $lot['id'], input('entrance'), $shift, current_user(), $duty);
+                    if ($pin !== '') {
+                        set_gate_pin($id, $lot['id'], $pin, current_user());
+                    }
+                });
             }
         } elseif ($do === 'suspend') {
             $n = filter_var(input('length'), FILTER_VALIDATE_INT, ['options' => ['min_range' => 1, 'max_range' => 52]]);
@@ -352,7 +466,7 @@ function owner_guard_update(): void {
     if ($errors) {
         back_with_errors($errors + ['_dialog' => "$do-$id"], 'owner/business', $back);
     }
-    flash(['edit' => 'Post and shift saved.', 'suspend' => 'Guard suspended.', 'reinstate' => 'Guard reinstated.', 'remove' => 'Guard access revoked.'][$do]);
+    flash(['edit' => ($_POST['gate_pin'] ?? '') !== '' ? 'Post, shift and gate PIN saved.' : 'Post and shift saved.', 'suspend' => 'Guard suspended.', 'reinstate' => 'Guard reinstated.', 'remove' => 'Guard access revoked.'][$do]);
     redirect('owner/business', $back);
 }
 

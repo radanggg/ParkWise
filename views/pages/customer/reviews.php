@@ -5,7 +5,7 @@
  * @var array $pending, $reviews, $summary, $years; bool $filtered
  */
 ?>
-<?= page_header('Reviews and Rates', 'Rate your paid visits and keep track of feedback shared with Zamboanga City parking businesses.',
+<?= page_header('Reviews and Rates', '',
   '<a class="btn" href="' . e(url('customer/reviews', ['view' => 'history'])) . '">' . icon('clock') . 'History</a>') ?>
 
 <?php if ($pending): ?>

@@ -10,6 +10,8 @@ $canReserve = $reservable && !$isOwnLot && (!current_user() || is_customer());
 // A customer reserves in the pop-up on this page; a guest signs in first and comes back with it open.
 $reserveAttrs = $reserveForm ? 'type="button" data-reserve="' . $lot['id'] . '"' : 'href="' . e(url('reserve', ['lot' => $lot['id']])) . '"';
 $reserveTag = $reserveForm ? 'button' : 'a';
+// Signed in but not allowed (their own business, or no driver role): say so instead of hiding the button
+$blocked = !$canReserve && $reservable ? reserve_blocked_reason($lot) : null;
 ?>
 <a class="crumb" href="<?= e(url('find')) ?>"><?= icon('back', 16) ?>Find Parking</a>
 
@@ -25,7 +27,7 @@ $reserveTag = $reserveForm ? 'button' : 'a';
     </ul>
   </div>
   <div class="actions">
-    <?php if ($canReserve): ?><<?= $reserveTag ?> class="btn btn-primary" <?= $reserveAttrs ?>><?= icon('calendar') ?>Reserve a Space</<?= $reserveTag ?>><?php endif; ?>
+    <?php if ($canReserve): ?><<?= $reserveTag ?> class="btn btn-primary" <?= $reserveAttrs ?>><?= icon('calendar') ?>Reserve a Space</<?= $reserveTag ?>><?php elseif ($blocked): ?><?= reserve_blocked_button($blocked) ?><?php endif; ?>
     <a class="btn <?= $canReserve ? '' : 'btn-primary' ?>" target="_blank" rel="noopener" href="<?= e(directions_url($lot)) ?>"><?= icon('nav') ?>Get Directions</a>
     <button type="button" class="btn save-btn" data-save="<?= $lot['id'] ?>" aria-pressed="false" title="Save"><?= icon('heart') ?><span data-save-label>Save</span></button>
   </div>
@@ -138,7 +140,7 @@ $reserveTag = $reserveForm ? 'button' : 'a';
             <?php if (!$customerError && ($err = form_error('review'))): ?><p class="alert alert-red" role="alert"><span><?= e($err) ?></span></p><?php endif; ?>
             <div class="form-grid">
               <?= field('receipt_no', 'Receipt Number', '', ['required' => true, 'attrs' => 'maxlength="40" placeholder="PW-20261202-000123-K7QX" autocomplete="off" autocapitalize="characters"']) ?>
-              <?= field('plate', 'Plate Number', '', ['required' => true, 'fresh' => old('reserve_form') === '1', 'attrs' => 'maxlength="15" placeholder="ABC 1234" autocomplete="off" autocapitalize="characters"']) ?>
+              <?= field('plate', 'Plate Number', '', ['required' => true, 'fresh' => old('reserve_form') === '1', 'attrs' => 'maxlength="15" pattern="[A-Za-z0-9](?:[ \-]?[A-Za-z0-9]){1,11}" title="2 to 12 letters and numbers, for example ABC 1234" placeholder="ABC 1234" autocomplete="off" autocapitalize="characters"']) ?>
             </div>
             <?= field('reviewer_name', 'Your Name', '', ['optional' => true, 'attrs' => 'maxlength="60" autocomplete="name"', 'hint' => 'Shown with your review. Leave empty to post as "Verified driver".']) ?>
             <div class="field"><span class="legend">Overall <span class="req" aria-hidden="true">*</span></span><?= star_input('rating', (int)old('rating', 0), 'Overall rating') ?></div>
@@ -155,7 +157,7 @@ $reserveTag = $reserveForm ? 'button' : 'a';
   </div>
 
   <aside class="lot-aside">
-    <section class="panel"><div class="panel-head"><h2>Availability</h2><?= state_badge($lot) ?></div><div class="panel-body"><?= occupancy($lot, true) ?></div></section>
+    <section class="panel"><div class="panel-head"><h2>Availability</h2><?= state_badge($lot) ?></div><div class="panel-body"><?= occupancy($lot, true) ?><?= freshness($lot) ?></div></section>
     <section class="panel aside-card">
       <div class="panel-body">
         <div class="aside-price"><small>Rates</small><?= vehicle_prices($lot) ?></div>

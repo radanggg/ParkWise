@@ -9,7 +9,7 @@
     <h1>Create an Account</h1>
     <form class="form" method="post" action="<?= e(url('signup/submit')) ?>" enctype="multipart/form-data"<?= confirm_attrs(['title' => 'Create your ParkWise account?', 'tone' => 'primary', 'icon' => 'user', 'ok' => 'Create Account',
       'text' => 'Check that these details are yours. We will email you a code to confirm your address. Creating the account confirms that you agree to the ParkWise Terms and Conditions and Data Privacy Notice.',
-      'summary' => ['Name' => 'first_name middle_name last_name', 'Email' => 'email', 'Contact Number' => 'phone', 'Valid ID' => 'id_type', "Driver's License" => 'license_no']]) ?>><?= csrf_field() ?>
+      'summary' => ['Name' => 'first_name middle_name last_name', 'Email' => 'email', 'Contact Number' => 'phone', "Driver's License" => 'license_no']]) ?>><?= csrf_field() ?>
       <?= partial('name_fields', ['values' => []]) ?>
       <div class="form-grid">
         <?= field('email', 'Email Address', '', ['type' => 'email', 'required' => true, 'attrs' => 'autocomplete="email"']) ?>
@@ -18,11 +18,8 @@
         <?= field('password_confirm', 'Confirm Password', '', ['type' => 'password', 'required' => true, 'attrs' => 'autocomplete="new-password"']) ?>
       </div>
       <p class="hint pw-hint">Use at least 8 characters, with a letter and a number. We will email you a code to confirm your address.</p>
-      <fieldset class="form-section identity-section"><header><h3>Your Identity</h3><p>A valid ID and your driver's license keep ParkWise free of fake accounts. Take a live photo of the front and back of each. Only you and the ParkWise administrator can see them.</p></header>
-        <div class="form-grid">
-          <?= field('id_type', 'Valid ID', '', ['required' => true, 'options' => ['' => 'Choose the ID type'] + array_combine(ID_TYPES, ID_TYPES)]) ?>
-          <?= field('license_no', "Driver's License Number", '', ['required' => true, 'attrs' => 'maxlength="20" placeholder="N01-23-456789" autocapitalize="characters" autocomplete="off"']) ?>
-        </div>
+      <fieldset class="form-section identity-section"><header><h3>Your Identity</h3><p>Your driver's license is your valid ID. Take a live photo of its front and back. Only you and the ParkWise administrator can see them.</p></header>
+        <?= field('license_no', "Driver's License Number", '', ['required' => true, 'attrs' => 'maxlength="20" placeholder="N01-23-456789" autocapitalize="characters" autocomplete="off"']) ?>
         <?= partial('id_capture') ?>
       </fieldset>
       <?= partial('terms_agree') ?>

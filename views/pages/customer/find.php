@@ -31,14 +31,15 @@ $account = is_customer();
         </label>
         <div class="vehicle-switch" role="radiogroup" aria-label="Vehicle">
           <label><input type="radio" name="vehicle" value="" <?= $vehicle ? '' : 'checked' ?>><span><?= icon('grid', 16) ?>Any</span></label>
-          <?php foreach (VEHICLE_CLASSES as $t): $plate = $using && $using['vehicle_type'] === $t ? $using['plate_number'] : ($myVehicles[$t] ?? null); ?>
-            <label><input type="radio" name="vehicle" value="<?= e($t) ?>" <?= $vehicle === $t ? 'checked' : '' ?><?= $account ? ' data-vehicle-choose' : '' ?>><span><?= icon(VEHICLE_ICONS[$t], 16) ?><?= e(VEHICLE_PLURALS[$t]) ?><?php if ($plate): ?><small title="Your vehicle"><?= e($plate) ?></small><?php endif; ?></span></label>
+          <?php foreach (VEHICLE_CLASSES as $t): ?>
+            <label><input type="radio" name="vehicle" value="<?= e($t) ?>" <?= $vehicle === $t ? 'checked' : '' ?><?= $account ? ' data-vehicle-choose' : '' ?>><span><?= icon(VEHICLE_ICONS[$t], 16) ?><?= e(VEHICLE_PLURALS[$t]) ?></span></label>
           <?php endforeach; ?>
         </div>
         <?php if ($account): ?>
           <input type="hidden" name="use" value="<?= $using ? (int)$using['id'] : '' ?>" data-use-input>
           <?php if ($using): ?><p class="vc-using"><?= icon(VEHICLE_ICONS[$using['vehicle_type']], 15) ?><span>Using <span class="plate"><?= e($using['plate_number']) ?></span><?= $using['make_model'] ? ' ' . e(trim($using['color'] . ' ' . $using['make_model'])) : '' ?></span><button type="button" class="link-btn" data-vehicle-reopen="<?= e($using['vehicle_type']) ?>">Change</button></p><?php endif; ?>
-          <div class="vehicle-chooser" data-vehicle-chooser hidden>
+          <?php // A pop-up, so the plates never stretch the search panel ?>
+          <dialog class="vc-dialog" data-vehicle-chooser aria-label="Choose your vehicle">
             <?php foreach (VEHICLE_CLASSES as $t): $word = strtolower($t); ?>
               <div class="vc-panel" data-chooser-for="<?= e($t) ?>" role="group" aria-label="Which <?= e($word) ?> are you using?" hidden>
                 <p class="vc-title"><?= icon(VEHICLE_ICONS[$t], 16) ?>Which <?= e($word) ?> are you using?<button type="button" class="icon-btn vc-close" data-chooser-close aria-label="Close"><?= icon('x', 14) ?></button></p>
@@ -49,7 +50,7 @@ $account = is_customer();
                 <a class="vc-add" href="<?= e(url('customer/vehicles')) ?>"><?= icon('plus', 14) ?>Add a <?= e($word) ?> to My Vehicles</a>
               </div>
             <?php endforeach; ?>
-          </div>
+          </dialog>
         <?php endif; ?>
         <?= partial('find_pills', ['amenityFilter' => $amenityFilter]) ?>
         <?= partial('find_filters', ['areas' => $areas, 'amenityFilter' => $amenityFilter, 'vehicle' => $vehicle, 'count' => count($lots)]) ?>

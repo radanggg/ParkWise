@@ -5,7 +5,7 @@ require_once __DIR__ . '/../src/bootstrap.php';
 
 $routes = require ROOT_DIR . '/src/routes.php';
 $route = isset($_GET['r']) && is_string($_GET['r']) ? trim($_GET['r'], '/') : '';
-if ($route === 'api/occupancy') {
+if ($route === 'api/occupancy' || $route === 'notifications/poll') {
     define('IS_BACKGROUND_REQUEST', true);
 }
 define('CURRENT_ROUTE', $route);
@@ -44,8 +44,13 @@ try {
             if (!in_array($access, $user['roles'], true)) {
                 throw new HttpError(403, 'Your account does not have access to this page.');
             }
-            // An account holding several roles follows the page it opened.
-            $_SESSION['role'] = $access;
+            // An account holding several roles follows the page it opened, and says so: the mode is never changed silently.
+            if (($_SESSION['role'] ?? '') !== $access) {
+                $_SESSION['role'] = $access;
+                if ($method === 'GET') {
+                    flash('You are now in ' . ROLE_LABELS[$access] . ' mode.');
+                }
+            }
         }
     }
     if ($method === 'POST') {
@@ -53,11 +58,11 @@ try {
     }
     // A guard signed in at the gate by name uses the guard terminal only: no profile, password or other pages.
     if ($user && gate_lot() && !in_array($access, ['public', 'guest'], true) && !str_starts_with($route, 'guard/')
-        && !in_array($route, ['logout', 'notifications/open', 'notifications/read', 'receipt', 'photo'], true)) {
+        && !in_array($route, ['logout', 'notifications/open', 'notifications/read', 'notifications/poll', 'receipt', 'photo'], true)) {
         redirect('guard/dashboard');
     }
     // A guard works only after taking a profile picture with the camera, so owners and drivers can see who is on duty.
-    if ($user && current_role() === 'guard' && !$user['photo'] && !in_array($route, ['guard/photo', 'guard/photo/save', 'logout', 'photo'], true)
+    if ($user && current_role() === 'guard' && !$user['photo'] && !in_array($route, ['guard/photo', 'guard/photo/save', 'logout', 'photo', 'notifications/poll'], true)
         && !in_array($access, ['public', 'guest'], true)) {
         redirect('guard/photo');
     }

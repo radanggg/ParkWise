@@ -13,6 +13,13 @@ function guard_context(int $requestedLot): array {
             redirect('login', ['as' => 'guard']);
         }
     }
+    // Outside a shift the terminal stays closed, however the guard signed in (gate PIN or email and password).
+    $shifts = array_column(db_all("SELECT * FROM guard_assignments WHERE guard_id = ? AND status = 'Active'", [uid()]), null, 'lot_id');
+    $onShift = static fn(int $lotId): bool => isset($shifts[$lotId]) && on_shift(assignment_shift($shifts[$lotId]), GATE_EARLY_MINUTES, GATE_LATE_MINUTES);
+    if ($requestedLot && isset($shifts[$requestedLot]) && !$onShift($requestedLot)) {
+        throw new HttpError(403, 'You are not on shift at this business now. Your shift there is ' . shift_label(assignment_shift($shifts[$requestedLot])) . '.');
+    }
+    $lots = array_values(array_filter($lots, static fn(array $l) => $onShift($l['id'])));
     $wanted = $requestedLot ?: (int)($_SESSION['guard_lot'] ?? 0);
     $selected = null;
     foreach ($lots as $l) {
@@ -32,8 +39,12 @@ function guard_context(int $requestedLot): array {
 
 function guard_dashboard(): void {
     [$lots, $lot] = guard_context(query_int('lot'));
-    $mode = in_array(query('mode'), ['exit', 'reservations'], true) ? query('mode') : 'entry';
-    $data = ['title' => 'Guard Terminal', 'lots' => $lots, 'lot' => $lot, 'mode' => $mode];
+    // The tabs follow the guard's duty at this post: an entrance guard records entries and reserved arrivals, an exit guard records exits.
+    $duty = $lot ? (string)db_value('SELECT duty FROM guard_assignments WHERE guard_id = ? AND lot_id = ?', [uid(), $lot['id']]) : 'Both';
+    $modes = array_values(array_filter(['entry', 'exit', 'reservations'], static fn($m) => duty_covers($duty, $m === 'exit' ? 'Exit' : 'Entrance')));
+    $mode = in_array(query('mode'), $modes, true) ? query('mode') : $modes[0];
+    $data = ['title' => 'Guard Terminal', 'lots' => $lots, 'lot' => $lot, 'mode' => $mode, 'modes' => $modes,
+        'myShifts' => $lot ? [] : db_all("SELECT a.*, l.name AS lot_name FROM guard_assignments a JOIN parking_lots l ON l.id = a.lot_id WHERE a.guard_id = ? AND a.status = 'Active' ORDER BY l.name", [uid()])];
     if ($lot) {
         $upcoming = lot_upcoming_reservations($lot['id']);
         // Arriving within the hold window, or already in their grace period.
@@ -94,7 +105,10 @@ function guard_exit(): void {
     $lotId = (int)input('lot_id');
     guard_context($lotId);
     try {
-        $s = record_exit((int)input('session_id'), $lotId, current_user(), input('paid') === '1');
+        // Cash (with the amount received) or GCash marks it paid; "Not paid yet" leaves it to confirm later
+        $method = input('pay_method');
+        $paid = in_array($method, PAYMENT_METHODS, true);
+        $s = record_exit((int)input('session_id'), $lotId, current_user(), $paid, $paid ? ['method' => $method, 'received' => input('amount_received')] : []);
         $_SESSION['guard_result'] = ['type' => 'exit', 'id' => $s['id']];
     } catch (UserError $ex) {
         flash($ex->getMessage(), 'error');
@@ -106,7 +120,7 @@ function guard_payment(): void {
     $lotId = (int)input('lot_id');
     guard_context($lotId);
     try {
-        $s = confirm_payment((int)input('session_id'), $lotId, current_user());
+        $s = confirm_payment((int)input('session_id'), $lotId, current_user(), ['method' => input('pay_method'), 'received' => input('amount_received')]);
         $_SESSION['guard_result'] = ['type' => 'exit', 'id' => $s['id']];
         flash('Payment confirmed. Receipt ' . $s['receipt_no'] . '.');
     } catch (UserError $ex) {

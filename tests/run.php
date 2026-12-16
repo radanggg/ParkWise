@@ -1,7 +1,7 @@
 <?php
 declare(strict_types=1);
-// Domain and concurrency tests. Uses PARKWISE_DB_NAME, which must end in _test and hold fresh demo data:
-//   set PARKWISE_DB_NAME=parkwise_test && php bin/seed-demo.php && php tests/run.php
+// Domain and concurrency tests. Run them with php bin/run-tests.php, which makes a throwaway _test database with fresh demo data:
+//   php bin/run-tests.php
 require __DIR__ . '/../src/bootstrap.php';
 if (!str_ends_with((string)config('db_name'), '_test')) { exit("Refusing to run: PARKWISE_DB_NAME must end in _test.\n"); }
 $pass = $fail = 0;
@@ -51,6 +51,17 @@ check('payment confirmation issues a receipt', $x['is_paid'] && str_starts_with(
 check('receipt number ends in a random part that cannot be guessed from the visit number',
     (bool)preg_match('/^PW-\d{8}-' . str_pad((string)$s['id'], 6, '0', STR_PAD_LEFT) . '-[A-HJ-NP-Z2-9]{4}$/', (string)$x['receipt_no']));
 refuses('second payment confirmation', fn() => confirm_payment((int)$s['id'], $north, $guard));
+$p = record_entry($north, $guard, 'PAY 001');
+db_run('UPDATE parking_sessions SET time_in = NOW() - INTERVAL 150 MINUTE WHERE id = ?', [$p['id']]);
+refuses('cash less than the fee is refused', fn() => record_exit((int)$p['id'], $north, $guard, true, ['method' => 'Cash', 'received' => '10']));
+check('... and the vehicle stays parked', find_session((int)$p['id'])['status'] === 'Active');
+$x = record_exit((int)$p['id'], $north, $guard, true, ['method' => 'Cash', 'received' => '100']);
+check('cash keeps the amount received, so the change shows (100 for 75)', $x['is_paid'] && $x['payment_method'] === 'Cash' && (float)$x['amount_received'] === 100.0 && (float)$x['total_amount'] === 75.0);
+$p = record_entry($north, $guard, 'PAY 002');
+record_exit((int)$p['id'], $north, $guard, false);
+$x = confirm_payment((int)$p['id'], $north, $guard, ['method' => 'GCash']);
+check('a later GCash payment records the fee as received', $x['payment_method'] === 'GCash' && (float)$x['amount_received'] === (float)$x['total_amount']);
+refuses('an unknown payment method', fn() => checked_payment(['method' => 'Card'], 10.0));
 $v = record_entry($north, $guard, 'VOID 1');
 void_session((int)$v['id'], $north, $owner, 'Wrong plate typed');
 check('void frees the space and keeps the row', active_count($north) === $before['occupied'] && find_session((int)$v['id'])['status'] === 'Voided');
@@ -117,17 +128,17 @@ check('removal affects one business only', count(guard_lots((int)$guard['id'])) 
 refuses('removed guard cannot record there', fn() => record_entry($central, $guard, 'TST 010'));
 refuses('assignment of another business', fn() => set_assignment_status($a, $river, 'Active', $owner2));
 $sh = static fn(array $days, string $start, string $end): array => ['days' => $days, 'start' => $start, 'end' => $end];
-$back = assign_guard($central, $owner, split_name('Chris Reyes'), '0917 444 5566', 'Main entrance', $sh(['Thu', 'Fri'], '17:00', '21:00'));
+$back = assign_guard($central, $owner, split_name('Chris Reyes'), '0917 444 5566', 'Main entrance', $sh(['Thu', 'Fri'], '17:00', '21:00'), '1234');
 check('same name and contact number: the existing guard is added back', $back['existing'] && $back['guard_id'] === (int)$guard['id'] && count(guard_lots((int)$guard['id'])) === $was);
-$lara = assign_guard($north, $owner, split_name('Lara Cruz'), '0918 555 0000', 'Gate 2', $sh(WEEK_DAYS, '22:00', '06:00'));
+$lara = assign_guard($north, $owner, split_name('Lara Cruz'), '0918 555 0000', 'Gate 2', $sh(WEEK_DAYS, '22:00', '06:00'), '1234');
 $ng = db_one('SELECT * FROM users WHERE id = ?', [$lara['guard_id']]);
 check('new guard added by name only: no email, no password to change', !$lara['existing'] && $ng['email'] === null && (int)$ng['must_change_password'] === 0 && user_roles((int)$ng['id']) === ['guard']);
-$again = assign_guard($river, $owner2, split_name('Lara Cruz'), '+63 918 555 0000', 'Main entrance', $sh(['Mon', 'Tue', 'Wed', 'Thu', 'Fri'], '08:00', '16:00'));
+$again = assign_guard($river, $owner2, split_name('Lara Cruz'), '+63 918 555 0000', 'Main entrance', $sh(['Mon', 'Tue', 'Wed', 'Thu', 'Fri'], '08:00', '16:00'), '1234');
 check('another owner adding the same name and number gets the same person', $again['existing'] && $again['guard_id'] === $lara['guard_id']
     && count(array_unique(array_column(guard_lots($lara['guard_id']), 'owner_id'))) === 2);
-refuses('already a guard at this business', fn() => assign_guard($north, $owner, split_name('Lara Cruz'), '0918 555 0000', 'a', $sh(['Mon'], '08:00', '09:00')));
-refuses('two guards with the same name at one business', fn() => assign_guard($north, $owner, split_name('lara  cruz'), '0999 111 2222', 'a', $sh(['Mon'], '08:00', '09:00')));
-check('the same name at another business is fine', !assign_guard($central, $owner, split_name('Lara Cruz'), '0999 111 2222', 'a', $sh(['Mon'], '08:00', '12:00'))['existing']);
+refuses('already a guard at this business', fn() => assign_guard($north, $owner, split_name('Lara Cruz'), '0918 555 0000', 'a', $sh(['Mon'], '08:00', '09:00'), '1234'));
+refuses('two guards with the same name at one business', fn() => assign_guard($north, $owner, split_name('lara  cruz'), '0999 111 2222', 'a', $sh(['Mon'], '08:00', '09:00'), '1234'));
+check('the same name at another business is fine', !assign_guard($central, $owner, split_name('Lara Cruz'), '0999 111 2222', 'a', $sh(['Mon'], '08:00', '12:00'), '1234')['existing']);
 
 echo "-- Guard shifts (days and hours, never two places at once)\n";
 check('shift labels', shift_label($sh(['Mon', 'Tue', 'Wed', 'Thu', 'Fri'], '08:00', '16:00')) === 'Mon–Fri · 8:00 AM – 4:00 PM'
@@ -135,9 +146,27 @@ check('shift labels', shift_label($sh(['Mon', 'Tue', 'Wed', 'Thu', 'Fri'], '08:0
 check('a night shift runs into the next morning', shifts_overlap($sh(['Mon'], '22:00', '06:00'), $sh(['Tue'], '05:00', '07:00')) && !shifts_overlap($sh(['Mon'], '22:00', '06:00'), $sh(['Tue'], '06:00', '08:00')));
 check('Sunday night runs into Monday', shifts_overlap($sh(['Sun'], '23:00', '02:00'), $sh(['Mon'], '01:00', '03:00')));
 check('back-to-back shifts do not overlap', !shifts_overlap($sh(['Mon'], '06:00', '14:00'), $sh(['Mon'], '14:00', '22:00')));
-refuses('a guard cannot work two businesses at once', fn() => assign_guard($harbor, $owner, split_name('Lara Cruz'), '0918 555 0000', 'Main entrance', $sh(['Tue'], '05:00', '07:00')));
-refuses('two guards cannot cover one entrance at the same time', fn() => assign_guard($north, $owner, split_name('Mia Tan'), '0917 000 1111', 'Gate 2', $sh(['Mon'], '23:00', '01:00')));
-check('another entrance at the same time is fine', !assign_guard($north, $owner, split_name('Mia Tan'), '0917 000 1111', 'Back gate', $sh(['Mon'], '23:00', '01:00'))['existing']);
+refuses('a guard cannot work two businesses at once', fn() => assign_guard($harbor, $owner, split_name('Lara Cruz'), '0918 555 0000', 'Main entrance', $sh(['Tue'], '05:00', '07:00'), '1234'));
+refuses('two guards cannot cover one entrance at the same time', fn() => assign_guard($north, $owner, split_name('Mia Tan'), '0917 000 1111', 'Gate 2', $sh(['Mon'], '23:00', '01:00'), '1234'));
+check('another entrance at the same time is fine', !assign_guard($north, $owner, split_name('Mia Tan'), '0917 000 1111', 'Back gate', $sh(['Mon'], '23:00', '01:00'), '1234')['existing']);
+echo "-- Guard duty (entrance, exit or both at one post)\n";
+$inG = assign_guard($north, $owner, split_name('Noel Ramos'), '0917 101 0001', 'East Wing', $sh(['Mon'], '08:00', '12:00'), '1234', 'Entrance');
+$outG = assign_guard($north, $owner, split_name('Ivy Sy'), '0917 101 0002', 'East Wing', $sh(['Mon'], '08:00', '12:00'), '1234', 'Exit');
+check('an entrance guard and an exit guard share one post at the same time', !$inG['existing'] && !$outG['existing']
+    && db_value('SELECT duty FROM guard_assignments WHERE guard_id = ? AND lot_id = ?', [$outG['guard_id'], $north]) === 'Exit');
+refuses('a guard on both sides conflicts with either', fn() => assign_guard($north, $owner, split_name('Rex Uy'), '0917 101 0003', 'East Wing', $sh(['Mon'], '09:00', '10:00'), '1234'));
+refuses('two entrance guards cannot share one post at the same time', fn() => assign_guard($north, $owner, split_name('Ana Go'), '0917 101 0004', 'East Wing', $sh(['Mon'], '11:00', '13:00'), '1234', 'Entrance'));
+refuses('an unknown duty', fn() => assign_guard($north, $owner, split_name('Ana Go'), '0917 101 0004', 'West Wing', $sh(['Mon'], '11:00', '13:00'), '1234', 'Gate'));
+$inUser = db_one('SELECT * FROM users WHERE id = ?', [$inG['guard_id']]);
+$outUser = db_one('SELECT * FROM users WHERE id = ?', [$outG['guard_id']]);
+refuses('an exit guard cannot let a vehicle in', fn() => record_entry($north, $outUser, 'DTY 001'));
+$dutyIn = record_entry($north, $inUser, 'DTY 001');
+refuses('an entrance guard cannot record an exit', fn() => record_exit((int)$dutyIn['id'], $north, $inUser, true, ['method' => 'Cash', 'received' => 1000]));
+$dutyOut = record_exit((int)$dutyIn['id'], $north, $outUser, false);
+check('the exit guard records the exit', $dutyOut['status'] === 'Completed');
+refuses('an entrance guard cannot take the payment at the exit', fn() => confirm_payment((int)$dutyIn['id'], $north, $inUser, ['method' => 'GCash']));
+confirm_payment((int)$dutyIn['id'], $north, $outUser, ['method' => 'GCash']);
+check('duty labels', GUARD_DUTIES['Both'] === 'Entrance and Exit' && duty_covers('Both', 'Exit') && !duty_covers('Entrance', 'Exit'));
 $la = (int)db_value('SELECT id FROM guard_assignments WHERE guard_id = ? AND lot_id = ?', [$lara['guard_id'], $north]);
 refuses('changing a shift onto another business\'s time', fn() => update_assignment($la, $north, 'Gate 2', $sh(['Mon'], '09:00', '10:00'), $owner));
 update_assignment($la, $north, 'Gate 2', $sh(['Sat', 'Sun'], '22:00', '06:00'), $owner);
@@ -158,6 +187,34 @@ check('suspended at this business: no sign-in there', find_gate_guard($north, 'L
 set_assignment_status($la, $north, 'Active', $owner);
 check('an empty name never matches', find_gate_guard($north, ' ') === null);
 
+echo "-- Gate PIN and shift window\n";
+$mon = static fn(string $hm): int => strtotime("monday this week $hm");
+$day = $sh(['Mon'], '08:00', '16:00');
+check('on shift inside the hours', on_shift($day, 0, 0, $mon('10:00')) && !on_shift($day, 0, 0, $mon('16:00')));
+check('the gate opens 30 minutes early and closes 15 minutes late', !on_shift($day, 0, 0, $mon('07:40')) && on_shift($day, 30, 0, $mon('07:40'))
+    && on_shift($day, 0, 15, $mon('16:10')) && !on_shift($day, 30, 15, $mon('16:20')));
+check('a Sunday night shift runs into Monday morning', on_shift($sh(['Sun'], '22:00', '06:00'), 0, 0, $mon('03:00')) && !on_shift($sh(['Sun'], '22:00', '06:00'), 0, 0, $mon('07:00')));
+// Lara at North: on shift all day today, so only the PIN decides
+db_run("UPDATE guard_assignments SET shift_days = ?, shift_start = '00:00', shift_end = '00:00' WHERE id = ?", [implode(',', WEEK_DAYS), $la]);
+$gate = static function (string $name, string $pin) use ($north): string { try { gate_sign_in($north, $name, $pin); return 'OK'; } catch (UserError $ex) { return $ex->getCode() === GATE_WRONG ? 'WRONG' : 'REFUSED'; } };
+check('name and the right PIN sign in', $gate('Lara Cruz', '1234') === 'OK' && db_value('SELECT last_login_at FROM users WHERE id = ?', [$lara['guard_id']]) !== null);
+check('a wrong PIN, or a name that is not a guard here, is the same "wrong" answer', $gate('Lara Cruz', '9999') === 'WRONG' && $gate('Nobody Here', '1234') === 'WRONG');
+for ($i = 0; $i < GATE_PIN_MAX_FAILED; $i++) { $gate('Lara Cruz', '0000'); }
+check('five wrong PINs lock the guard, even with the right PIN', $gate('Lara Cruz', '1234') === 'REFUSED' && db_value('SELECT pin_locked_until FROM guard_assignments WHERE id = ?', [$la]) !== null);
+set_gate_pin($la, $north, '5678', $owner);
+check('a new PIN from the owner unlocks, and the old PIN stops working', $gate('Lara Cruz', '1234') === 'WRONG' && $gate('Lara Cruz', '5678') === 'OK');
+refuses('a PIN must be 4 to 6 digits', fn() => set_gate_pin($la, $north, '12a4', $owner));
+db_run('UPDATE guard_assignments SET gate_pin = NULL WHERE id = ?', [$la]);
+check('no PIN set yet: no sign-in', $gate('Lara Cruz', '') === 'REFUSED');
+set_gate_pin($la, $north, '1234', $owner);
+db_run('UPDATE guard_assignments SET shift_start = ?, shift_end = ? WHERE id = ?', [date('H:i', time() + 3 * 3600), date('H:i', time() + 4 * 3600), $la]);
+check('outside the shift: the right PIN is refused', $gate('Lara Cruz', '1234') === 'REFUSED');
+db_run('UPDATE guard_assignments SET last_active_at = NOW() WHERE id = ?', [$la]);
+check('off shift is not on duty, even while signed in', !in_array($la, array_column(guards_on_duty([$north]), 'id')));
+db_run("UPDATE guard_assignments SET shift_start = '00:00', shift_end = '00:00' WHERE id = ?", [$la]);
+check('on shift and signed in is on duty', in_array($la, array_column(guards_on_duty([$north]), 'id')));
+db_run('UPDATE guard_assignments SET last_active_at = NULL, shift_days = ?, shift_start = ?, shift_end = ? WHERE id = ?', ['Sat,Sun', '22:00', '06:00', $la]);
+
 echo "-- Business documents\n";
 check('a new business starts without documents: all ' . count(LOT_DOCUMENTS) . ' to upload', lot_documents_to_fix(create_lot((int)$owner['id'], ['name' => 'Doc Test Lot', 'area_id' => (int)db_value('SELECT id FROM areas LIMIT 1'),
     'lot_type' => 'Parking Lot', 'address' => 'Test Street', 'latitude' => null, 'longitude' => null, 'description' => null, 'contact_phone' => null, 'grace_minutes' => 0,
@@ -175,19 +232,19 @@ db_run("DELETE FROM lot_documents WHERE lot_id = ? AND doc_type = 'Fire Safety I
 check('a business missing its FSIC cannot be approved', !lot_documents_ready($harbor) && lot_documents_to_fix($harbor) === 1);
 echo "-- Identity photos (camera, front and back)\n";
 $_FILES = [];
-$_POST = ['id_type' => 'Passport', 'license_no' => 'N01-23-456789'];
+$_POST = ['license_no' => 'N01-23-456789'];
 $idErr = identity_errors();
-check('sign-up needs all four camera photos: ID and license, front and back', count(IDENTITY_FILES) === 4
-    && array_keys(array_intersect_key($idErr, array_flip(['id_file', 'id_file_back', 'license_file', 'license_file_back']))) === ['id_file', 'id_file_back', 'license_file', 'license_file_back']
-    && str_contains($idErr['id_file_back'], 'back of your valid ID') && str_contains($idErr['license_file'], 'camera'));
+check('sign-up needs the driver\'s license only, front and back: no second ID', count(IDENTITY_FILES) === 2
+    && array_keys($idErr) === ['license_file', 'license_file_back']
+    && str_contains($idErr['license_file_back'], "back of your driver's license") && str_contains($idErr['license_file'], 'camera'));
 check('identity photos accept only camera JPEGs, not PDF or PNG files', IDENTITY_TYPES === ['image/jpeg' => 'jpg'] && isset(DOCUMENT_TYPES['application/pdf']));
 $camUser = create_user(split_name('Cam Tester'), 'cam.tester@example.com', '', 'Parkwise123', ['customer']);
-save_identity($camUser, ['id' => ['path' => 't-front.jpg'], 'id_back' => ['path' => 't-back.jpg'], 'license' => ['path' => 't-lic.jpg'], 'license_back' => ['path' => 't-lic-back.jpg']]);
-$camRow = db_one('SELECT id_file, id_file_back, license_file, license_file_back, id_status FROM users WHERE id = ?', [$camUser]);
-check('all four photos are saved and wait for the check', $camRow === ['id_file' => 't-front.jpg', 'id_file_back' => 't-back.jpg', 'license_file' => 't-lic.jpg', 'license_file_back' => 't-lic-back.jpg', 'id_status' => 'pending']);
+save_identity($camUser, ['license' => ['path' => 't-lic.jpg'], 'license_back' => ['path' => 't-lic-back.jpg']]);
+$camRow = db_one('SELECT id_type, id_file, license_file, license_file_back, id_status FROM users WHERE id = ?', [$camUser]);
+check('both license photos are saved, the license is the valid ID, and they wait for the check', $camRow === ['id_type' => "Driver's License", 'id_file' => null, 'license_file' => 't-lic.jpg', 'license_file_back' => 't-lic-back.jpg', 'id_status' => 'pending']);
 save_identity($camUser, ['license_back' => ['path' => 't-lic-back2.jpg']]);
-$camRow = db_one('SELECT id_file, id_file_back, license_file, license_file_back FROM users WHERE id = ?', [$camUser]);
-check('retaking one photo keeps the other three', $camRow['license_file_back'] === 't-lic-back2.jpg' && $camRow['id_file'] === 't-front.jpg' && $camRow['id_file_back'] === 't-back.jpg' && $camRow['license_file'] === 't-lic.jpg');
+$camRow = db_one('SELECT license_file, license_file_back FROM users WHERE id = ?', [$camUser]);
+check('retaking one photo keeps the other', $camRow['license_file_back'] === 't-lic-back2.jpg' && $camRow['license_file'] === 't-lic.jpg');
 db_run('DELETE FROM users WHERE id = ?', [$camUser]);
 $_POST = [];
 echo "-- Owner applications (no new ID: the sign-up ID is checked)\n";
@@ -221,6 +278,7 @@ check('accounts made by ParkWise start confirmed', db_value("SELECT email_verifi
 echo "-- Reviews (no account: receipt number and plate number of a paid visit)\n";
 $visit = db_one("SELECT * FROM parking_sessions WHERE plate_key = 'ABC1234' AND lot_id = ? AND is_paid = 1", [$north]);
 $rcpt = $visit['receipt_no'];
+db_run('DELETE FROM reviews WHERE lot_id = ?', [$north]); // start from no reviews: the demo data has some
 db_run("DELETE FROM login_attempts WHERE email LIKE '#%'");
 save_receipt_review(find_lot($north), strtolower(" $rcpt "), 'abc-1234', '', 4, 'Quick and well lit.');
 save_receipt_review(find_lot($north), $rcpt, 'ABC 1234', 'Jordan', 5, 'Even better this time.');
@@ -407,6 +465,10 @@ refuses('extend a second time', fn() => extend_reservation($c4, (int)$r8['id']))
 db_run('UPDATE reservations SET reminded_at = NULL WHERE id = ?', [$r8['id']]);
 release_due_reservations(); release_due_reservations();
 check('one arrival reminder', (int)db_value("SELECT COUNT(*) FROM notifications WHERE user_id = ? AND title LIKE 'Arriving soon%'", [$c4['id']]) === 1);
+$alerted = db_all("SELECT n.user_id, COUNT(*) n FROM notifications n WHERE n.title = 'Reserved arrival: RES 008' GROUP BY n.user_id ORDER BY n.user_id");
+$onDuty = array_map('intval', array_column(db_all("SELECT guard_id FROM guard_assignments WHERE lot_id = ? AND status = 'Active' ORDER BY guard_id", [$river]), 'guard_id'));
+check('the business\'s active guards are told once that a reserved arrival has started', $onDuty && array_map('intval', array_column($alerted, 'user_id')) == $onDuty
+    && max(array_column($alerted, 'n')) == 1 && db_value('SELECT guards_notified_at FROM reservations WHERE id = ?', [$r8['id']]) !== null);
 db_run('UPDATE reservations SET expires_at = NOW() - INTERVAL 1 SECOND WHERE id = ?', [$r8['id']]);
 check('an expired hold frees its space at once, before any release runs', reserved_count($river, 'Car') === 0);
 check('release marks it a no-show and tells the customer', release_due_reservations() === 1 && $status($r8) === 'No-show'
@@ -516,5 +578,33 @@ try {
     });
 } catch (RuntimeException) {}
 
+echo "-- Change requests (published details change only after the administrator approves)\n";
+$L = find_lot($north);
+$base = array_intersect_key($L, array_flip(LOT_FIELDS)) + ['amenities' => $L['amenities'],
+    'rates' => array_map(static fn($r) => array_intersect_key($r, array_flip(RATE_INPUTS)), $L['rates'])];
+$firstType = array_key_first($base['rates']);
+$chgAdmin = db_one("SELECT u.* FROM users u JOIN user_roles r ON r.user_id = u.id AND r.role = 'superadmin' LIMIT 1");
+check('an approved business is published', lot_is_published($L));
+check('the same details change nothing', lot_change_rows($L, $base) === []);
+$want = ['name' => $L['name'] . ' Plaza', 'contact_phone' => '0999 000 0000'] + $base;
+$want['rates'][$firstType]['capacity'] += 5;
+check('only locked details are compared: the name and slots, not the contact number', array_column(lot_change_rows($L, $want), 0) === ['Business name', VEHICLE_PLURALS[$firstType]]);
+refuses('a request that changes nothing', fn() => request_lot_change($L, $base, $owner));
+$reqId = request_lot_change($L, $want, $owner);
+check('the request waits and the business is unchanged', (int)lot_change_request($north, 'Pending')['id'] === $reqId && find_lot($north)['name'] === $L['name']);
+refuses('one request waits at a time', fn() => request_lot_change($L, $want, $owner));
+refuses('rejecting needs a reason', fn() => decide_lot_change($reqId, false, 'no', $chgAdmin));
+db_run('UPDATE parking_lots SET contact_phone = ? WHERE id = ?', ['0917 111 2222', $north]);
+decide_lot_change($reqId, true, '', $chgAdmin);
+$after = find_lot($north);
+check('approving applies the changes', $after['name'] === $L['name'] . ' Plaza' && (int)$after['rates'][$firstType]['capacity'] === (int)$L['rates'][$firstType]['capacity'] + 5);
+check('approving keeps the contact number the owner set since', $after['contact_phone'] === '0917 111 2222' && $after['approval_status'] === 'Approved');
+refuses('a decided request cannot be decided again', fn() => decide_lot_change($reqId, true, '', $chgAdmin));
+$req2 = request_lot_change($after, ['name' => 'Something Else'] + $base, $owner);
+decide_lot_change($req2, false, 'The new name does not match the permit.', $chgAdmin);
+check('rejecting leaves the business as it was and keeps the reason', find_lot($north)['name'] === $L['name'] . ' Plaza' && lot_change_request($north)['review_note'] === 'The new name does not match the permit.');
+$req3 = request_lot_change(find_lot($north), ['name' => 'Third Try'] + $base, $owner);
+cancel_lot_change($north, $owner);
+check('the owner can cancel a waiting request', db_value('SELECT status FROM lot_change_requests WHERE id = ?', [$req3]) === 'Cancelled');
 echo "\n$pass passed, $fail failed\n";
 exit($fail ? 1 : 0);

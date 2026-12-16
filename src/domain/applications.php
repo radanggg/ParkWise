@@ -29,8 +29,8 @@ function application_errors(string $phone): array {
 function owner_identity_problem(array $user): ?string {
     return match ($user['id_status'] ?? 'none') {
         'verified' => null,
-        'pending' => "The applicant's valid ID and driver's license are waiting for your check.",
-        'rejected' => "The applicant's valid ID was rejected. They must upload it again under Settings.",
+        'pending' => "The applicant's driver's license is waiting for your check.",
+        'rejected' => "The applicant's driver's license was rejected. They must upload it again under Settings.",
         default => 'The applicant has not added a valid ID yet. They add it under Settings.',
     };
 }

@@ -21,9 +21,19 @@ $tiles = [
   ['reviews', 'star', 'Reviews', $rev['avg'] !== null ? number_format((float)$rev['avg'], 1) . '★' : '—', (int)$rev['n'] . ' review' . ((int)$rev['n'] === 1 ? '' : 's'), (int)$rev['week'] . ' this week'],
 ];
 $rows = $performance['rows'];
-$top = max(1, ...array_map(static fn($r) => $r['fees'], $rows ?: [['fees' => 0]]));
+// The chart's scale: a round number at or above the highest column, split into four grid steps
+$peak = max(0, ...array_map(static fn($r) => max($r['fees'], $r['prev_fees']), $rows ?: [['fees' => 0, 'prev_fees' => 0]]));
+$mag = $peak > 0 ? 10 ** floor(log10($peak)) : 100;
+$scale = $peak > 0 ? (float)(array_values(array_filter([1, 2, 4, 6, 8, 10], static fn($m) => $m * $mag >= $peak))[0] * $mag) : 100.0;
+$short = static fn(float $v): string => '₱' . ($v >= 1000 ? rtrim(rtrim(number_format($v / 1000, 1), '0'), '.') . 'k' : number_format($v));
+$pct = static fn(float $v): float => $v > 0 ? max(1.5, round($v / $scale * 100, 1)) : 0;
+$leader = ($rows && $rows[0]['fees'] > 0) ? $rows[0] : null;
+$gainer = null;
+foreach ($rows as $r) if ($r['fees'] - $r['prev_fees'] > 0 && (!$gainer || $r['fees'] - $r['prev_fees'] > $gainer['fees'] - $gainer['prev_fees'])) $gainer = $r;
+$nowLabel = $performance['label'] . ' so far';
+$prevLabel = 'Same days last ' . ['week' => 'week', 'month' => 'month', 'year' => 'year'][$period];
 ?>
-<?= page_header('Dashboard', 'A summary of your parking businesses. Open a business for its details.', '<button type="button" class="btn btn-primary" data-open="addBusiness">' . icon('plus') . 'Add Parking Business</button>') ?>
+<?= page_header('Dashboard', '', '<button type="button" class="btn btn-primary" data-open="addBusiness">' . icon('plus') . 'Add Parking Business</button>') ?>
 <?php if ($t['docs_to_fix']): ?><div class="alert alert-amber"><span><?= icon('file', 16) ?> <b><?= $t['docs_to_fix'] ?> business <?= $t['docs_to_fix'] === 1 ? 'document is' : 'documents are' ?> missing or rejected.</b> Open the business, then Settings › Documents and Privacy. A business appears to drivers only after its documents are verified.</span></div><?php endif; ?>
 
 <?php if ($allCount): ?>
@@ -41,30 +51,47 @@ $top = max(1, ...array_map(static fn($r) => $r['fees'], $rows ?: [['fees' => 0]]
 <section class="panel perf" aria-labelledby="perfTitle">
   <div class="panel-head">
     <div><h2 id="perfTitle">Top Performing Businesses</h2>
-      <p class="muted small">Ranked by recorded fees, <?= e(strtolower($performance['label'])) ?> so far (since <?= e(when($performance['from'], 'M j')) ?>), compared with the same days of the <?= $period === 'week' ? 'week' : ($period === 'month' ? 'month' : 'year') ?> before.</p></div>
+      <p class="muted small">Recorded fees per business, <?= e(strtolower($performance['label'])) ?> so far (since <?= e(when($performance['from'], 'M j')) ?>), compared with the same days of the <?= $period === 'week' ? 'week' : ($period === 'month' ? 'month' : 'year') ?> before.</p></div>
     <nav class="seg-links" aria-label="Period">
       <?php foreach (PERFORMANCE_PERIODS as $k => [$label]): ?><a href="<?= e(url('owner/businesses', ['period' => $k])) ?>#perfTitle"<?= $period === $k ? ' class="is-on" aria-current="true"' : '' ?>><?= e(str_replace('This ', '', $label)) ?></a><?php endforeach; ?>
     </nav>
   </div>
   <?php if (!$rows): ?><?= empty_state('No approved businesses yet', 'Rankings start once a business is approved and records visits.') ?>
   <?php else: ?>
-  <ol class="perf-list">
-    <?php foreach ($rows as $i => $r): $up = $r['change'] !== null && $r['change'] >= 0; ?>
-    <li class="<?= $i === 0 && $r['fees'] > 0 ? 'is-top' : '' ?>">
-      <span class="perf-rank"><?= $i + 1 ?></span>
-      <div class="perf-main">
-        <div class="perf-name"><a class="strong" href="<?= e(url('owner/business', ['id' => $r['id'], 'tab' => 'statistics'])) ?>"><?= e($r['name']) ?></a><?php if ($i === 0 && $r['fees'] > 0): ?><span class="badge badge-green">Top performer</span><?php endif; ?></div>
-        <span class="perf-bar" role="img" aria-label="<?= e(money($r['fees'])) ?>"><i style="width:<?= max(2, (int)round($r['fees'] / $top * 100)) ?>%"></i></span>
-      </div>
-      <div class="perf-figs">
-        <b><?= e(money($r['fees'])) ?></b>
-        <small><?= $r['entries'] ?> entr<?= $r['entries'] === 1 ? 'y' : 'ies' ?></small>
-        <?php if ($r['change'] === null): ?><small class="perf-change">No earlier data</small>
-        <?php else: ?><small class="perf-change <?= $up ? 'is-up' : 'is-down' ?>"><?= icon('arrow', 12) ?><?= $up ? '+' : '' ?><?= $r['change'] ?>% vs before</small><?php endif; ?>
-      </div>
-    </li>
-    <?php endforeach; ?>
-  </ol>
+  <div class="perf-highlights">
+    <div class="perf-hl">
+      <span class="perf-hl-ico"><?= icon('chart', 18) ?></span>
+      <div><small>Highest earner</small><b><?= $leader ? e($leader['name']) : 'No fees yet' ?></b><span><?= $leader ? e(money($leader['fees'])) . ' · ' . $leader['entries'] . ' entr' . ($leader['entries'] === 1 ? 'y' : 'ies') : 'Fees appear once vehicles exit' ?></span></div>
+    </div>
+    <div class="perf-hl">
+      <span class="perf-hl-ico is-gain"><?= icon('arrow', 18) ?></span>
+      <div><small>Biggest gain</small><b><?= $gainer ? e($gainer['name']) : 'No gain yet' ?></b><span><?= $gainer ? '<em class="perf-change is-up">+' . e(money($gainer['fees'] - $gainer['prev_fees'])) . '</em> vs ' . e(strtolower($prevLabel)) : 'Compared with ' . e(strtolower($prevLabel)) ?></span></div>
+    </div>
+  </div>
+  <div class="perf-legend" aria-hidden="true"><span><i class="k-now"></i><?= e($nowLabel) ?></span><span><i class="k-prev"></i><?= e($prevLabel) ?></span></div>
+  <div class="perf-chart" aria-hidden="true">
+    <div class="perf-y"><?php for ($g = 4; $g >= 0; $g--): ?><span style="bottom:<?= $g * 25 ?>%"><?= e($short($scale * $g / 4)) ?></span><?php endfor; ?></div>
+    <div class="perf-scroll"><div class="perf-cols">
+      <?php foreach ($rows as $i => $r): $diff = $r['fees'] - $r['prev_fees']; ?>
+      <a class="perf-col<?= $leader && $i === 0 ? ' is-top' : '' ?>" href="<?= e(url('owner/business', ['id' => $r['id'], 'tab' => 'statistics'])) ?>" tabindex="-1">
+        <span class="perf-plot">
+          <span class="pb pb-now" style="height:<?= $pct($r['fees']) ?>%"></span><span class="pb pb-prev" style="height:<?= $pct($r['prev_fees']) ?>%"></span>
+          <span class="perf-tip"><b><?= e($r['name']) ?></b>
+            <span><i class="k-now"></i><?= e($nowLabel) ?> <strong><?= e(money($r['fees'])) ?></strong></span>
+            <span><i class="k-prev"></i><?= e($prevLabel) ?> <strong><?= e(money($r['prev_fees'])) ?></strong></span>
+            <span><?= $r['entries'] ?> entr<?= $r['entries'] === 1 ? 'y' : 'ies' ?><?= $r['change'] !== null ? ' · ' . ($r['change'] >= 0 ? '+' : '') . $r['change'] . '%' : '' ?></span></span>
+        </span>
+        <span class="perf-x"><b><?= $i + 1 ?>. <?= e($r['name']) ?></b><small><?= e(money($r['fees'])) ?></small>
+          <?php if ($r['change'] === null): ?><small class="perf-change"><?= $r['fees'] > 0 ? 'New' : 'No data yet' ?></small>
+          <?php else: ?><small class="perf-change <?= $diff >= 0 ? 'is-up' : 'is-down' ?>"><?= icon('arrow', 12) ?><?= $r['change'] >= 0 ? '+' : '' ?><?= $r['change'] ?>%</small><?php endif; ?></span>
+      </a>
+      <?php endforeach; ?>
+    </div></div>
+  </div>
+  <div class="sr-only"><table><caption>Recorded fees per business, <?= e(strtolower($nowLabel)) ?> and <?= e(strtolower($prevLabel)) ?></caption>
+    <thead><tr><th>Rank</th><th>Business</th><th><?= e($nowLabel) ?></th><th><?= e($prevLabel) ?></th><th>Entries</th><th>Change</th></tr></thead>
+    <tbody><?php foreach ($rows as $i => $r): ?><tr><td><?= $i + 1 ?></td><th><a href="<?= e(url('owner/business', ['id' => $r['id'], 'tab' => 'statistics'])) ?>"><?= e($r['name']) ?></a></th><td><?= e(money($r['fees'])) ?></td><td><?= e(money($r['prev_fees'])) ?></td><td><?= $r['entries'] ?></td><td><?= $r['change'] === null ? 'No earlier data' : ($r['change'] >= 0 ? '+' : '') . $r['change'] . '%' ?></td></tr><?php endforeach; ?></tbody>
+  </table></div>
   <?php endif; ?>
 </section>
 <?php endif; ?>

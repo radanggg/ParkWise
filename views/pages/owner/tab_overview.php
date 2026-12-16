@@ -29,25 +29,27 @@ $docCount = array_count_values(array_map(static fn($t) => $docs[$t]['status'] ??
       <div class="panel-head"><div><h2>Last 7 Days</h2><p class="muted small">Vehicle entries per day</p></div><a class="btn btn-sm" href="<?= $tab('statistics') ?>"><?= icon('chart', 15) ?>Statistics</a></div>
       <div class="panel-body"><?= column_chart($week, ['entries' => ['Entries', 'series-1']], static fn($v) => (string)(int)$v, 'Vehicle entries on each of the last 7 days') ?></div>
     </section>
-    <section class="panel">
+    <section class="panel log-panel">
       <div class="panel-head"><h2>Recent Activity</h2><a href="<?= $tab('transactions') ?>">View All</a></div>
       <?php if (!$recent): ?><?= empty_state('No vehicles recorded yet') ?>
-      <?php else: ?><ul class="rows"><?php foreach ($recent as $s): ?><li><span class="tile-icon tile-icon-sm"><?= icon(VEHICLE_ICONS[$s['vehicle_type']] ?? 'car', 16) ?></span><div class="grow"><span class="plate"><?= e($s['plate_number']) ?></span> <?= session_badge($s) ?><small><?= $s['time_out'] ? 'Out ' . e(when($s['time_out'])) : 'In ' . e(when($s['time_in'])) ?> · <?= e($s['recorded_out_by'] ?? $s['recorded_by']) ?></small></div><div class="num"><?= $s['total_amount'] !== null ? '<b>' . e(money($s['total_amount'])) . '</b>' : '' ?></div></li><?php endforeach; ?></ul><?php endif; ?>
+      <?php else: ?><div class="table-wrap"><table class="stackable log-table"><thead><tr><th>Vehicle</th><th>Status</th><th>When</th><th>By</th><th class="num">Fee</th></tr></thead><tbody><?php foreach ($recent as $s): $at = $s['time_out'] ?: $s['time_in']; ?><tr><td data-label="Vehicle"><span class="log-act"><?= icon(VEHICLE_ICONS[$s['vehicle_type']] ?? 'car', 15) ?><span class="plate"><?= e($s['plate_number']) ?></span></span></td><td data-label="Status"><?= session_badge($s) ?></td><td data-label="When" class="nowrap"><span class="log-when"><b><?= $s['time_out'] ? 'Out' : 'In' ?> · <?= e(when($at, 'g:i A')) ?></b><small><?= e(when($at, 'M j, Y')) ?></small></span></td><td data-label="By"><?= e($s['recorded_out_by'] ?? $s['recorded_by']) ?></td><td data-label="Fee" class="num"><?= $s['total_amount'] !== null ? '<b>' . e(money($s['total_amount'])) . '</b>' : '<span class="muted">—</span>' ?></td></tr><?php endforeach; ?></tbody></table></div><?php endif; ?>
     </section>
   </div>
 
-  <aside class="panel ov-side" aria-label="At a glance">
+  <?php // Published: locked details are changed by request (Settings > Business Information); contact and amenities directly
+$locked = lot_is_published($lot); ?>
+<aside class="panel ov-side" aria-label="At a glance">
     <div class="panel-head"><h2>At a Glance</h2><?= state_badge($lot) ?></div>
     <section class="ov-part">
-      <header><h3><?= icon('grid', 16) ?>Slots and Rates</h3><a href="<?= $tab('settings') ?>">Edit</a></header>
+      <header><h3><?= icon('grid', 16) ?>Slots and Rates</h3><a href="<?= $tab('settings', ['section' => 'general']) ?>"><?= $locked ? icon('lock', 13) . 'Request Change' : 'Edit' ?></a></header>
       <?php if (!$lot['rates']): ?><p class="muted small">No vehicle types set.</p><?php endif; ?>
       <?php foreach ($lot['rates'] as $type => $r): ?>
         <div class="ov-row"><span><?= icon(VEHICLE_ICONS[$type], 15) ?><?= e(VEHICLE_PLURALS[$type]) ?></span><span><b <?= live($lot, "available@$type") ?>><?= $r['available'] ?></b> of <?= $r['capacity'] ?> free<small><?= e(rate_short($r)) ?></small></span></div>
       <?php endforeach; ?>
-      <?php if ($lot['grace_minutes']): ?><p class="muted small">Free when leaving within <?= (int)$lot['grace_minutes'] ?> minutes.</p><?php endif; ?>
+      <?php if ($lot['grace_minutes']): ?><p class="muted small">No pay until <?= (int)$lot['grace_minutes'] ?> minutes.</p><?php endif; ?>
     </section>
     <section class="ov-part">
-      <header><h3><?= icon('clock', 16) ?>Operating Hours</h3><a href="<?= $tab('settings') ?>">Edit</a></header>
+      <header><h3><?= icon('clock', 16) ?>Operating Hours</h3><a href="<?= $tab('settings', ['section' => 'general']) ?>"><?= $locked ? icon('lock', 13) . 'Request Change' : 'Edit' ?></a></header>
       <div class="ov-row"><span><?= e(hours_label($lot)) ?></span><span><?= e($lot['state']) ?></span></div>
     </section>
     <section class="ov-part">
@@ -55,7 +57,7 @@ $docCount = array_count_values(array_map(static fn($t) => $docs[$t]['status'] ??
       <?php if ($lot['reserve_slots'] > 0): ?>
         <div class="ov-row"><span>Reservable slots</span><b><?= implode(' · ', array_map(static fn($t, $r) => $r['reserve_slots'] . ' ' . strtolower($r['reserve_slots'] === 1 ? $t : VEHICLE_PLURALS[$t]), array_keys($lot['rates']), $lot['rates'])) ?></b></div>
         <div class="ov-row"><span>Reservation fee</span><b><?= (float)$lot['reservation_fee'] > 0 ? e(money($lot['reservation_fee'])) : 'None' ?></b></div>
-        <div class="ov-row"><span>Grace period</span><b><?= (int)$lot['reservation_grace'] ?> min</b></div>
+        <div class="ov-row"><span>Hold after arrival</span><b><?= (int)$lot['reservation_grace'] ?> min</b></div>
         <div class="ov-row"><span>Held now</span><b <?= live($lot, 'reserved') ?>><?= $lot['reserved'] ?></b></div>
       <?php else: ?><p class="muted small">Reservations are off. Set reservable slots under Settings to take them.</p><?php endif; ?>
     </section>
@@ -72,12 +74,12 @@ $docCount = array_count_values(array_map(static fn($t) => $docs[$t]['status'] ??
       <?php if ($pending = (int)($docCount['pending'] ?? 0)): ?><div class="ov-row"><span>Under review</span><?= badge((string)$pending, 'amber') ?></div><?php endif; ?>
     </section>
     <section class="ov-part">
-      <header><h3><?= icon('phone', 16) ?>Contact and Amenities</h3><a href="<?= $tab('settings') ?>">Edit</a></header>
+      <header><h3><?= icon('phone', 16) ?>Contact and Amenities</h3><a href="<?= $tab('settings', ['section' => $locked ? 'contact' : 'general']) ?>">Edit</a></header>
       <div class="ov-row"><span>Contact</span><b><?= e($lot['contact_phone'] ?? 'Not set') ?></b></div>
       <p class="small"><?= $lot['amenities'] ? e(implode(', ', array_map(static fn($c) => $names[$c] ?? $c, $lot['amenities']))) : '<span class="muted">No amenities listed</span>' ?></p>
     </section>
     <section class="ov-part">
-      <header><h3><?= icon('pin', 16) ?>Location</h3><a href="<?= $tab('settings') ?>">Edit</a></header>
+      <header><h3><?= icon('pin', 16) ?>Location</h3><a href="<?= $tab('settings', ['section' => 'general']) ?>"><?= $locked ? icon('lock', 13) . 'Request Change' : 'Edit' ?></a></header>
       <p class="small"><?= e($lot['address']) ?>, <?= e($lot['area']) ?> · <?= e($lot['lot_type']) ?></p>
       <?php if ($lot['has_location']): ?><?= partial('parking_map', ['mapData' => $mapData, 'class' => 'map-short']) ?>
       <?php else: ?><p class="empty-inline"><?= icon('map', 16) ?>Map location not set. Set it under Settings.</p><?php endif; ?>

@@ -36,12 +36,12 @@
     }
     if (e.target.closest('[data-close]')) e.target.closest('dialog')?.close();
     if (e.target.closest('[data-print]')) window.print();
-    $$('details.menu[open]').forEach((d) => { if (!d.contains(e.target)) d.open = false; });
+    $$('details.menu[open], details.date-pop[open]').forEach((d) => { if (!d.contains(e.target)) d.open = false; });
   });
   document.addEventListener('keydown', (e) => {
     if (e.key === 'Escape') {
       document.body.classList.remove('nav-open');
-      $$('details.menu[open]').forEach((d) => { d.open = false; });
+      $$('details.menu[open], details.date-pop[open]').forEach((d) => { d.open = false; });
     }
   });
   $$('dialog[data-autoopen]').forEach((d) => d.showModal());
@@ -322,6 +322,87 @@
         form.submit(); // fall back to the plain form post
       }
     }, true);
+
+    // Live notifications (the guard terminal has data-notif-live): new ones pop up at the top right for a minute, then
+    // stay in the bell menu. Polling does not count as activity, so an idle terminal still signs out on time.
+    const live = document.body.dataset.notifLive;
+    if (live) {
+      const readUrl = $('[data-notif-read-all]', notifMenu)?.action;
+      const token = () => $('input[name="csrf_token"]')?.value || '';
+      const stack = document.createElement('div');
+      stack.className = 'notif-pops';
+      stack.setAttribute('aria-live', 'polite');
+      document.body.append(stack);
+      const KEY = 'pw-notif-shown';
+      let shown = [];
+      try { shown = JSON.parse(localStorage.getItem(KEY) || '[]'); } catch { shown = []; }
+      const remember = (id) => { shown = [...shown.filter((x) => x !== id), id].slice(-60); try { localStorage.setItem(KEY, JSON.stringify(shown)); } catch { /* private mode */ } };
+      const readOne = async (id) => {
+        const body = new FormData();
+        body.append('csrf_token', token());
+        body.append('id', id);
+        const res = await fetch(readUrl, { method: 'POST', body, credentials: 'same-origin', headers: { Accept: 'application/json' } });
+        const data = res.ok ? await res.json() : null;
+        if (data) {
+          paintCount(data.unread);
+          const li = $(`[data-notif="${id}"]`, notifMenu);
+          if (li) markRead(li);
+          filter();
+        }
+        return data;
+      };
+      const close = (card) => { clearTimeout(card.timer); card.classList.add('is-leaving'); setTimeout(() => card.remove(), 220); };
+      const el = (tag, cls, text) => { const n = document.createElement(tag); if (cls) n.className = cls; if (text) n.textContent = text; return n; };
+      const pop = (n) => {
+        const card = el('article', 'notif-pop');
+        card.setAttribute('role', 'status');
+        const head = el('div', 'notif-pop-head');
+        head.append(el('span', 'notif-pop-ico'), el('b', '', n.title));
+        head.firstChild.innerHTML = '<svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 8a6 6 0 0 1 12 0c0 7 3 9 3 9H3s3-2 3-9M10.3 21a1.94 1.94 0 0 0 3.4 0"/></svg>';
+        const x = el('button', 'notif-pop-x', '×');
+        x.type = 'button';
+        x.setAttribute('aria-label', 'Hide');
+        head.append(x);
+        const actions = el('div', 'notif-pop-actions');
+        const read = el('button', 'btn btn-sm', 'Mark as read');
+        read.type = 'button';
+        actions.append(read);
+        if (n.link) {
+          const view = el('a', 'btn btn-primary btn-sm', 'View');
+          view.href = n.link;
+          view.addEventListener('click', async (e) => { e.preventDefault(); try { await readOne(n.id); } catch { /* still go */ } location.href = n.link; });
+          actions.append(view);
+        }
+        card.append(head, el('p', '', n.body), el('small', 'notif-pop-time', n.time), actions, el('i', 'notif-pop-timer'));
+        x.addEventListener('click', () => close(card));
+        read.addEventListener('click', async () => { read.disabled = true; try { await readOne(n.id); } catch { /* the bell still has it */ } close(card); });
+        card.timer = setTimeout(() => close(card), 60000);
+        stack.prepend(card);
+      };
+      const poll = async () => {
+        if (document.hidden) return;
+        try {
+          const res = await fetch(live, { credentials: 'same-origin', headers: { Accept: 'application/json' } });
+          if (!res.ok || !(res.headers.get('Content-Type') || '').includes('application/json')) return;
+          const data = await res.json();
+          if (!notifMenu.open) {
+            const tpl = document.createElement('template');
+            tpl.innerHTML = data.menu.trim();
+            const fresh = tpl.content.querySelector('[data-notif-menu]');
+            if (fresh) {
+              notifMenu.innerHTML = fresh.innerHTML;
+              $$('input[name="back"]', notifMenu).forEach((i) => { i.value = 'index.php' + location.search; });
+            }
+          } else {
+            paintCount(data.unread);
+          }
+          data.items.slice().reverse().forEach((n) => { if (!shown.includes(n.id)) { remember(n.id); pop(n); } });
+        } catch { /* offline for a moment: try again on the next tick */ }
+      };
+      poll();
+      setInterval(poll, 15000);
+      document.addEventListener('visibilitychange', () => { if (!document.hidden) poll(); });
+    }
   }
 
   // Landing page: the header turns solid after scrolling, sections rise into view, and the hero figures count up
@@ -480,6 +561,17 @@
       if (pick) pick.hidden = open.length < 2;
       const choice = open.find((r) => r.value === reserveDialog.dataset.reservePref) || open[0];
       if (choice && !(keepChoice && open.some((r) => r.checked))) choice.checked = true;
+      // The type was already chosen on Find Parking (Car / Motorcycle): show it instead of asking again.
+      const fixed = reserveDialog.dataset.reserveFixed;
+      const summary = $('[data-reserve-summary]', form);
+      const locked = fixed && open.some((r) => r.value === fixed);
+      if (locked) open.forEach((r) => { r.checked = r.value === fixed; });
+      if (pick && locked) pick.hidden = true;
+      if (summary) {
+        const shown = pick && pick.hidden ? open.find((r) => r.checked) : null;
+        summary.hidden = !shown;
+        if (shown) summary.innerHTML = shown.closest('label').querySelector('span').innerHTML;
+      }
       return true;
     };
     // Inside a pop-up that has room for it (a business's details or its profile), the form shows right there instead of
@@ -744,15 +836,18 @@
     const form = chooser.closest('form');
     const useInput = $('[data-use-input]', form);
     const show = (type) => {
-      chooser.hidden = false;
       $$('[data-chooser-for]', chooser).forEach((p) => { p.hidden = p.dataset.chooserFor !== type; });
+      if (!chooser.open) chooser.showModal();
       $(`[data-chooser-for="${type}"] .vc-option`, chooser)?.focus();
     };
     const done = (use) => {
-      chooser.hidden = true;
+      if (chooser.open) chooser.close();
       useInput.value = use;
       form.requestSubmit();
     };
+    // Escape or a click on the dimmed page closes it like the close button: the type still applies
+    chooser.addEventListener('cancel', (e) => { e.preventDefault(); done(''); });
+    chooser.addEventListener('click', (e) => { if (e.target === chooser) done(''); });
     form.addEventListener('change', (e) => {
       if (e.target.matches('[data-vehicle-choose]')) show(e.target.value);
       else if (e.target.name === 'vehicle') useInput.value = '';
@@ -769,10 +864,8 @@
       if (again) { show(again.dataset.vehicleReopen); return; }
       // Tapping the type that is already chosen asks again (no change event fires for it).
       const current = e.target.closest('.vehicle-switch label')?.querySelector('[data-vehicle-choose]:checked');
-      if (current) { show(current.value); return; }
-      if (!chooser.hidden && !chooser.contains(e.target) && !e.target.closest('.vehicle-switch')) done('');
+      if (current) show(current.value);
     });
-    document.addEventListener('keydown', (e) => { if (e.key === 'Escape' && !chooser.hidden) done(''); });
   }
 
   // ID photos are taken live with the camera, front and back (partials/id_capture.php). There is no file picker:
@@ -916,6 +1009,31 @@
 
   // Auto-submitting selects (guard business switch)
   $$('[data-autosubmit]').forEach((el) => el.addEventListener('change', () => el.form.submit()));
+  // Payment at the gate: the cash field shows only for Cash, and the change is worked out as the amount is typed
+  $$('[data-pay]').forEach((box) => {
+    const fee = Number(box.dataset.fee);
+    const cash = $('[data-pay-cash]', box);
+    const amount = $('.pay-amount', box);
+    const change = $('[data-pay-change]', box);
+    const peso = (n) => `₱${n.toLocaleString('en-PH', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
+    const sync = () => {
+      const isCash = $('input[name="pay_method"]:checked', box)?.value === 'Cash';
+      cash.hidden = !isCash;
+      amount.disabled = !isCash;
+      amount.required = isCash;
+      const got = Number.parseFloat(amount.value);
+      const left = got - fee;
+      change.value = !isCash || !Number.isFinite(got) ? '' : (left >= 0 ? peso(left) : `${peso(-left)} short`);
+      change.classList.toggle('is-short', isCash && Number.isFinite(got) && left < 0);
+    };
+    box.addEventListener('input', sync);
+    box.addEventListener('change', sync);
+    sync();
+  });
+  // The date filter's fields are sent only once its panel has been opened, so a plain search keeps "All time"
+  $$('[data-date-pop]').forEach((pop) => pop.addEventListener('toggle', () => {
+    if (pop.open) $$('[disabled]', pop).forEach((el) => { el.disabled = false; });
+  }));
 
   // Show or hide the opening hours
   $$('[data-toggle-target]').forEach((box) => {
@@ -1042,19 +1160,21 @@
   if (!cards.length) return;
   const allBtn = document.querySelector('[data-acc-all]');
   const shown = () => cards.filter((c) => !c.hidden);
+  // A section with no toggle is a link to another page (View Business History): it is searched but never opened.
   const setOpen = (card, open) => {
+    if (!card.querySelector('[data-acc-toggle]')) return;
     card.classList.toggle('is-open', open);
     card.querySelector('[data-acc-toggle]').setAttribute('aria-expanded', open ? 'true' : 'false');
   };
-  const syncAll = () => { if (allBtn) allBtn.textContent = shown().length && shown().every((c) => c.classList.contains('is-open')) ? 'Collapse All' : 'Expand All'; };
+  const syncAll = () => { if (allBtn) allBtn.textContent = shown().length && shown().every((c) => !c.querySelector('[data-acc-toggle]') || c.classList.contains('is-open')) ? 'Collapse All' : 'Expand All'; };
   cards.forEach((card) => {
-    card.querySelector('[data-acc-toggle]').addEventListener('click', () => { setOpen(card, !card.classList.contains('is-open')); syncAll(); });
+    card.querySelector('[data-acc-toggle]')?.addEventListener('click', () => { setOpen(card, !card.classList.contains('is-open')); syncAll(); });
     card.querySelectorAll('[data-acc-cancel]').forEach((b) => b.addEventListener('click', () => {
       setTimeout(() => { card.querySelectorAll('[data-email-badge]').forEach((x) => { x.hidden = true; }); card.querySelectorAll('[data-pass-strength-text]').forEach((x) => { x.textContent = ''; }); card.querySelectorAll('[data-pass-eye].is-on').forEach((x) => x.click()); }, 0);
       setOpen(card, false); syncAll();
     }));
   });
-  allBtn?.addEventListener('click', () => { const open = shown().some((c) => !c.classList.contains('is-open')); shown().forEach((c) => setOpen(c, open)); syncAll(); });
+  allBtn?.addEventListener('click', () => { const open = shown().some((c) => c.querySelector('[data-acc-toggle]') && !c.classList.contains('is-open')); shown().forEach((c) => setOpen(c, open)); syncAll(); });
   const open = cards.find((c) => c.classList.contains('is-open'));
   if (open && open !== cards[0]) open.scrollIntoView({ block: 'start' });
   syncAll();
@@ -1108,4 +1228,40 @@
     b.setAttribute('aria-expanded', String(open));
   }));
   document.querySelectorAll('[data-nav-jump]').forEach((s) => s.addEventListener('change', () => { window.location.href = s.value; }));
+})();
+
+// Filter tabs (tab_nav): a blue highlight sits under the chosen tab. Choosing another tab remembers where the highlight was,
+// so on the next page it slides from there to the new tab.
+(() => {
+  document.querySelectorAll('[data-seg-tabs]').forEach((nav) => {
+    const glider = nav.querySelector('.seg-glider');
+    const key = 'segTabs:' + location.pathname + ':' + (nav.getAttribute('aria-label') || '');
+    const place = (el, animate) => {
+      if (!el) return;
+      glider.style.transition = animate ? '' : 'none';
+      glider.style.width = el.offsetWidth + 'px';
+      glider.style.transform = 'translateX(' + el.offsetLeft + 'px)';
+    };
+    const active = nav.querySelector('.seg-tab.is-active');
+    let from = null;
+    try { from = JSON.parse(sessionStorage.getItem(key) || 'null'); sessionStorage.removeItem(key); } catch (e) { from = null; }
+    if (from && active && !matchMedia('(prefers-reduced-motion: reduce)').matches) {
+      glider.style.transition = 'none';
+      glider.style.width = from.w + 'px';
+      glider.style.transform = 'translateX(' + from.x + 'px)';
+      nav.classList.add('is-ready');
+      requestAnimationFrame(() => requestAnimationFrame(() => place(active, true)));
+    } else {
+      place(active, false);
+      if (active) nav.classList.add('is-ready');
+    }
+    if (active) active.scrollIntoView({ block: 'nearest', inline: 'nearest' });
+    nav.querySelectorAll('.seg-tab').forEach((tab) => tab.addEventListener('click', (ev) => {
+      if (ev.metaKey || ev.ctrlKey || ev.shiftKey || tab.classList.contains('is-active')) return;
+      try { sessionStorage.setItem(key, JSON.stringify({ x: active ? active.offsetLeft : tab.offsetLeft, w: active ? active.offsetWidth : tab.offsetWidth })); } catch (e) { /* private mode */ }
+      place(tab, true);
+      nav.querySelectorAll('.seg-tab').forEach((t) => t.classList.toggle('is-active', t === tab));
+    }));
+    addEventListener('resize', () => place(nav.querySelector('.seg-tab.is-active'), false));
+  });
 })();

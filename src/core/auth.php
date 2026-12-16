@@ -49,6 +49,19 @@ function current_user(): ?array {
     if (!$reason && !$roles) {
         $reason = 'This account has no active role.';
     }
+    // A gate session lasts while the assignment is active and the shift is on (with a few minutes to finish up).
+    // Each page the guard opens marks them as present at the gate, which is what "on duty" counts.
+    if (!$reason && !empty($_SESSION['gate_lot'])) {
+        $a = db_one("SELECT * FROM guard_assignments WHERE guard_id = ? AND lot_id = ? AND status = 'Active'", [$id, $_SESSION['gate_lot']]);
+        if (!$a) {
+            $reason = 'Your assignment at this business is not active. Contact the business owner.';
+        } elseif (!on_shift(assignment_shift($a), GATE_EARLY_MINUTES, GATE_LATE_MINUTES, $now)) {
+            $reason = 'Your shift has ended, so you were signed out of the guard terminal.';
+            db_run('UPDATE guard_assignments SET last_active_at = NULL WHERE id = ?', [$a['id']]);
+        } elseif (!defined('IS_BACKGROUND_REQUEST') && (!$a['last_active_at'] || strtotime($a['last_active_at']) < $now - 60)) {
+            db_run('UPDATE guard_assignments SET last_active_at = NOW() WHERE id = ?', [$a['id']]);
+        }
+    }
     if ($reason) {
         end_session();
         flash($reason, 'warning');

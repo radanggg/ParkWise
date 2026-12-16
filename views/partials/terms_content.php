@@ -32,7 +32,7 @@
 
   <h3 id="terms-owners">6. Parking business owners</h3>
   <ul>
-    <li>An owner is a customer whose valid ID and driver's license from sign-up have been verified (Become an Owner). Each parking business then needs its own documents: business name registration (DTI or SEC), the lot's tax declaration, a locational or zoning clearance, a barangay clearance or Mayor's permit, and a Fire Safety Inspection Certificate. Submitting false documents ends the application, the business and the account.</li>
+    <li>An owner is a customer whose driver's license from sign-up has been verified (Become an Owner). Each parking business then needs its own documents: business name registration (DTI or SEC), the lot's tax declaration, a locational or zoning clearance, a barangay clearance or Mayor's permit, and a Fire Safety Inspection Certificate. Submitting false documents ends the application, the business and the account.</li>
     <li>Owners keep their business details, rates, hours and reservation settings accurate, honour confirmed reservations, and make sure their guards record every entry and exit.</li>
     <li>Owners add their guards by name and contact number, and are responsible for them, for complying with city ordinances and permits, and for the safety of the vehicles they accept. A guard signs in at the gate by choosing the business and typing their name; owners suspend or remove guards who no longer work there.</li>
     <li>A business appears to drivers only after the administrator approves it, and may be suspended if its information or operation puts drivers at risk.</li>
@@ -47,7 +47,7 @@
   <h3 id="privacy">9. Data Privacy Notice</h3>
   <p>ParkWise processes personal information in line with the Data Privacy Act of 2012 (Republic Act No. 10173).</p>
   <ul>
-    <li><b>What we collect:</b> your name, email address, contact number and password (stored only as a secure hash); plate numbers, vehicle types and visit times recorded at parking businesses; reservations, reviews, saved parking and notifications; for owners, their valid ID and each business's details and documents; for guards, their name, contact number and the businesses they work at; and sign-in attempts with IP addresses, kept briefly to protect accounts.</li>
+    <li><b>What we collect:</b> your name, email address, contact number and password (stored only as a secure hash); plate numbers, vehicle types and visit times recorded at parking businesses; reservations, reviews, saved parking and notifications; for customers and owners, their driver's license photos; for owners, each business's details and documents; for guards, their name, contact number and the businesses they work at; and sign-in attempts with IP addresses, kept briefly to protect accounts.</li>
     <li><b>Why:</b> to show availability, run reservations and visits, issue receipts, verify owners, prevent abuse and keep an activity log of important actions.</li>
     <li><b>Who sees it:</b> a business and its guards see the visits and reservations at that business. The administrator reviews owner documents and account status. Documents are stored outside the public website and are shown only to the applicant and the administrator. Records with plate numbers are not shown in the administrator's activity log. ParkWise does not sell personal information.</li>
     <li><b>Plate numbers:</b> a plate joins a driver account only with the receipt of a paid visit with that plate, so knowing a plate number is not enough to follow a car.</li>

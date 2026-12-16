@@ -23,27 +23,7 @@ $card = static function (string $key, string $icon, string $title, string $summa
         . '<div class="acc-body" id="body-' . $key . '"><div class="acc-inner"><div class="acc-content">' . $body . '</div></div></div></article>';
 };
 ?>
-<section class="set-hero" aria-label="Business overview">
-  <div class="set-hero-main">
-    <span class="set-hero-avatar<?= $coverRow ? ' has-photo' : '' ?>"><?php if ($coverRow): ?><img src="<?= e(lot_image_url($coverRow['path'])) ?>" alt=""><?php else: ?>P<?php endif; ?></span>
-    <div class="set-hero-text">
-      <h1><?= e($lot['name']) ?><?php if ($lot['verified']): ?><span class="set-hero-check" title="Verified business"><?= icon('verified', 18) ?></span><?php endif; ?></h1>
-      <p><?= e($lot['address']) ?></p>
-      <div class="set-hero-pills">
-        <span class="set-pill <?= $approvalTone ?>"><i></i><?= e($lot['approval_status']) ?></span>
-        <span class="set-pill <?= ['green' => 'is-green', 'red' => 'is-red'][$lot['state_tone']] ?? 'is-amber' ?>"><i></i><?= e($lot['state']) ?></span>
-        <span class="set-pill"><i></i><?= e($lot['lot_type']) ?></span>
-      </div>
-    </div>
-  </div>
-  <div class="set-hero-meta">
-    <div><small>Total Slots</small><b><?= (int)$lot['total_spaces'] ?></b></div>
-    <div><small>Registered</small><b><?= e(when($lot['created_at'], 'M Y')) ?></b></div>
-  </div>
-</section>
-
-<div class="set-bar">
-  <div><h2>Business Settings</h2><p class="muted small">Open a section below to update <?= e($lot['name']) ?>.</p></div>
+<div class="set-bar set-bar-tools">
   <div class="set-tools">
     <label class="set-search"><?= icon('search', 16) ?><span class="sr-only">Search settings</span>
       <input type="search" placeholder="Search settings..." data-settings-search autocomplete="off"></label>
@@ -59,14 +39,53 @@ $card = static function (string $key, string $icon, string $title, string $summa
 </div>
 
 <div class="acc-stack">
-<?php ob_start(); ?>
+<?php
+// Before approval everything changes right away. Once published, the details drivers rely on need the administrator's
+// approval (a change request); the contact number and amenities have their own section and change right away.
+$published = lot_is_published($lot);
+$change = $published ? lot_change_request($lot['id']) : null;
+$waiting = $change && $change['status'] === 'Pending';
+ob_start(); ?>
+  <?php if (!$published): ?>
   <form class="form" method="post" action="<?= e(url('owner/business/update')) ?>"><?= csrf_field() ?><input type="hidden" name="lot_id" value="<?= $lot['id'] ?>">
     <?= partial('lot_form', ['lot' => $lot]) ?>
     <div class="acc-actions"><button type="reset" class="btn" data-acc-cancel>Cancel</button><button class="btn btn-primary">Save Changes</button></div>
   </form>
+  <?php elseif ($waiting): ?>
+  <div class="chg-state is-waiting"><span class="chg-state-ico"><?= icon('clock', 20) ?></span><div><b>Waiting for the administrator</b><small>Sent <?= e(when($change['created_at'], 'M j, Y · g:i A')) ?>. Drivers keep seeing the current details until it is approved.</small></div>
+    <?= action_button('owner/business/change/cancel', ['lot_id' => $lot['id']], 'Cancel Request', 'btn btn-sm', 'Cancel this change request? Nothing changes on the business.') ?></div>
+  <?= partial('lot_change_rows', ['rows' => $change['rows']]) ?>
+  <?php else: ?>
+  <div class="chg-state"><span class="chg-state-ico"><?= icon('lock', 20) ?></span><div><b>Checked and published</b><small>Drivers rely on these details, so a change is sent to the administrator first. Edit below and send it; contact number and amenities change right away in their own section.</small></div></div>
+  <?php if ($change && $change['status'] === 'Rejected'): ?><div class="alert alert-red"><span><b>Your last request was not approved:</b> <?= e($change['review_note']) ?></span></div><?php endif; ?>
+  <?php if ($err = form_error('change')): ?><div class="alert alert-red" role="alert"><span><?= e($err) ?></span></div><?php endif; ?>
+  <form class="form" method="post" action="<?= e(url('owner/business/update')) ?>"<?= confirm_attrs(['title' => 'Send this change request?', 'tone' => 'primary', 'icon' => 'sliders', 'ok' => 'Send Request',
+    'text' => 'The administrator checks the changes before drivers see them. You can cancel the request while it waits.']) ?>><?= csrf_field() ?><input type="hidden" name="lot_id" value="<?= $lot['id'] ?>"><input type="hidden" name="part" value="details">
+    <?= partial('lot_form', ['lot' => $lot, 'skipContact' => true]) ?>
+    <div class="acc-actions"><button type="reset" class="btn" data-acc-cancel>Cancel</button><button class="btn btn-primary"><?= icon('sliders', 16) ?>Send Change Request</button></div>
+  </form>
+  <?php endif; ?>
 <?php
-echo $card('general', 'building', 'Business Information', e($lot['name']) . ' • ' . (int)$lot['total_spaces'] . ' slots • ' . e(hours_label($lot)), 'Edit',
-    'business information name location address entrances slots rates reservations fee hours amenities contact', (string)ob_get_clean());
+echo $card('general', $published ? 'lock' : 'building', 'Business Information', e($lot['name']) . ' • ' . (int)$lot['total_spaces'] . ' slots • ' . e(hours_label($lot)),
+    $waiting ? badge('Change waiting', 'amber') : ($published ? '<span class="acc-lock">' . icon('lock', 14) . 'Request Change</span>' : 'Edit'),
+    'business information name location address entrances slots rates reservations fee hours change request', (string)ob_get_clean());
+
+if ($published):
+    $chosen = form_state()['old'] ? (array)old('amenities', []) : $lot['amenities'];
+    ob_start(); ?>
+  <form class="form" method="post" action="<?= e(url('owner/business/update')) ?>"><?= csrf_field() ?><input type="hidden" name="lot_id" value="<?= $lot['id'] ?>"><input type="hidden" name="part" value="contact">
+    <p class="muted small acc-lead">These change right away; no approval is needed.</p>
+    <?= field('contact_phone', 'Contact Number', $lot['contact_phone'], ['type' => 'tel', 'required' => true, 'hint' => 'Drivers call this number from the business page.']) ?>
+    <div class="field"><span class="legend">Amenities <span class="opt">Optional</span></span>
+      <div class="amenity-checks"><?php foreach (amenities() as $code => $name): ?><label class="amenity-check"><input type="checkbox" name="amenities[]" value="<?= e($code) ?>" <?= in_array($code, $chosen, true) ? 'checked' : '' ?>><span><?= icon(amenity_icon($code), 18) ?><?= e($name) ?></span></label><?php endforeach; ?></div>
+      <?php if ($why = form_error('amenities')): ?><p class="field-error"><?= e($why) ?></p><?php endif; ?>
+    </div>
+    <div class="acc-actions"><button type="reset" class="btn" data-acc-cancel>Cancel</button><button class="btn btn-primary">Save</button></div>
+  </form>
+<?php
+    echo $card('contact', 'phone', 'Contact and Amenities', e($lot['contact_phone'] ?: 'No contact number') . ' • ' . count($lot['amenities']) . ' amenities', 'Edit',
+        'contact number phone amenities cctv covered restroom security', (string)ob_get_clean());
+endif;
 
 ob_start(); ?>
   <p class="muted small acc-lead">What drivers see on the map and the business page. The cover photo is shown first.</p>
@@ -90,4 +109,7 @@ echo $card('documents', 'lock', 'Documents and Privacy', $verifiedDocs . ' of ' 
     $docsToFix ? badge($docsToFix . ' to fix', 'red') : badge($allVerified ? 'Verified' : 'Under review', $allVerified ? 'green' : 'amber'),
     'documents privacy permit clearance tax declaration registration fire safety fsic barangay mayor zoning', (string)ob_get_clean());
 ?>
+<a class="acc acc-link" data-acc data-keywords="history activity log entries exits payments reservations guards changes" href="<?= e(url('owner/business/history', ['id' => $lot['id']])) ?>">
+  <span class="acc-head"><span class="acc-ico"><?= icon('clock', 20) ?></span><span class="acc-title"><b>View Business History</b><small>Every entry, exit, payment, reservation, guard and change at <?= e($lot['name']) ?></small></span><span class="acc-hint">Open</span><span class="acc-chev acc-go"><?= icon('arrow', 16) ?></span></span>
+</a>
 </div>

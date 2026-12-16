@@ -36,6 +36,7 @@ return [
 
     'logout' => ['POST', 'auth', 'do_logout'],
     'role/switch' => ['POST', 'auth', 'do_switch_role'],
+    'owner/enter' => ['GET', 'auth', 'do_enter_owner'],
     // View Profile (account menu) shows the account; Settings (sidebar) changes it.
     'profile' => ['GET', 'auth', 'page_profile'],
     'settings' => ['GET', 'auth', 'page_settings'],
@@ -49,6 +50,7 @@ return [
     'password/change' => ['GET', 'auth', 'page_password_change'],
     'notifications/open' => ['POST', 'auth', 'do_notification_open'],
     'notifications/read' => ['POST', 'auth', 'do_notifications_read'],
+    'notifications/poll' => ['GET', 'auth', 'notifications_poll'],
     'receipt' => ['GET', 'auth', 'page_receipt'],
     'document' => ['GET', 'auth', 'download_document'],
     'photo' => ['GET', 'auth', 'person_photo'],
@@ -84,6 +86,8 @@ return [
     'owner/business/new' => ['GET', 'owner', 'owner_business_new'],
     'owner/business/create' => ['POST', 'owner', 'owner_business_create'],
     'owner/business/update' => ['POST', 'owner', 'owner_business_update'],
+    'owner/business/change/cancel' => ['POST', 'owner', 'owner_change_cancel'],
+    'owner/business/history' => ['GET', 'owner', 'owner_business_history'],
     'owner/business/photos' => ['POST', 'owner', 'owner_photos_add'],
     'owner/business/photo' => ['POST', 'owner', 'owner_photo_action'],
     'owner/business/toggle' => ['POST', 'owner', 'owner_business_toggle'],
@@ -119,6 +123,7 @@ return [
     'admin/businesses' => ['GET', 'superadmin', 'admin_businesses'],
     'admin/business' => ['GET', 'superadmin', 'admin_business'],
     'admin/business/decide' => ['POST', 'superadmin', 'admin_business_decide'],
+    'admin/business/change' => ['POST', 'superadmin', 'admin_business_change'],
     'admin/business/document' => ['POST', 'superadmin', 'admin_lot_document_decide'],
     'admin/reports' => ['GET', 'superadmin', 'admin_reports'],
     'admin/report/resolve' => ['POST', 'superadmin', 'admin_report_resolve'],

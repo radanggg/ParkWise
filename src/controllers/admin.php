@@ -30,7 +30,7 @@ function admin_dashboard(): void {
         'pendingLots' => find_lots("l.approval_status = 'Pending'", [], 'l.id LIMIT 5'),
         'reservations' => db_one("SELECT SUM(status = 'Pending') pending, SUM(status = 'No-show' AND expires_at >= NOW() - INTERVAL 30 DAY) no_shows,
             SUM(status IN ('Confirmed','Completed','No-show') AND expires_at >= NOW() - INTERVAL 30 DAY) decided FROM reservations"),
-        'logs' => db_all("SELECT * FROM activity_logs WHERE category NOT IN ('parking','reservation') ORDER BY id DESC LIMIT 6")]);
+        'logs' => db_all("SELECT * FROM activity_logs WHERE category NOT IN ('parking','reservation') ORDER BY created_at DESC, id DESC LIMIT 6")]);
 }
 
 function admin_accounts(): void {
@@ -48,7 +48,7 @@ function admin_accounts(): void {
         $where .= ' AND u.status = ?';
         $params[] = query('status');
     }
-    // Customers whose valid ID and driver's license wait for a check
+    // Customers whose driver's license waits for a check
     if (query('ids') === 'pending') {
         $where .= " AND u.id_status = 'pending'";
     }
@@ -67,7 +67,7 @@ function admin_account(): void {
         'lots' => find_lots('l.owner_id = ?', [$u['id']]),
         'assignments' => db_all('SELECT a.*, l.name AS lot_name FROM guard_assignments a JOIN parking_lots l ON l.id = a.lot_id WHERE a.guard_id = ? ORDER BY l.name', [$u['id']]),
         'apps' => db_all('SELECT * FROM owner_applications WHERE user_id = ? ORDER BY id DESC', [$u['id']]),
-        'logs' => db_all("SELECT * FROM activity_logs WHERE category NOT IN ('parking','reservation') AND (actor_id = ? OR target_user_id = ?) ORDER BY id DESC LIMIT 30", [$u['id'], $u['id']])]);
+        'logs' => paginate('SELECT *', "FROM activity_logs WHERE category NOT IN ('parking','reservation') AND (actor_id = ? OR target_user_id = ?)", [$u['id'], $u['id']], 'created_at DESC, id DESC', 10)]);
 }
 
 /** Super Admin accounts, including one's own, cannot be restricted from the web. */
@@ -184,6 +184,9 @@ function admin_businesses(): void {
     if (in_array(query('status'), ['Pending', 'Approved', 'Rejected', 'Suspended'], true)) {
         $where .= ' AND l.approval_status = ?';
         $params[] = query('status');
+    } elseif (query('status') === 'changes') {
+        // Published businesses whose owner asked to change locked details
+        $where .= " AND EXISTS (SELECT 1 FROM lot_change_requests c WHERE c.lot_id = l.id AND c.status = 'Pending')";
     }
     $lots = find_lots($where, $params, "FIELD(l.approval_status, 'Pending') DESC, l.name LIMIT 300");
     send_security_headers('maptiler');
@@ -195,9 +198,23 @@ function admin_business(): void {
     $lot = find_lot(query_int('id')) ?? throw new HttpError(404, 'Business not found.');
     send_security_headers('maptiler');
     render('admin/business', maptiler_assets() + ['title' => $lot['name'], 'lot' => $lot, 'images' => lot_images($lot['id']), 'mapData' => [lot_map_data($lot, 'admin/business')],
-        'docs' => lot_documents($lot['id']), 'docsReady' => lot_documents_ready($lot['id']),
+        'docs' => lot_documents($lot['id']), 'docsReady' => lot_documents_ready($lot['id']), 'change' => lot_change_request($lot['id'], 'Pending'),
         'guardCount' => (int)db_value("SELECT COUNT(*) FROM guard_assignments WHERE lot_id = ? AND status = 'Active'", [$lot['id']]),
         'history' => db_all("SELECT r.*, u.full_name AS admin_name FROM approval_records r LEFT JOIN users u ON u.id = r.admin_id WHERE subject_type = 'business' AND subject_id = ? ORDER BY r.id DESC", [$lot['id']])]);
+}
+
+/** Approves (applies) or rejects a business's change request. */
+function admin_business_change(): void {
+    $id = (int)input('request_id');
+    $lotId = (int)db_value('SELECT lot_id FROM lot_change_requests WHERE id = ?', [$id]);
+    try {
+        decide_lot_change($id, input('decision') === 'approve', input('reason'), current_user());
+        flash(input('decision') === 'approve' ? 'Change approved. Drivers see the new details now.' : 'Change rejected. The owner was told why.');
+    } catch (UserError $ex) {
+        flash($ex->getMessage(), 'error');
+    }
+    input('back') === 'changes' ? redirect('admin/names', ['kind' => 'business'])
+        : redirect($lotId ? 'admin/business' : 'admin/businesses', $lotId ? ['id' => $lotId] : []);
 }
 
 /** Allowed moves: current status => [action => new status]. */
@@ -221,6 +238,9 @@ function admin_business_decide(): void {
             }
             if ($action === 'approve' && !lot_documents_ready($id)) {
                 throw new UserError('Verify all documents of this business before approving it.');
+            }
+            if (in_array($action, ['approve', 'reinstate'], true) && trim((string)$lot['contact_phone']) === '') {
+                throw new UserError('This business has no contact number. Ask the owner to add one before it is approved.');
             }
             db_run('UPDATE parking_lots SET approval_status = ?, approval_note = ? WHERE id = ?', [$new, $reason ?: null, $id]);
             $label = $action === 'reinstate' ? 'Reinstated' : $new;
@@ -269,13 +289,13 @@ function admin_lot_document_decide(): void {
     redirect('admin/business', ['id' => $doc['lot_id']]);
 }
 
-/** Verifies or rejects a customer's valid ID and driver's license. A rejection tells the customer what to upload again. */
+/** Verifies or rejects a customer's driver's license. A rejection tells the customer what to upload again. */
 function admin_identity_decide(): void {
     $u = db_one('SELECT * FROM users WHERE id = ?', [(int)input('id')]) ?? throw new HttpError(404, 'Account not found.');
     $verify = input('decision') === 'verify';
     $reason = input('reason');
-    if (!$u['id_file'] || !$u['license_file']) {
-        flash('This account has no ID to check.', 'error');
+    if (!$u['license_file']) {
+        flash('This account has no driver\'s license to check.', 'error');
         redirect('admin/account', ['id' => $u['id']]);
     }
     if (!$verify && mb_strlen($reason) < 5) {
@@ -284,7 +304,7 @@ function admin_identity_decide(): void {
     db_run('UPDATE users SET id_status = ?, id_note = ? WHERE id = ?', [$verify ? 'verified' : 'rejected', $verify ? null : $reason, $u['id']]);
     log_activity('account', $verify ? 'Identity verified' : 'Identity rejected', $u['full_name'], $verify ? '' : $reason, ['user_id' => $u['id']]);
     notify((int)$u['id'], 'account', $verify ? 'Your ID is verified' : 'Please upload your ID again',
-        $verify ? 'Your valid ID and driver\'s license were checked.' : "$reason Upload a new photo under Settings.", url('settings', ['tab' => 'identity']));
+        $verify ? 'Your driver\'s license was checked.' : "$reason Upload a new photo under Settings.", url('settings', ['tab' => 'identity']));
     flash($verify ? 'Identity verified.' : 'Identity rejected. The customer was notified.');
     // Checked from an owner application: go back to it.
     $appId = (int)input('application_id');
@@ -314,7 +334,7 @@ function admin_monitoring(): void {
             $where .= ' AND created_at < ? + INTERVAL 1 DAY';
             $params[] = $d;
         }
-        $data['list'] = paginate('SELECT *', $where, $params, 'id DESC', 30);
+        $data['list'] = paginate('SELECT *', $where, $params, 'created_at DESC, id DESC', 30);
     } elseif ($tab === 'approvals') {
         $data['list'] = paginate('SELECT r.*, u.full_name AS admin_name', 'FROM approval_records r LEFT JOIN users u ON u.id = r.admin_id', [], 'r.id DESC', 30);
     } else {
@@ -364,16 +384,41 @@ function admin_vehicles(): void {
 }
 
 /** Name change requests: the person's current and requested name, the reason and the supporting document. */
+/** Kinds of change request the administrator checks: key => [label, icon]. */
+const CHANGE_KINDS = ['name' => ['Account Names', 'idcard'], 'business' => ['Business Details', 'building']];
+
+/**
+ * Change requests: a person's name (it must match their ID) and the locked details of a published business. Both wait
+ * here for a decision. ?tab=all shows decided ones too; ?kind= shows one kind.
+ */
 function admin_names(): void {
     $all = query('tab') === 'all';
-    $where = 'FROM name_change_requests n JOIN users u ON u.id = n.user_id' . ($all ? " WHERE n.status <> 'Cancelled'" : " WHERE n.status = 'Pending'");
-    $params = [];
-    if (($q = query('q')) !== '') {
-        $where .= ' AND (u.full_name LIKE ? OR n.old_name LIKE ? OR u.email LIKE ?)';
-        array_push($params, like($q), like($q), like($q));
+    $kind = isset(CHANGE_KINDS[query('kind')]) ? query('kind') : '';
+    $q = query('q');
+    $names = null;
+    $business = [];
+    if ($kind !== 'business') {
+        $where = 'FROM name_change_requests n JOIN users u ON u.id = n.user_id' . ($all ? " WHERE n.status <> 'Cancelled'" : " WHERE n.status = 'Pending'");
+        $params = [];
+        if ($q !== '') {
+            $where .= ' AND (u.full_name LIKE ? OR n.old_name LIKE ? OR u.email LIKE ?)';
+            array_push($params, like($q), like($q), like($q));
+        }
+        $names = paginate('SELECT n.*, u.full_name, u.email, u.id_status, (SELECT GROUP_CONCAT(role ORDER BY role) FROM user_roles r WHERE r.user_id = u.id) AS roles', $where, $params, "n.status = 'Pending' DESC, n.created_at DESC");
     }
-    render('admin/names', ['title' => 'Name Changes', 'all' => $all,
-        'list' => paginate('SELECT n.*, u.full_name, u.email, u.id_status, (SELECT GROUP_CONCAT(role ORDER BY role) FROM user_roles r WHERE r.user_id = u.id) AS roles', $where, $params, "n.status = 'Pending' DESC, n.created_at DESC")]);
+    if ($kind !== 'name') {
+        $where = 'WHERE ' . ($all ? "c.status <> 'Cancelled'" : "c.status = 'Pending'");
+        $params = [];
+        if ($q !== '') {
+            $where .= ' AND (l.name LIKE ? OR u.full_name LIKE ? OR u.email LIKE ?)';
+            array_push($params, like($q), like($q), like($q));
+        }
+        $business = array_map(static fn($r) => $r + ['rows' => json_decode((string)$r['summary'], true) ?: []],
+            db_all("SELECT c.*, l.name AS lot_name, l.owner_id, u.full_name AS owner_name, u.email AS owner_email, rv.full_name AS reviewer FROM lot_change_requests c
+                JOIN parking_lots l ON l.id = c.lot_id JOIN users u ON u.id = l.owner_id LEFT JOIN users rv ON rv.id = c.reviewed_by
+                $where ORDER BY c.status = 'Pending' DESC, c.created_at DESC LIMIT 100", $params));
+    }
+    render('admin/names', ['title' => 'Change Requests', 'all' => $all, 'kind' => $kind, 'names' => $names, 'business' => $business]);
 }
 
 function admin_name_decide(): void {

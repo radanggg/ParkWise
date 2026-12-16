@@ -36,7 +36,7 @@ $name = trim($r['first_name'] . ' ' . ($r['middle_name'] ? $r['middle_name'] . '
     <div><dt>Business</dt><dd><a href="<?= e(url('lot', ['id' => $r['lot_id']])) ?>"><?= e($r['lot_name']) ?></a><br><small class="muted"><?= e($r['lot_address']) ?></small></dd></div>
     <div><dt>Arrival</dt><dd><?= e(when($r['arrival_at'])) ?></dd></div>
     <div><dt>Held</dt><dd><?= e(when(date('Y-m-d H:i:s', $arrival - RESERVATION_LEAD_MINUTES * 60), 'g:i A')) ?> to <?= e(when($r['expires_at'], 'g:i A')) ?>
-      <small class="muted">(<?= (int)$r['grace_minutes'] ?>-minute grace<?= (int)$r['extended_min'] ? ' + ' . (int)$r['extended_min'] . '-minute extension' : '' ?>)</small></dd></div>
+      <small class="muted">(held <?= (int)$r['grace_minutes'] ?> minutes after arrival<?= (int)$r['extended_min'] ? ' + ' . (int)$r['extended_min'] . '-minute extension' : '' ?>)</small></dd></div>
     <div><dt>Vehicle</dt><dd><?= e($r['vehicle_type']) ?> · <span class="plate"><?= e($r['plate_number']) ?></span></dd></div>
     <div><dt>Driver</dt><dd><?= e($name) ?></dd></div>
     <div><dt>Contact Number</dt><dd><?= e($r['phone']) ?></dd></div>

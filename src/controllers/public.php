@@ -159,6 +159,11 @@ function page_find(): void {
         }
     }
     $reserveForm = is_customer() ? reservation_form(current_user()) : null;
+    // The Car / Motorcycle mode chosen on Find Parking is the vehicle type of the reservation: the pop-up does not ask again.
+    if ($reserveForm && $vehicle) {
+        $reserveForm['prefill']['vehicle_type'] = $vehicle;
+        $reserveForm['fixedType'] = $vehicle;
+    }
     if ($reserveForm && $using) {
         $reserveForm['prefill'] = ['plate' => $using['plate_number'], 'vehicle_type' => $using['vehicle_type']] + $reserveForm['prefill'];
     }

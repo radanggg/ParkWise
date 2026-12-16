@@ -1,4 +1,4 @@
-<?= page_header('Find My Receipt', 'Use the receipt number and plate number printed on your parking receipt.') ?>
+<?= page_header('Find My Receipt') ?>
 <section class="panel no-print"><form class="filters receipt-search" method="get" action="index.php">
   <input type="hidden" name="r" value="receipt/find">
   <div class="field"><label for="rf-receipt">Receipt Number</label><input id="rf-receipt" name="receipt" value="<?= e(query('receipt')) ?>" placeholder="PW-20261202-000123-K7QX" required autocomplete="off" autocapitalize="characters"></div>

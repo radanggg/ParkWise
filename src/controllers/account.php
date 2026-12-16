@@ -26,13 +26,12 @@ function do_guard_login(): void {
         $fail('Choose the parking business where you work.');
     }
     try {
-        $guard = find_gate_guard($lotId, $name);
+        $guard = gate_sign_in($lotId, $name, (string)($_POST['gate_pin'] ?? ''));
     } catch (UserError $ex) {
+        if ($ex->getCode() === GATE_WRONG) {
+            record_attempt('gate');
+        }
         $fail($ex->getMessage());
-    }
-    if (!$guard) {
-        record_attempt('gate');
-        $fail("No guard named \"" . mb_substr(trim($name), 0, 60) . "\" works at {$lot['name']}. Type your name as the owner entered it, or ask the owner to add you.");
     }
     begin_gate_session($guard, $lotId);
     log_activity('guard', 'Guard signed in at the gate', "{$guard['full_name']} · {$lot['name']}", '', ['user_id' => $guard['id'], 'lot_id' => $lotId], $guard);
@@ -127,7 +126,7 @@ function do_verify(): void {
     $user = db_one('SELECT * FROM users WHERE id = ?', [$user['id']]);
     begin_session($user);
     log_activity('account', 'Email confirmed', $user['full_name'], '', ['user_id' => $user['id']], $user);
-    notify((int)$user['id'], 'account', 'Welcome to ParkWise', 'Your valid ID and driver\'s license are with the administrator for a quick check.', url('settings', ['tab' => 'identity']));
+    notify((int)$user['id'], 'account', 'Welcome to ParkWise', 'Your driver\'s license is with the administrator for a quick check.', url('settings', ['tab' => 'identity']));
     flash('Email confirmed. Welcome to ParkWise, ' . $user['first_name'] . '.');
     redirect_signed_in($user, $returnTo);
 }
@@ -273,6 +272,10 @@ function do_deactivate(): void {
 }
 
 function do_logout(): void {
+    if ($lotId = gate_lot()) {
+        // Signed out of the gate: no longer counted as on duty
+        db_run('UPDATE guard_assignments SET last_active_at = NULL WHERE guard_id = ? AND lot_id = ?', [uid(), $lotId]);
+    }
     end_session();
     flash('Signed out.');
     redirect('login');
@@ -284,7 +287,20 @@ function do_switch_role(): void {
         throw new HttpError(403, 'Your account does not have this role.');
     }
     $_SESSION['role'] = $role;
+    flash('You are now in ' . ROLE_LABELS[$role] . ' mode.');
     redirect(ROLE_HOME[$role]);
+}
+
+/** My Businesses in the customer menu: switches an owner's account to owner mode and opens their businesses. */
+function do_enter_owner(): void {
+    if (!in_array('owner', current_user()['roles'], true)) {
+        redirect('apply');
+    }
+    if (($_SESSION['role'] ?? '') !== 'owner') {
+        $_SESSION['role'] = 'owner';
+        flash('You are now in ' . ROLE_LABELS['owner'] . ' mode.');
+    }
+    redirect(ROLE_HOME['owner']);
 }
 
 /** Categories each role can receive and switch off. */
@@ -498,7 +514,7 @@ function download_document(): void {
         'business' => db_one('SELECT d.*, l.owner_id AS user_id FROM lot_documents d JOIN parking_lots l ON l.id = d.lot_id WHERE d.id = ?', [query_int('id')]),
         // A customer's valid ID or driver's license, front or back (which = a key of IDENTITY_FILES; id = the user)
         'identity' => (static function (): ?array {
-            $col = (IDENTITY_FILES[query('which')] ?? IDENTITY_FILES['id'])[0];
+            $col = (IDENTITY_FILES[query('which')] ?? ['id' => ['id_file'], 'id_back' => ['id_file_back']][query('which')] ?? IDENTITY_FILES['license'])[0];
             $u = db_one("SELECT id AS user_id, $col AS file_path FROM users WHERE id = ?", [query_int('id')]);
             return $u ? $u + ['file_name' => basename((string)$u['file_path'])] : null;
         })(),
@@ -543,4 +559,17 @@ function person_photo(): void {
     header('Cache-Control: private, max-age=86400');
     readfile($path);
     exit;
+}
+
+/**
+ * Background check of the bell (app.js, every 15 seconds on the guard terminal): the unread count, the unread
+ * notifications of the last 10 minutes for the pop-up, and the refreshed bell menu. It does not keep the session alive.
+ */
+function notifications_poll(): void {
+    $items = db_all("SELECT id, category, title, body, link, created_at FROM notifications
+        WHERE user_id = ? AND is_read = 0 AND category = 'reservation' AND created_at >= NOW() - INTERVAL 10 MINUTE ORDER BY id DESC LIMIT 5", [uid()]);
+    $unread = unread_count(uid());
+    json_response(['unread' => $unread, 'items' => array_map(static fn($n) => ['id' => (int)$n['id'], 'title' => $n['title'], 'body' => (string)$n['body'],
+        'link' => $n['link'] && str_starts_with($n['link'], 'index.php') ? $n['link'] : '', 'time' => when($n['created_at'], 'g:i A')], $items),
+        'menu' => partial('notification_menu', ['items' => recent_notifications(uid(), 15), 'unread' => $unread])]);
 }
