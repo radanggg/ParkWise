@@ -9,7 +9,7 @@ function page_landing(): void {
     usort($all, static fn($a, $b) => [$b['state'] === 'Open', $b['available'] > 0, $b['rating'] ?? 0] <=> [$a['state'] === 'Open', $a['available'] > 0, $a['rating'] ?? 0]);
     // Every barangay of the city, with its number of parking businesses, for the coverage map and list.
     $barangays = db_all('SELECT a.id, a.name, COUNT(u.id) AS lots FROM areas a
-        LEFT JOIN parking_lots l ON l.area_id = a.id AND l.approval_status = \'Approved\'
+        LEFT JOIN parking_lots l ON l.area_id = a.id AND l.approval_status = \'Approved\' AND l.removed_at IS NULL
         LEFT JOIN users u ON u.id = l.owner_id AND u.status IN (\'Active\',\'Warned\')
         GROUP BY a.id, a.name ORDER BY a.name');
     render('public/landing', [

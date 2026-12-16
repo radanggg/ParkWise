@@ -9,7 +9,7 @@ declare(strict_types=1);
 function admin_dashboard(): void {
     $roles = array_column(db_all('SELECT role, COUNT(*) n FROM user_roles GROUP BY role'), 'n', 'role');
     $status = array_column(db_all('SELECT status, COUNT(*) n FROM users GROUP BY status'), 'n', 'status');
-    $approval = array_column(db_all('SELECT approval_status, COUNT(*) n FROM parking_lots GROUP BY approval_status'), 'n', 'approval_status');
+    $approval = array_column(db_all('SELECT approval_status, COUNT(*) n FROM parking_lots WHERE removed_at IS NULL GROUP BY approval_status'), 'n', 'approval_status');
     $days = [];
     for ($i = 13; $i >= 0; $i--) {
         $days[date('Y-m-d', strtotime("-$i days"))] = ['entries' => 0, 'exits' => 0];
@@ -23,11 +23,11 @@ function admin_dashboard(): void {
     }
     render('admin/dashboard', ['title' => 'Platform Overview', 'roles' => $roles,
         'visitsToday' => (int)db_value("SELECT COUNT(*) FROM parking_sessions WHERE status <> 'Voided' AND time_in >= CURDATE()"), 'status' => $status, 'approval' => $approval, 'days' => $days,
-        'capacity' => (int)db_value("SELECT COALESCE(SUM(r.capacity), 0) FROM lot_rates r JOIN parking_lots l ON l.id = r.lot_id WHERE l.approval_status = 'Approved'"),
-        'occupied' => (int)db_value("SELECT COUNT(*) FROM parking_sessions s JOIN parking_lots l ON l.id = s.lot_id WHERE s.status = 'Active' AND l.approval_status = 'Approved'"),
+        'capacity' => (int)db_value("SELECT COALESCE(SUM(r.capacity), 0) FROM lot_rates r JOIN parking_lots l ON l.id = r.lot_id WHERE l.approval_status = 'Approved' AND l.removed_at IS NULL"),
+        'occupied' => (int)db_value("SELECT COUNT(*) FROM parking_sessions s JOIN parking_lots l ON l.id = s.lot_id WHERE s.status = 'Active' AND l.approval_status = 'Approved' AND l.removed_at IS NULL"),
         'pendingApps' => db_all("SELECT * FROM owner_applications WHERE status = 'Pending' ORDER BY id LIMIT 5"),
         'pendingAppCount' => (int)db_value("SELECT COUNT(*) FROM owner_applications WHERE status = 'Pending'"),
-        'pendingLots' => find_lots("l.approval_status = 'Pending'", [], 'l.id LIMIT 5'),
+        'pendingLots' => find_lots("l.approval_status = 'Pending' AND l.removed_at IS NULL", [], 'l.id LIMIT 5'),
         'reservations' => db_one("SELECT SUM(status = 'Pending') pending, SUM(status = 'No-show' AND expires_at >= NOW() - INTERVAL 30 DAY) no_shows,
             SUM(status IN ('Confirmed','Completed','No-show') AND expires_at >= NOW() - INTERVAL 30 DAY) decided FROM reservations"),
         'logs' => db_all("SELECT * FROM activity_logs WHERE category NOT IN ('parking','reservation') ORDER BY created_at DESC, id DESC LIMIT 6")]);
@@ -175,7 +175,8 @@ function admin_application_decide(): void {
 }
 
 function admin_businesses(): void {
-    $where = '1=1';
+    // Removed businesses are listed only under their own filter.
+    $where = query('status') === 'removed' ? 'l.removed_at IS NOT NULL' : 'l.removed_at IS NULL';
     $params = [];
     if (($q = query('q')) !== '') {
         $where .= ' AND (l.name LIKE ? OR a.name LIKE ? OR l.address LIKE ? OR u.full_name LIKE ?)';
@@ -232,6 +233,9 @@ function admin_business_decide(): void {
     try {
         db_transaction(function () use ($id, $action, $reason): void {
             $lot = db_one('SELECT * FROM parking_lots WHERE id = ? FOR UPDATE', [$id]) ?? throw new HttpError(404, 'Business not found.');
+            if ($lot['removed_at']) {
+                throw new UserError('The owner removed this business, so it can no longer be approved or suspended.');
+            }
             $new = BUSINESS_DECISIONS[$lot['approval_status']][$action] ?? throw new UserError('This decision is not available for the current status.');
             if (in_array($action, ['reject', 'suspend'], true) && mb_strlen($reason) < 5) {
                 throw new UserError('Give a reason of at least 5 characters.');
@@ -343,7 +347,7 @@ function admin_monitoring(): void {
                 (SELECT COUNT(*) FROM parking_sessions s WHERE s.lot_id = l.id AND s.status <> 'Voided' AND s.time_in >= CURDATE()) AS entries,
                 (SELECT COUNT(*) FROM parking_sessions s WHERE s.lot_id = l.id AND s.status = 'Completed' AND s.time_out >= CURDATE()) AS exits,
                 (SELECT COUNT(*) FROM parking_sessions s WHERE s.lot_id = l.id AND s.status <> 'Voided' AND s.time_in >= CURDATE() - INTERVAL 6 DAY) AS entries7
-            FROM parking_lots l WHERE l.approval_status IN ('Approved','Suspended') ORDER BY entries7 DESC, l.name");
+            FROM parking_lots l WHERE l.approval_status IN ('Approved','Suspended') AND l.removed_at IS NULL ORDER BY entries7 DESC, l.name");
     }
     render('admin/monitoring', $data);
 }

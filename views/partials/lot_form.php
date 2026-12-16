@@ -37,7 +37,7 @@ $accepted = $isOld ? (array)old('vehicles', []) : ($lot ? $lot['vehicles'] : ['C
   </div><?php endif; ?>
 </fieldset>
 <fieldset class="form-section loc"<?= $step(2) ?> data-loc><header><h3>Location</h3><p>Choose the barangay, find the street, then move the map until the pin sits on the entrance.</p></header>
-  <?php $points = area_points(); $areaVal = (string)($isOld ? old('area_id') : $v('area_id')); $addrErr = form_error('address') ?? form_error('latitude'); ?>
+  <?php $points = area_points(); $areaVal = (string)($isOld ? old('area_id') : $v('area_id')); $addrErr = form_error('latitude') ?? form_error('address'); ?>
   <div class="loc-fields">
     <div class="field <?= form_error('area_id') ? 'has-error' : '' ?>"><label for="f-area_id"><span class="loc-num">1</span>Barangay or Zone<span class="req" aria-hidden="true">*</span></label>
       <select id="f-area_id" name="area_id" required data-loc-area>

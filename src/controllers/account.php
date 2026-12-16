@@ -330,7 +330,7 @@ function page_profile(): void {
             $isCustomer ? ['Vehicles', (int)db_value("SELECT COUNT(*) FROM vehicles WHERE user_id = ? AND status = 'verified'", [uid()]), 'car'] : null,
             $isCustomer ? ['Parking Visits', (int)db_value('SELECT COUNT(*) ' . customer_sessions_sql(), [uid()]), 'clock'] : null,
             $isCustomer ? ['Reviews', (int)db_value('SELECT COUNT(*) FROM reviews WHERE user_id = ?', [uid()]), 'star'] : null,
-            $isOwner ? ['Parking Businesses', (int)db_value('SELECT COUNT(*) FROM parking_lots WHERE owner_id = ?', [uid()]), 'building'] : null,
+            $isOwner ? ['Parking Businesses', (int)db_value('SELECT COUNT(*) FROM parking_lots WHERE owner_id = ? AND removed_at IS NULL', [uid()]), 'building'] : null,
         ]),
     ]);
 }

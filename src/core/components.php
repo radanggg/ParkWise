@@ -474,7 +474,7 @@ function navigation(string $role): array {
             // Each business opens into its own pages (Overview, Statistics, Transactions...), so its page needs no tab strip.
             ['My businesses', array_map(static fn(array $l) => $item('owner/business', $l['name'], 'building', ['id' => (int)$l['id']]) + ['children' => array_map(
                 static fn(string $tab, array $page) => $item('owner/business', $page[0], $page[1], ['id' => (int)$l['id'], 'tab' => $tab]), array_keys(OWNER_TABS), OWNER_TABS)],
-                db_all('SELECT id, name FROM parking_lots WHERE owner_id = ? ORDER BY name LIMIT 8', [$uid]))],
+                db_all('SELECT id, name FROM parking_lots WHERE owner_id = ? AND removed_at IS NULL ORDER BY name LIMIT 8', [$uid]))],
             ['Account', [$item('settings', 'Settings', 'sliders')]],
         ],
         'guard' => [
@@ -485,7 +485,7 @@ function navigation(string $role): array {
             ['Overview', [$item('admin/dashboard', 'Overview', 'grid')]],
             ['Approvals', [
                 $item('admin/applications', 'Owner Applications', 'file', [], (int)db_value("SELECT COUNT(*) FROM owner_applications WHERE status = 'Pending'")),
-                $item('admin/businesses', 'Businesses', 'building', [], (int)db_value("SELECT COUNT(*) FROM parking_lots WHERE approval_status = 'Pending'")),
+                $item('admin/businesses', 'Businesses', 'building', [], (int)db_value("SELECT COUNT(*) FROM parking_lots WHERE approval_status = 'Pending' AND removed_at IS NULL")),
                 $item('admin/names', 'Change Requests', 'sliders', [], (int)db_value("SELECT COUNT(*) FROM name_change_requests WHERE status = 'Pending'")
                     + (int)db_value("SELECT COUNT(*) FROM lot_change_requests WHERE status = 'Pending'")),
                 $item('admin/reports', 'Information Reports', 'flag', [], (int)db_value("SELECT COUNT(*) FROM lot_reports WHERE status = 'Open'"))]],

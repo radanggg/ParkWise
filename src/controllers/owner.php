@@ -2,7 +2,7 @@
 declare(strict_types=1);
 
 function owner_businesses(): void {
-    $lots = find_lots('l.owner_id = ?', [uid()]);
+    $lots = find_lots('l.owner_id = ? AND l.removed_at IS NULL', [uid()]);
     $all = count($lots);
     $q = mb_strtolower(query('q'));
     $status = query('status');
@@ -21,7 +21,7 @@ function owner_businesses(): void {
     }));
     $ids = array_column($lots, 'id');
     $in = $ids ? implode(',', array_fill(0, count($ids), '?')) : '0';
-    $mine = 'SELECT id FROM parking_lots WHERE owner_id = ?';
+    $mine = 'SELECT id FROM parking_lots WHERE owner_id = ? AND removed_at IS NULL';
     $period = isset(PERFORMANCE_PERIODS[query('period')]) ? query('period') : 'week';
     // The dashboard sums up the pages of every business; the details live on each business's own pages.
     // The Add Parking Business pop-up has a map to pin the location.
@@ -152,6 +152,9 @@ function owner_business_new(): void {
 /** A new business with its business documents, sent for Super Admin approval. */
 function owner_business_create(): void {
     [$d, $errors] = validate_lot_input();
+    if (!isset($errors['latitude']) && ($why = lot_location_error($d['latitude'], $d['longitude'], uid()))) {
+        $errors = ['latitude' => $why] + $errors;
+    }
     $errors += lot_document_errors();
     $files = uploaded_files('photos');
     if (count($files) > MAX_LOT_IMAGES) {
@@ -203,6 +206,9 @@ function owner_business_update(): void {
         return;
     }
     [$d, $errors] = validate_lot_input();
+    if (!isset($errors['latitude']) && ($why = lot_location_error($d['latitude'], $d['longitude'], uid(), $lot['id']))) {
+        $errors = ['latitude' => $why] + $errors;
+    }
     if (!$errors) {
         try {
             update_lot($lot['id'], $d);
@@ -250,6 +256,9 @@ function owner_change_request(array $lot): void {
     $_POST['amenities'] = $lot['amenities'];
     [$d, $errors] = validate_lot_input();
     unset($errors['contact_phone'], $errors['amenities']);
+    if (!isset($errors['latitude']) && ($why = lot_location_error($d['latitude'], $d['longitude'], uid(), $lot['id']))) {
+        $errors = ['latitude' => $why] + $errors;
+    }
     $d['is_closed'] = (int)$lot['is_closed'];
     if (!$errors) {
         try {
@@ -340,10 +349,32 @@ function owner_business_toggle(): void {
     redirect('owner/business', ['id' => $lot['id']]);
 }
 
+/** Removes a business for good after the owner's password; see remove_lot(). */
+function owner_business_remove(): void {
+    $lot = posted_lot();
+    $owner = current_user();
+    $back = static fn(string $m) => back_with_errors(['remove_password' => $m], 'owner/business', ['id' => $lot['id'], 'tab' => 'settings']);
+    if (!password_verify((string)($_POST['remove_password'] ?? ''), $owner['password_hash'])) {
+        $back('The password is incorrect.');
+    }
+    try {
+        $done = remove_lot($lot['id'], $owner);
+    } catch (UserError $e) {
+        $back($e->getMessage());
+    }
+    flash("{$lot['name']} was removed. Its visits, receipts and reviews are kept in your records."
+        . ($done['reservations'] ? " {$done['reservations']} upcoming reservation" . ($done['reservations'] === 1 ? ' was' : 's were') . ' cancelled and the drivers told.' : ''));
+    redirect('owner/businesses');
+}
+
 function owner_business_resubmit(): void {
     $lot = posted_lot();
     if ($lot['approval_status'] !== 'Rejected') {
         throw new UserError('Only rejected businesses can be resubmitted.');
+    }
+    if ($why = lot_location_error($lot['latitude'], $lot['longitude'], uid(), $lot['id'])) {
+        flash($why, 'error');
+        redirect('owner/business', ['id' => $lot['id'], 'tab' => 'settings', 'section' => 'general']);
     }
     if (lot_documents_to_fix($lot['id'])) {
         flash('Upload the missing or rejected documents first, under Documents.', 'error');

@@ -2588,3 +2588,9 @@ a.pg-btn:hover { border-color: var(--blue-line); background: var(--blue-soft); c
 .chg-group .vehicle-check-main { align-items: flex-start; }
 .chg-group .chg-table { margin-top: 10px; }
 .chg-group .empty { padding-block: 22px; }
+
+/* Remove Business row and dialog */
+.acc-remove .acc-head { cursor: default; }
+.acc-remove .acc-ico { color: var(--red-fill); }
+.acc-remove .btn { margin-left: auto; flex: none; }
+.note-red { margin: 0 0 12px; background: #fef2f2; color: #991b1b; }

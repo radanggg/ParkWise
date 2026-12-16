@@ -91,6 +91,7 @@ return [
     'owner/business/photos' => ['POST', 'owner', 'owner_photos_add'],
     'owner/business/photo' => ['POST', 'owner', 'owner_photo_action'],
     'owner/business/toggle' => ['POST', 'owner', 'owner_business_toggle'],
+    'owner/business/remove' => ['POST', 'owner', 'owner_business_remove'],
     'owner/business/resubmit' => ['POST', 'owner', 'owner_business_resubmit'],
     'owner/business/document' => ['POST', 'owner', 'owner_document_upload'],
     'owner/guard/assign' => ['POST', 'owner', 'owner_guard_assign'],

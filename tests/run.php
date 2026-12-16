@@ -606,5 +606,44 @@ check('rejecting leaves the business as it was and keeps the reason', find_lot($
 $req3 = request_lot_change(find_lot($north), ['name' => 'Third Try'] + $base, $owner);
 cancel_lot_change($north, $owner);
 check('the owner can cancel a waiting request', db_value('SELECT status FROM lot_change_requests WHERE id = ?', [$req3]) === 'Cancelled');
+echo "-- Removing a business (the row and its records stay; it leaves every list)\n";
+$rm = find_lot($river);
+db_run("UPDATE guard_assignments SET status = 'Active' WHERE guard_id = ? AND lot_id = ?", [$guard['id'], $river]);
+$inside = record_entry($river, $guard, 'RMV 001', array_key_first($rm['rates']));
+refuses('a business with a parked vehicle cannot be removed', fn() => remove_lot($river, $owner2));
+record_exit((int)$inside['id'], $river, $guard, false);
+db_run("UPDATE parking_sessions SET status = 'Completed', time_out = NOW() WHERE lot_id = ? AND status = 'Active'", [$river]); // the demo cars leave too
+refuses('only its owner can remove it', fn() => remove_lot($river, $owner));
+$fanId = (int)db_value("SELECT u.id FROM users u JOIN user_roles r ON r.user_id = u.id AND r.role = 'customer' LIMIT 1");
+db_run('INSERT IGNORE INTO favorites (user_id, lot_id) VALUES (?, ?)', [$fanId, $river]);
+$done = remove_lot($river, $owner2);
+$gone = find_lot($river);
+check('removing keeps the row and marks it removed', $gone !== null && $gone['removed_at'] !== null && lot_state($gone)[0] === 'Removed');
+check('a removed business is not public', find_public_lot($river) === null);
+check('its guards are unassigned', $done['guards'] > 0 && !db_value("SELECT COUNT(*) FROM guard_assignments WHERE lot_id = ? AND status <> 'Removed'", [$river]));
+check('saved parking drops it', !db_value('SELECT COUNT(*) FROM favorites WHERE lot_id = ?', [$river]));
+check('its visits stay', (int)db_value('SELECT COUNT(*) FROM parking_sessions WHERE id = ?', [$inside['id']]) === 1);
+refuses('the owner no longer opens it', fn() => owned_lot($river, (int)$owner2['id']));
+refuses('a removed business records no entries', fn() => record_entry($river, $guard, 'RMV 002'));
+refuses('it cannot be removed twice', fn() => remove_lot($river, $owner2));
+check('the owner dashboard no longer counts it', owner_totals((int)$owner2['id'])['businesses'] === (int)db_value('SELECT COUNT(*) FROM parking_lots WHERE owner_id = ? AND removed_at IS NULL', [$owner2['id']]));
+echo "-- One location, one business (another owner cannot pin on the same spot)\n";
+$N = find_lot($north);
+[$nLat, $nLng] = [(float)$N['latitude'], (float)$N['longitude']];
+$taken = lot_location_error($nLat, $nLng, (int)$owner2['id']);
+check('another owner cannot use the same pin', $taken !== null && str_contains($taken, $N['name']));
+check('a pin a few meters away is the same spot', lot_location_error($nLat + 0.0001, $nLng, (int)$owner2['id']) !== null);
+check('a pin about 100 m away is free', lot_location_error($nLat + 0.0009, $nLng, (int)$owner2['id']) === null);
+check('the same owner may add a business at its own spot', lot_location_error($nLat, $nLng, (int)$owner['id']) === null);
+check('a business does not block its own pin when edited', lot_location_error($nLat, $nLng, (int)$N['owner_id'], $north) === null);
+check('a removed business frees its spot', lot_location_error((float)find_lot($river)['latitude'], (float)find_lot($river)['longitude'], (int)$owner['id']) === null);
+// Canelar has no pin in the demo data: give it one 500 m from Pilar for this check
+db_run('UPDATE parking_lots SET latitude = ?, longitude = ? WHERE id = ?', [$nLat + 0.0045, $nLng, $harbor]);
+$H = find_lot($harbor);
+check('a business under review blocks the spot without showing its name', $H['approval_status'] === 'Pending'
+    && ($w = lot_location_error((float)$H['latitude'], (float)$H['longitude'], (int)$owner2['id'])) !== null && !str_contains($w, $H['name']));
+db_run("UPDATE parking_lots SET approval_status = 'Rejected' WHERE id = ?", [$harbor]);
+check('a rejected business does not block the spot', lot_location_error((float)$H['latitude'], (float)$H['longitude'], (int)$owner2['id']) === null);
+db_run('UPDATE parking_lots SET approval_status = ? WHERE id = ?', [$H['approval_status'], $harbor]);
 echo "\n$pass passed, $fail failed\n";
 exit($fail ? 1 : 0);

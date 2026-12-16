@@ -112,4 +112,33 @@ echo $card('documents', 'lock', 'Documents and Privacy', $verifiedDocs . ' of ' 
 <a class="acc acc-link" data-acc data-keywords="history activity log entries exits payments reservations guards changes" href="<?= e(url('owner/business/history', ['id' => $lot['id']])) ?>">
   <span class="acc-head"><span class="acc-ico"><?= icon('clock', 20) ?></span><span class="acc-title"><b>View Business History</b><small>Every entry, exit, payment, reservation, guard and change at <?= e($lot['name']) ?></small></span><span class="acc-hint">Open</span><span class="acc-chev acc-go"><?= icon('arrow', 16) ?></span></span>
 </a>
-</div>
+<div class="acc acc-link acc-remove" data-acc data-keywords="remove delete business close permanently stop listing">
+  <span class="acc-head"><span class="acc-ico"><?= icon('alert', 20) ?></span><span class="acc-title"><b>Remove Business</b><small>Take <?= e($lot['name']) ?> off ParkWise for good. Its visits, receipts and reviews are kept.</small></span>
+    <button type="button" class="btn btn-sm btn-danger" data-open="removeLotDialog">Remove</button></span>
+</div></div>
+<?php
+$parked = (int)$lot['occupied'];
+$booked = (int)db_value("SELECT COUNT(*) FROM reservations WHERE lot_id = ? AND status = 'Pending'", [$lot['id']]);
+$guardJobs = (int)db_value("SELECT COUNT(*) FROM guard_assignments WHERE lot_id = ? AND status <> 'Removed'", [$lot['id']]);
+?>
+<dialog class="modal deactivate-pop" id="removeLotDialog" aria-labelledby="removeLotTitle"<?= form_error('remove_password') ? ' data-autoopen' : '' ?>>
+  <form method="post" action="<?= e(url('owner/business/remove')) ?>"><?= csrf_field() ?><input type="hidden" name="lot_id" value="<?= $lot['id'] ?>">
+    <div class="deactivate-head"><span class="deactivate-ico"><?= icon('alert', 18) ?></span><h2 id="removeLotTitle">Remove <?= e($lot['name']) ?>?</h2>
+      <button type="button" class="icon-btn" data-close aria-label="Close"><?= icon('x', 16) ?></button></div>
+    <div class="deactivate-body">
+      <?php if ($parked): ?>
+      <p class="note note-red"><?= icon('alert', 16) ?><?= $parked ?> vehicle<?= $parked === 1 ? ' is' : 's are' ?> still parked. Record <?= $parked === 1 ? 'its' : 'their' ?> exit first; then the business can be removed.</p>
+      <?php endif; ?>
+      <p>Removing it will:</p>
+      <ul class="deactivate-list">
+        <li>take it off Find Parking and close its business page;</li>
+        <?php if ($booked): ?><li>cancel <?= $booked ?> upcoming reservation<?= $booked === 1 ? '' : 's' ?> (the drivers are told);</li><?php endif; ?>
+        <?php if ($guardJobs): ?><li>unassign <?= $guardJobs ?> guard<?= $guardJobs === 1 ? '' : 's' ?>, who can no longer sign in at its gate;</li><?php endif; ?>
+        <li>keep its visits, receipts, reviews and history.</li>
+      </ul>
+      <p class="muted small">This cannot be undone. To stop taking vehicles for a while, close the business temporarily instead.</p>
+      <?= field('remove_password', 'Enter your password to confirm', '', ['type' => 'password', 'required' => true, 'attrs' => 'autocomplete="current-password" placeholder="Your ParkWise password"']) ?>
+    </div>
+    <div class="deactivate-foot"><button type="button" class="btn" data-close>Keep Business</button><button class="btn btn-danger-solid" <?= $parked ? 'disabled' : '' ?>>Remove Business</button></div>
+  </form>
+</dialog>

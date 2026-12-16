@@ -123,6 +123,8 @@ CREATE TABLE parking_lots (
   open_days VARCHAR(27) NOT NULL DEFAULT 'Mon,Tue,Wed,Thu,Fri,Sat,Sun',
   approval_status ENUM('Pending','Approved','Rejected','Suspended') NOT NULL DEFAULT 'Pending',
   approval_note TEXT DEFAULT NULL,
+  -- Set when the owner removes the business: it leaves every list, but its visits, receipts and reviews stay.
+  removed_at DATETIME DEFAULT NULL,
   created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
   updated_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
   KEY idx_lots_owner (owner_id),

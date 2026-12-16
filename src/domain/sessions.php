@@ -66,8 +66,12 @@ function active_count(int $lotId, ?string $type = null): int {
 }
 
 function lock_lot(int $lotId): array {
-    return db_one('SELECT l.*, u.status AS owner_status FROM parking_lots l JOIN users u ON u.id = l.owner_id WHERE l.id = ? FOR UPDATE', [$lotId])
+    $lot = db_one('SELECT l.*, u.status AS owner_status FROM parking_lots l JOIN users u ON u.id = l.owner_id WHERE l.id = ? FOR UPDATE', [$lotId])
         ?? throw new UserError('This parking business no longer exists.');
+    if ($lot['removed_at']) {
+        throw new UserError("{$lot['name']} was removed by its owner, so it no longer records vehicles.");
+    }
+    return $lot;
 }
 
 /** @return array the new session */

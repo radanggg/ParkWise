@@ -25,7 +25,7 @@ const SETTINGS_SECTIONS = ['general' => ['Business Information', 'building', 'Na
     'photos' => ['Photos', 'eye', 'What drivers see on the map and the business page'],
     'documents' => ['Documents and Privacy', 'lock', 'Business permits, and who can open them']];
 
-const LOT_PUBLIC = "l.approval_status = 'Approved' AND u.status IN ('Active','Warned')";
+const LOT_PUBLIC = "l.approval_status = 'Approved' AND l.removed_at IS NULL AND u.status IN ('Active','Warned')";
 
 /** @return array[] hydrated lots */
 function find_lots(string $where = '1=1', array $params = [], string $order = 'l.name'): array {
@@ -74,7 +74,7 @@ function find_public_lot(int $id): ?array {
 
 /** The lot if this owner owns it, otherwise 404 (so other owners' IDs are not revealed). */
 function owned_lot(int $id, int $ownerId): array {
-    return find_lots('l.id = ? AND l.owner_id = ?', [$id, $ownerId])[0]
+    return find_lots('l.id = ? AND l.owner_id = ? AND l.removed_at IS NULL', [$id, $ownerId])[0]
         ?? throw new HttpError(404, 'This parking business does not exist or is not part of your account.');
 }
 
@@ -125,6 +125,9 @@ function lot_image_url(?string $path): string {
 
 /** Operating status: [label, tone]. */
 function lot_state(array $l): array {
+    if (!empty($l['removed_at'])) {
+        return ['Removed', 'red'];
+    }
     if ($l['approval_status'] !== 'Approved') {
         return [['Pending' => 'Pending approval', 'Rejected' => 'Rejected', 'Suspended' => 'Suspended'][$l['approval_status']],
             $l['approval_status'] === 'Pending' ? 'amber' : 'red'];
@@ -310,6 +313,32 @@ function nearby_lots(array $lot, int $limit = 3): array {
     $key = static fn(array $o) => [(int)($o['area_id'] !== $lot['area_id']), $o['km']];
     usort($others, static fn($a, $b) => $key($a) <=> $key($b));
     return array_slice($others, 0, $limit);
+}
+
+/** Two owners cannot pin their businesses on the same spot: closer than this many meters counts as the same location. */
+const LOT_PIN_MIN_METERS = 25;
+
+/**
+ * Why this pin cannot be used, or null. Another owner's business (not removed, not rejected) already sits within
+ * LOT_PIN_MIN_METERS. The owner's own businesses never block each other. $exceptId is the business being edited.
+ */
+function lot_location_error(mixed $lat, mixed $lng, int $ownerId, int $exceptId = 0): ?string {
+    if (!is_numeric($lat) || !is_numeric($lng)) {
+        return null;
+    }
+    // A box of about 100 m narrows the search; the exact distance decides.
+    $box = 0.001;
+    foreach (db_all("SELECT id, name, approval_status, latitude, longitude FROM parking_lots
+            WHERE owner_id <> ? AND id <> ? AND removed_at IS NULL AND approval_status <> 'Rejected'
+              AND latitude BETWEEN ? AND ? AND longitude BETWEEN ? AND ?",
+            [$ownerId, $exceptId, $lat - $box, $lat + $box, $lng - $box, $lng + $box]) as $o) {
+        if (distance_km((float)$lat, (float)$lng, (float)$o['latitude'], (float)$o['longitude']) * 1000 < LOT_PIN_MIN_METERS) {
+            // A business still under review is not public, so its name is not shown.
+            $who = $o['approval_status'] === 'Approved' ? $o['name'] : 'another business';
+            return "This spot is already registered to $who. Move the pin to the entrance of your own business. If you run this place, report the listing to the administrator.";
+        }
+    }
+    return null;
 }
 
 function distance_km(float $lat1, float $lng1, float $lat2, float $lng2): float {
@@ -541,18 +570,18 @@ function add_lot_images(int $lotId, array $files): int {
 
 /** Combined figures for one owner. Every figure is its own query over one table, so nothing is double-counted. */
 function owner_totals(int $ownerId): array {
-    $mine = 'SELECT id FROM parking_lots WHERE owner_id = ?';
+    $mine = 'SELECT id FROM parking_lots WHERE owner_id = ? AND removed_at IS NULL';
     $one = static fn(string $sql) => db_value($sql, [$ownerId]);
     $capacity = (int)$one("SELECT COALESCE(SUM(r.capacity), 0) FROM lot_rates r WHERE r.lot_id IN ($mine)");
     $occupied = (int)$one("SELECT COUNT(*) FROM parking_sessions WHERE status = 'Active' AND lot_id IN ($mine)");
     $byType = array_column(db_all("SELECT vehicle_type, SUM(capacity) n FROM lot_rates WHERE lot_id IN ($mine) GROUP BY vehicle_type", [$ownerId]), 'n', 'vehicle_type');
     $docs = db_one("SELECT COUNT(*) AS uploaded, COALESCE(SUM(d.status = 'rejected'), 0) AS rejected, COALESCE(SUM(d.status = 'pending'), 0) AS pending
         FROM lot_documents d WHERE d.lot_id IN ($mine)", [$ownerId]);
-    $businesses = (int)$one('SELECT COUNT(*) FROM parking_lots WHERE owner_id = ?');
+    $businesses = (int)$one('SELECT COUNT(*) FROM parking_lots WHERE owner_id = ? AND removed_at IS NULL');
     return [
         'businesses' => $businesses,
-        'approved' => (int)$one("SELECT COUNT(*) FROM parking_lots WHERE owner_id = ? AND approval_status = 'Approved'"),
-        'pending' => (int)$one("SELECT COUNT(*) FROM parking_lots WHERE owner_id = ? AND approval_status = 'Pending'"),
+        'approved' => (int)$one("SELECT COUNT(*) FROM parking_lots WHERE owner_id = ? AND removed_at IS NULL AND approval_status = 'Approved'"),
+        'pending' => (int)$one("SELECT COUNT(*) FROM parking_lots WHERE owner_id = ? AND removed_at IS NULL AND approval_status = 'Pending'"),
         'capacity_by_type' => array_map('intval', $byType),
         // On duty now: signed in at the gate and inside the shift (guards_on_duty()). A guard counts once.
         'guards' => count(array_unique(array_column(guards_on_duty(array_column(db_all($mine, [$ownerId]), 'id')), 'guard_id'))),
@@ -590,7 +619,7 @@ function owner_performance(int $ownerId, string $period): array {
     $now = $sum($from, date('Y-m-d H:i:s', time() + 1));
     $before = $sum($prevFrom, $prevTo);
     $rows = [];
-    foreach (db_all('SELECT id, name FROM parking_lots WHERE owner_id = ? AND approval_status = ?', [$ownerId, 'Approved']) as $l) {
+    foreach (db_all('SELECT id, name FROM parking_lots WHERE owner_id = ? AND removed_at IS NULL AND approval_status = ?', [$ownerId, 'Approved']) as $l) {
         $fees = (float)$now[$l['id']]['fees'];
         $prev = (float)$before[$l['id']]['fees'];
         $rows[] = ['id' => (int)$l['id'], 'name' => $l['name'], 'fees' => $fees, 'entries' => (int)$now[$l['id']]['entries'],
@@ -670,6 +699,33 @@ function request_lot_change(array $lot, array $d, array $owner): int {
     });
 }
 
+/**
+ * The owner removes a business. It leaves Find Parking, the owner's and the administrator's lists and the gate, but the
+ * row stays: its visits, receipts, reviews and history still name it. Refused while vehicles are parked.
+ * @return array{reservations: int, guards: int}
+ */
+function remove_lot(int $lotId, array $owner): array {
+    $count = static fn(int $n, string $word): string => $n . ' ' . $word . ($n === 1 ? '' : 's');
+    return db_transaction(function () use ($lotId, $owner, $count): array {
+        $lot = db_one('SELECT * FROM parking_lots WHERE id = ? AND owner_id = ? AND removed_at IS NULL FOR UPDATE', [$lotId, $owner['id']])
+            ?? throw new UserError('This business is already removed.');
+        if ($parked = active_count($lotId)) {
+            throw new UserError(ucfirst($count($parked, 'vehicle')) . ($parked === 1 ? ' is' : ' are') . ' still parked. Record ' . ($parked === 1 ? 'its' : 'their') . ' exit before removing the business.');
+        }
+        $reservations = cancel_lot_reservations($lotId, REMOVED_RESERVATION_NOTE);
+        $guards = db_run("UPDATE guard_assignments SET status = 'Removed', last_active_at = NULL WHERE lot_id = ? AND status <> 'Removed'", [$lotId])->rowCount();
+        db_run("UPDATE lot_change_requests SET status = 'Cancelled' WHERE lot_id = ? AND status = 'Pending'", [$lotId]);
+        db_run('DELETE FROM favorites WHERE lot_id = ?', [$lotId]);
+        db_run('UPDATE parking_lots SET removed_at = NOW(), is_closed = 1 WHERE id = ?', [$lotId]);
+        log_activity('business', 'Business removed', $lot['name'], implode(' · ', array_filter([
+            $reservations ? $count($reservations, 'reservation') . ' cancelled' : '', $guards ? $count($guards, 'guard') . ' unassigned' : ''])), ['lot_id' => $lotId], $owner);
+        if ($lot['approval_status'] === 'Pending') {
+            notify_admins('Business withdrawn', "{$lot['name']} was removed by its owner, so it no longer needs a review.", url('admin/businesses', ['status' => 'removed']));
+        }
+        return ['reservations' => $reservations, 'guards' => $guards];
+    });
+}
+
 function cancel_lot_change(int $lotId, array $owner): void {
     $n = db_run("UPDATE lot_change_requests SET status = 'Cancelled' WHERE lot_id = ? AND status = 'Pending'", [$lotId])->rowCount();
     if (!$n) {
@@ -695,6 +751,9 @@ function decide_lot_change(int $requestId, bool $approve, string $reason, array 
             $d['contact_phone'] = $lot['contact_phone'];
             $d['amenities'] = $lot['amenities'];
             $d['is_closed'] = (int)$lot['is_closed'];
+            if (lot_location_error($d['latitude'], $d['longitude'], (int)$lot['owner_id'], $lot['id'])) {
+                throw new UserError('Another owner\'s business now sits at the new pin, so this change cannot be approved. Reject it with a reason so the owner can choose another spot.');
+            }
             update_lot($lot['id'], $d);
         }
         db_run('UPDATE lot_change_requests SET status = ?, review_note = ?, reviewed_by = ?, reviewed_at = NOW() WHERE id = ?',

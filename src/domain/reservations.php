@@ -24,6 +24,7 @@ const RESERVATION_TONES = ['Pending' => 'blue', 'Confirmed' => 'green', 'Complet
 const RESERVATION_GROUPS = ['pending' => ['Pending Confirmation', ['Pending']], 'accepted' => ['Accepted', ['Confirmed', 'Completed']], 'rejected' => ['Rejected', ['Cancelled', 'No-show']]];
 /** Notice endings for customers whose reservation the business or the system cancelled; they follow the business name. */
 const CLOSED_RESERVATION_NOTE = 'closed temporarily, so this reservation was cancelled. You can book elsewhere.';
+const REMOVED_RESERVATION_NOTE = 'was removed by its owner, so this reservation was cancelled. You can book elsewhere.';
 const UNAVAILABLE_RESERVATION_NOTE = 'is not taking reservations right now, so this reservation was cancelled. You can book elsewhere.';
 
 /** SQL condition: a Pending reservation that takes a space right now. Use with the alias v. */
