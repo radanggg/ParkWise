@@ -73,7 +73,7 @@ function redirect_signed_in(array $user, mixed $returnTo): never {
 
 /** Owners start as customers and choose Become an Owner, so the old Register Your Business link leads to sign-up. */
 function page_register(): void {
-    flash('To list a parking business, create a driver account first, then choose Become an Owner.', 'sticky');
+    flash('Create your ParkWise account first. To list a parking business, choose Become an Owner after you sign up.', 'sticky');
     redirect('signup');
 }
 
@@ -366,7 +366,7 @@ function do_identity_save(): void {
     $errors = identity_errors(false);
     foreach (IDENTITY_FILES as $k => [$field, $label]) {
         if (!$user[$field] && !isset($uploads[$k])) {
-            $errors[$field] = "Take a photo of the $label with the camera.";
+            $errors[$field] = "Take or upload a photo of the $label.";
         }
     }
     if ($errors) {

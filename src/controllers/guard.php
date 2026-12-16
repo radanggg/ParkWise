@@ -147,7 +147,7 @@ function guard_photo(): void {
 function guard_photo_save(): void {
     $user = current_user();
     if (($_FILES['photo']['error'] ?? UPLOAD_ERR_NO_FILE) === UPLOAD_ERR_NO_FILE) {
-        back_with_errors(['photo' => 'Take your photo with the camera first.'], 'guard/photo');
+        back_with_errors(['photo' => 'Take or upload your photo first.'], 'guard/photo');
     }
     try {
         $stored = store_upload($_FILES['photo'], DOCUMENT_DIR, IDENTITY_TYPES, 5 * 1048576);

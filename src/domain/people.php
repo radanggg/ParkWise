@@ -78,8 +78,20 @@ function person_key(string $name): string {
 /** Contact numbers in any format: digits only, +63 written as 0. */
 function phone_key(string $phone): string {
     $digits = (string)preg_replace('/\D/', '', $phone);
-    return str_starts_with($digits, '63') && strlen($digits) === 12 ? '0' . substr($digits, 2) : $digits;
+    return str_starts_with($digits, '63') && in_array(strlen($digits), [11, 12], true) ? '0' . substr($digits, 2) : $digits;
 }
+
+/** A Philippine mobile number: 0917 123 4567 or +63 917 123 4567 (11 digits from the 0). Spaces, dashes and brackets are fine. */
+function valid_mobile(string $phone): bool {
+    return (bool)preg_match('/^\+?[0-9 ()-]+$/', $phone) && (bool)preg_match('/^09\d{9}$/', phone_key($phone));
+}
+
+/** A business number: a mobile number, or a landline with its area code, e.g. 062 991 0000 or +63 62 991 0000. */
+function valid_contact_number(string $phone): bool {
+    return (bool)preg_match('/^\+?[0-9 ()-]+$/', $phone) && (bool)preg_match('/^0\d{9,10}$/', phone_key($phone));
+}
+
+const MOBILE_HINT = 'Enter a mobile number with 11 digits, like 0917 123 4567.';
 
 /** The ways a guard's name can be typed at the gate: full name, or first and last name. */
 function guard_name_keys(array $user): array {
@@ -198,6 +210,11 @@ function gate_sign_in(int $lotId, string $typedName, string $pin): array {
     $shift = assignment_shift($a);
     if (!on_shift($shift, GATE_EARLY_MINUTES)) {
         throw new UserError('You are not on shift now. Your shift here is ' . shift_label($shift) . '. You can sign in from ' . GATE_EARLY_MINUTES . ' minutes before it starts.');
+    }
+    // A business closed all day today has no gate to keep (its shift may still be on the schedule)
+    $lot = db_one('SELECT name, open_days, is_24h, opens_at, closes_at FROM parking_lots WHERE id = ?', [$lotId]);
+    if (!in_array(date('D'), explode(',', (string)$lot['open_days']), true) && !is_open_at($lot, time())) {
+        throw new UserError("{$lot['name']} is closed today (" . hours_label($lot) . '), so the gate terminal does not open.');
     }
     db_run('UPDATE guard_assignments SET pin_failures = 0, pin_locked_until = NULL, last_active_at = NOW() WHERE id = ?', [$a['id']]);
     db_run('UPDATE users SET last_login_at = NOW() WHERE id = ?', [$guard['id']]);

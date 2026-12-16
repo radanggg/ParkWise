@@ -5,10 +5,25 @@ $expires = strtotime($r['expires_at']);
 $pending = $r['status'] === 'Pending';
 $canCancel = $pending && $arrival > time();
 $canExtend = $pending && (int)$r['extended_min'] === 0 && $expires > time();
+// Held from the lead time before arrival, or from the booking when it was made later than that
+$holdFrom = max($arrival - RESERVATION_LEAD_MINUTES * 60, strtotime($r['created_at']));
 $name = trim($r['first_name'] . ' ' . ($r['middle_name'] ? $r['middle_name'] . ' ' : '') . $r['last_name']);
 ?>
 <a class="crumb" href="<?= e(url('customer/reservations')) ?>"><?= icon('back', 16) ?>My Reservations</a>
 <?= page_header('Reservation ' . $r['code'], $r['lot_name'], reservation_badge($r['status'])) ?>
+
+<?php
+// Reserved → Arrived → Completed; a cancelled or no-show booking stops after the first step
+$steps = [['Reserved', 'Space held for you', when($r['created_at'], 'M j, g:i A')], ['Arrived', 'The guard confirms your code', $r['confirmed_at'] ? when($r['confirmed_at'], 'M j, g:i A') : ''], ['Completed', 'You left and paid', $session && $session['time_out'] ? when($session['time_out'], 'M j, g:i A') : '']];
+$reached = ['Pending' => 0, 'Confirmed' => 1, 'Completed' => 2][$r['status']] ?? 0;
+$stopped = in_array($r['status'], ['Cancelled', 'No-show'], true);
+?>
+<ol class="res-steps" aria-label="Reservation progress">
+  <?php foreach ($steps as $i => [$label, $hint, $at]): $state = $stopped ? ($i === 0 ? 'done' : 'off') : ($i < $reached || ($i === $reached && $reached === 2) ? 'done' : ($i === $reached ? 'now' : 'off')); ?>
+  <li class="is-<?= $state ?>"><span><?= $state === 'done' ? icon('check', 14) : $i + 1 ?></span><div><b><?= e($label) ?></b><small><?= e($at ?: $hint) ?></small></div></li>
+  <?php endforeach; ?>
+  <?php if ($stopped): ?><li class="is-stopped"><span><?= icon('x', 14) ?></span><div><b><?= e(RESERVATION_LABELS[$r['status']]) ?></b><small><?= $r['status'] === 'Cancelled' ? 'The booking was cancelled' : 'Nobody arrived in time' ?></small></div></li><?php endif; ?>
+</ol>
 
 <div class="columns"><div>
   <section class="panel"><div class="panel-body">
@@ -35,7 +50,7 @@ $name = trim($r['first_name'] . ' ' . ($r['middle_name'] ? $r['middle_name'] . '
   <section class="panel"><div class="panel-head"><h2>Details</h2></div><div class="panel-body"><dl class="info">
     <div><dt>Business</dt><dd><a href="<?= e(url('lot', ['id' => $r['lot_id']])) ?>"><?= e($r['lot_name']) ?></a><br><small class="muted"><?= e($r['lot_address']) ?></small></dd></div>
     <div><dt>Arrival</dt><dd><?= e(when($r['arrival_at'])) ?></dd></div>
-    <div><dt>Held</dt><dd><?= e(when(date('Y-m-d H:i:s', $arrival - RESERVATION_LEAD_MINUTES * 60), 'g:i A')) ?> to <?= e(when($r['expires_at'], 'g:i A')) ?>
+    <div><dt>Held</dt><dd>From <?= strtotime($r['created_at']) >= $arrival - RESERVATION_LEAD_MINUTES * 60 ? 'booking (' . e(when(date('Y-m-d H:i:s', $holdFrom), 'g:i A')) . ')' : e(when(date('Y-m-d H:i:s', $holdFrom), 'g:i A')) ?> until <?= e(when($r['expires_at'], 'g:i A')) ?>
       <small class="muted">(held <?= (int)$r['grace_minutes'] ?> minutes after arrival<?= (int)$r['extended_min'] ? ' + ' . (int)$r['extended_min'] . '-minute extension' : '' ?>)</small></dd></div>
     <div><dt>Vehicle</dt><dd><?= e($r['vehicle_type']) ?> · <span class="plate"><?= e($r['plate_number']) ?></span></dd></div>
     <div><dt>Driver</dt><dd><?= e($name) ?></dd></div>

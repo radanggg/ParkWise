@@ -224,8 +224,8 @@ function owner_contact_update(array $lot): void {
     $phone = input('contact_phone');
     $amenities = array_values(array_intersect(array_keys(amenities()), array_filter((array)($_POST['amenities'] ?? []), 'is_string')));
     $errors = [];
-    if (!preg_match('/^\+?[0-9 ()-]{7,20}$/', $phone)) {
-        $errors['contact_phone'] = $phone === '' ? 'Enter a contact number drivers can call.' : 'Enter a valid contact number.';
+    if (!valid_contact_number($phone)) {
+        $errors['contact_phone'] = $phone === '' ? 'Enter a contact number drivers can call.' : 'Enter a mobile number (0917 123 4567) or a landline with its area code (062 991 0000).';
     }
     if ($lot['lot_type'] === 'Street Parking' && in_array('covered', $amenities, true)) {
         $errors['amenities'] = 'Street parking is not covered. Untick Covered Parking.';
@@ -361,8 +361,8 @@ function owner_guard_assign(): void {
     $lot = posted_lot();
     [$name, $phone] = [name_input(), input('phone')];
     $errors = name_errors($name);
-    if (!preg_match('/^\+?[0-9 ()-]{7,20}$/', $phone)) {
-        $errors['phone'] = 'Enter the guard\'s contact number. It tells guards with the same name apart.';
+    if (!valid_mobile($phone)) {
+        $errors['phone'] = $phone === '' ? 'Enter the guard\'s contact number. It tells guards with the same name apart.' : MOBILE_HINT;
     }
     $entrance = input('entrance');
     if (!in_array($entrance, $lot['entrance_list'], true)) {
@@ -391,6 +391,9 @@ function owner_guard_assign(): void {
     flash($added['existing']
         ? "{$added['name']} already works as a guard at other businesses and is now a guard here too."
         : "{$added['name']} was added. They sign in at the gate with {$lot['name']}, their name and the PIN you set. Give them the PIN in person.");
+    if ($warn = shift_hours_warning($lot, $shift)) {
+        flash($warn, 'warning');
+    }
     redirect('owner/business', ['id' => $lot['id'], 'tab' => 'guards']);
 }
 
@@ -467,6 +470,9 @@ function owner_guard_update(): void {
         back_with_errors($errors + ['_dialog' => "$do-$id"], 'owner/business', $back);
     }
     flash(['edit' => ($_POST['gate_pin'] ?? '') !== '' ? 'Post, shift and gate PIN saved.' : 'Post and shift saved.', 'suspend' => 'Guard suspended.', 'reinstate' => 'Guard reinstated.', 'remove' => 'Guard access revoked.'][$do]);
+    if ($do === 'edit' && ($warn = shift_hours_warning($lot, $shift))) {
+        flash($warn, 'warning');
+    }
     redirect('owner/business', $back);
 }
 

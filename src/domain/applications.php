@@ -22,7 +22,7 @@ const DOCUMENT_MAX_BYTES = 8 * 1048576;
 
 /** Checks the contact number. @return array field => message */
 function application_errors(string $phone): array {
-    return preg_match('/^\+?[0-9 ()-]{7,20}$/', $phone) ? [] : ['phone' => 'Enter a valid contact number.'];
+    return valid_mobile($phone) ? [] : ['phone' => MOBILE_HINT];
 }
 
 /** Why an account cannot be approved as an owner yet, or null. The customer's ID from sign-up stands in for an owner ID. */

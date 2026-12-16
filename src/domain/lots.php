@@ -183,6 +183,28 @@ function hours_label(array $l): string {
     return $d . ', ' . date('g:i A', strtotime((string)$l['opens_at'])) . ' – ' . date('g:i A', strtotime((string)$l['closes_at']));
 }
 
+/**
+ * Why a guard shift falls outside the business hours, or null when it fits: days the business is closed, or times
+ * before it opens or after it closes (schedules past midnight included). Owners are warned, not stopped.
+ */
+function shift_hours_warning(array $lot, array $shift): ?string {
+    $parts = [];
+    if ($closed = array_values(array_diff($shift['days'], explode(',', (string)$lot['open_days'])))) {
+        $parts[] = 'the business is closed on ' . implode(', ', $closed);
+    }
+    if (!$lot['is_24h'] && $lot['opens_at'] && $lot['closes_at']) {
+        $min = static fn(string $t): int => (int)substr($t, 0, 2) * 60 + (int)substr($t, 3, 2);
+        [$o, $c] = [$min((string)$lot['opens_at']), $min((string)$lot['closes_at'])];
+        $c += $c <= $o ? 1440 : 0;
+        [$s, $e] = [$min($shift['start']), $min($shift['end'])];
+        $e += $e <= $s ? 1440 : 0;
+        if (!($s >= $o && $e <= $c) && !($s + 1440 >= $o && $e + 1440 <= $c)) {
+            $parts[] = 'part of the shift is outside the opening hours (' . date('g:i A', strtotime((string)$lot['opens_at'])) . ' – ' . date('g:i A', strtotime((string)$lot['closes_at'])) . ')';
+        }
+    }
+    return $parts ? 'Check the shift: ' . implode(', and ', $parts) . '.' : null;
+}
+
 /** Barangays: id => name. */
 function areas(): array {
     static $areas = null;
@@ -385,8 +407,8 @@ function validate_lot_input(): array {
     $len('address', 3, 255, 'Street');
     $len('description', 0, 2000, 'Description');
     // Drivers call this number; a verified business always has one
-    if (!preg_match('/^\+?[0-9 ()-]{7,20}$/', $d['contact_phone'])) {
-        $err['contact_phone'] = $d['contact_phone'] === '' ? 'Enter a contact number drivers can call.' : 'Enter a valid contact number.';
+    if (!valid_contact_number($d['contact_phone'])) {
+        $err['contact_phone'] = $d['contact_phone'] === '' ? 'Enter a contact number drivers can call.' : 'Enter a mobile number (0917 123 4567) or a landline with its area code (062 991 0000).';
     }
     if ($d['lot_type'] === 'Street Parking' && in_array('covered', $d['amenities'], true)) {
         $err['amenities'] = 'Street parking is not covered. Untick Covered Parking or choose another parking type.';

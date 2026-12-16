@@ -230,14 +230,14 @@ check('the five business documents, each with its own upload field', count(LOT_D
     && lot_document_field("Barangay Clearance or Mayor's Permit") === 'lotdoc_barangay_clearance_or_mayor_s_permit');
 db_run("DELETE FROM lot_documents WHERE lot_id = ? AND doc_type = 'Fire Safety Inspection Certificate'", [$harbor]);
 check('a business missing its FSIC cannot be approved', !lot_documents_ready($harbor) && lot_documents_to_fix($harbor) === 1);
-echo "-- Identity photos (camera, front and back)\n";
+echo "-- Identity photos (camera or upload, front and back)\n";
 $_FILES = [];
 $_POST = ['license_no' => 'N01-23-456789'];
 $idErr = identity_errors();
 check('sign-up needs the driver\'s license only, front and back: no second ID', count(IDENTITY_FILES) === 2
     && array_keys($idErr) === ['license_file', 'license_file_back']
-    && str_contains($idErr['license_file_back'], "back of your driver's license") && str_contains($idErr['license_file'], 'camera'));
-check('identity photos accept only camera JPEGs, not PDF or PNG files', IDENTITY_TYPES === ['image/jpeg' => 'jpg'] && isset(DOCUMENT_TYPES['application/pdf']));
+    && str_contains($idErr['license_file_back'], "back of your driver's license") && str_contains($idErr['license_file'], 'Take or upload'));
+check('identity photos arrive as JPEG (camera, or an upload re-encoded in the browser), never PDF or PNG', IDENTITY_TYPES === ['image/jpeg' => 'jpg'] && isset(DOCUMENT_TYPES['application/pdf']));
 $camUser = create_user(split_name('Cam Tester'), 'cam.tester@example.com', '', 'Parkwise123', ['customer']);
 save_identity($camUser, ['license' => ['path' => 't-lic.jpg'], 'license_back' => ['path' => 't-lic-back.jpg']]);
 $camRow = db_one('SELECT id_type, id_file, license_file, license_file_back, id_status FROM users WHERE id = ?', [$camUser]);
@@ -606,5 +606,18 @@ check('rejecting leaves the business as it was and keeps the reason', find_lot($
 $req3 = request_lot_change(find_lot($north), ['name' => 'Third Try'] + $base, $owner);
 cancel_lot_change($north, $owner);
 check('the owner can cancel a waiting request', db_value('SELECT status FROM lot_change_requests WHERE id = ?', [$req3]) === 'Cancelled');
+echo "-- Contact numbers, guard shifts and business hours, reservation wording\n";
+check('a mobile number needs 11 digits from the 0; +63 is the same number', valid_mobile('0917 555 1212') && valid_mobile('+63 917 555 1212')
+    && !valid_mobile('098765432') && !valid_mobile('062 991 0000') && !valid_mobile('0917-555-12a2'));
+check('a business number may also be a landline with its area code', valid_contact_number('062 991 0000') && valid_contact_number('+63 62 991 0000') && !valid_contact_number('12345'));
+$shop = ['open_days' => 'Mon,Tue,Thu,Fri,Sat', 'is_24h' => 0, 'opens_at' => '09:00:00', 'closes_at' => '18:00:00'];
+check('a shift inside the business hours needs no warning', shift_hours_warning($shop, ['days' => ['Mon', 'Tue'], 'start' => '09:00', 'end' => '17:00']) === null);
+$w = (string)shift_hours_warning($shop, ['days' => ['Mon', 'Wed'], 'start' => '08:00', 'end' => '16:00']);
+check('a shift on a closed day or before opening is flagged', str_contains($w, 'closed on Wed') && str_contains($w, 'outside the opening hours'));
+$night = ['open_days' => implode(',', WEEK_DAYS), 'is_24h' => 0, 'opens_at' => '18:00:00', 'closes_at' => '02:00:00'];
+check('past-midnight hours: a shift after midnight inside them fits', shift_hours_warning($night, ['days' => ['Sat'], 'start' => '00:00', 'end' => '02:00']) === null
+    && shift_hours_warning($night, ['days' => ['Sat'], 'start' => '16:00', 'end' => '22:00']) !== null);
+check('a new reservation reads Reserved, not Pending; the guard makes it Arrived', RESERVATION_LABELS['Pending'] === 'Reserved' && RESERVATION_LABELS['Confirmed'] === 'Arrived'
+    && str_contains(reservation_badge('Pending'), 'Reserved'));
 echo "\n$pass passed, $fail failed\n";
 exit($fail ? 1 : 0);
